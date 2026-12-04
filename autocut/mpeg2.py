@@ -90,6 +90,7 @@ def preview_smart_range(source: Path, index: FrameIndex, start: int, end: int) -
 def export_smart(
     source: Path, index: FrameIndex, start: int, end: int, destination: Path,
     *, audio_streams: list[int] | None = None, audio_codec: str = "flac",
+    metadata: dict | None = None, chapters: list[dict] | None = None,
 ) -> dict:
     import av
 
@@ -147,25 +148,58 @@ def export_smart(
                 body_stop = scan_copy_range(media, index, start, body_start, body_limit, mux)
                 add_edge(body_stop, end, "tail")
 
+        meta_inputs: list[str] = []
+        meta_maps: list[str] = ["-map_metadata", "-1"]
+        if metadata or chapters:
+            from .metadata_export import build_ffmetadata
+
+            meta_path = directory / "ffmetadata.txt"
+            meta_path.write_text(build_ffmetadata({**(metadata or {}), **report}, chapters=chapters), encoding="utf-8")
+
         if audio_codec == "copy" and streams:
             start_sec = index.seconds(start)
             dur_sec = max(0.01, index.seconds(end) - start_sec)
-            audio_maps = []
-            for s_idx in streams:
-                audio_maps.extend(("-map", f"0:{s_idx}"))
+            preroll = min(1.0, start_sec)
+            audio_tmp = directory / "audio.mkv"
+            audio_extract_maps: list[str] = []
+            audio_out_maps: list[str] = []
+            for a_idx, s_idx in enumerate(streams):
+                audio_extract_maps.extend(("-map", f"0:{s_idx}"))
+                audio_out_maps.extend(("-map", f"1:a:{a_idx}"))
             ffmpeg(
-                "-ss", f"{start_sec:.6f}", "-t", f"{dur_sec:.6f}", "-i", str(source),
-                "-i", str(video_path), "-map", "1:v:0", "-c:v", "copy",
-                *audio_maps, *audio_options, "-avoid_negative_ts", "make_zero",
+                "-ss", f"{start_sec - preroll:.6f}", "-i", str(source),
+                "-ss", f"{preroll:.6f}", "-t", f"{dur_sec:.6f}",
+                "-vn", *audio_extract_maps, "-c:a", "copy",
+                "-avoid_negative_ts", "make_non_negative", str(audio_tmp),
+                strict=False,
+            )
+            if metadata or chapters:
+                meta_inputs = ["-i", str(directory / "ffmetadata.txt")]
+                meta_maps = ["-map_metadata", "2", "-map_chapters", "2"]
+            ffmpeg(
+                "-i", str(video_path), "-i", str(audio_tmp), *meta_inputs,
+                "-map", "0:v:0", *audio_out_maps, "-c", "copy",
+                *meta_maps, "-avoid_negative_ts", "disabled",
                 "-max_muxing_queue_size", "4096", str(output_path), strict=False,
             )
-        else:
+        elif streams:
             filters, maps = audio_filters(index, start, end, streams)
-            audio = ["-filter_complex", ";".join(filters), *maps, *audio_options] if filters else []
+            if metadata or chapters:
+                meta_inputs = ["-i", str(directory / "ffmetadata.txt")]
+                meta_maps = ["-map_metadata", "2", "-map_chapters", "2"]
             ffmpeg(
                 *bounded_input(source, index, start, end),
-                "-i", str(video_path), "-map", "1:v:0", "-c:v", "copy",
-                *audio, "-avoid_negative_ts", "disabled", str(output_path),
+                "-i", str(video_path), *meta_inputs, "-filter_complex", ";".join(filters),
+                "-map", "1:v:0", "-c:v", "copy", *maps, *audio_options,
+                *meta_maps, "-avoid_negative_ts", "disabled", str(output_path),
+            )
+        else:
+            if metadata or chapters:
+                meta_inputs = ["-i", str(directory / "ffmetadata.txt")]
+                meta_maps = ["-map_metadata", "1", "-map_chapters", "1"]
+            ffmpeg(
+                "-i", str(video_path), *meta_inputs, "-map", "0:v:0", "-c:v", "copy", "-an",
+                *meta_maps, "-avoid_negative_ts", "disabled", str(output_path),
             )
         details = validate_export(output_path, index, start, end, len(streams), audio_codec)
         if source_identity(source) != index.media:

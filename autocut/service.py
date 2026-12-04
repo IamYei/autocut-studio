@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import json
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 from time import perf_counter
 from typing import Callable
@@ -12,9 +14,10 @@ from unicodedata import normalize
 
 from .media import FrameIndex, MediaError, active_hardware_decoder_label, audio_encoder, export_exact
 from .media import export_stream_copy, extract_filmstrip, extract_filmstrip_fast, extract_waveform_fast
-from .media import fingerprint, load_index, preview_stream_copy_range, quick_probe, read_frame_png
-from .media import read_frame_png_fast, select_audio_tracks, source_identity, write_json
-from .metadata_export import export_cmx3600_edl, export_mkv_chapters_xml, export_timeline_csv
+from .media import ffmpeg, ffprobe, fingerprint, load_index, preview_stream_copy_range, publish_file
+from .media import quick_probe, read_frame_png, read_frame_png_fast, select_audio_tracks, source_identity
+from .media import write_json
+from .metadata_export import build_ffmetadata, export_cmx3600_edl, export_mkv_chapters_xml, export_timeline_csv
 from .metadata_export import parse_setlist_csv, reconcile_setlist
 from .naming import MNET_TEMPLATE, SUPPORTED_CONTAINERS, broadcast_prefix as infer_broadcast_prefix
 from .naming import parse_source_metadata, render_filename
@@ -360,13 +363,38 @@ class LocalBackend:
         if codec in {"mpeg2-smart", "hevc-smart"}:
             if codec == "mpeg2-smart":
                 from .mpeg2 import export_smart
-            else:
-                from .hevc import export_smart
 
-            return export_smart(
-                self.source, self.index, start, end, destination, audio_streams=audio_streams,
-                audio_codec=audio_codec,
-            )
+                return export_smart(
+                    self.source, self.index, start, end, destination, audio_streams=audio_streams,
+                    audio_codec=audio_codec, metadata=metadata, chapters=chapters,
+                )
+            from .hevc import export_smart
+
+            try:
+                return export_smart(
+                    self.source, self.index, start, end, destination, audio_streams=audio_streams,
+                    audio_codec=audio_codec, metadata=metadata, chapters=chapters,
+                )
+            except MediaError as exc:
+                reason = str(exc)
+                if not any(tok in reason for tok in (
+                    "no complete HEVC GOP", "requires progressive HEVC", "Matroska input",
+                    "missing parameter sets", "four-byte NAL lengths",
+                )):
+                    raise
+                field_order = self.index.video.get("field_order", "unknown")
+                interlaced = field_order in {"tt", "bb", "tb", "bt"}
+                vt_ok = (
+                    sys.platform == "darwin"
+                    and not interlaced
+                    and self.index.video.get("pix_fmt") in {"yuv420p", "yuv420p10le"}
+                )
+                fallback = "hevc-videotoolbox" if vt_ok else "h264"
+                return export_exact(
+                    self.source, self.index, start, end, destination, codec=fallback,
+                    audio_streams=audio_streams, audio_codec=audio_codec,
+                    metadata=metadata, chapters=chapters,
+                )
         return export_exact(
             self.source, self.index, start, end, destination, codec=codec, audio_streams=audio_streams,
             audio_codec=audio_codec, metadata=metadata, chapters=chapters,
@@ -751,3 +779,144 @@ class LocalBackend:
                  collage=record.get("collage"),
                  source_ends_during_clip=outputs[-1].get("source_ends_during_clip", False), **details)
         return outputs
+
+    def merge_export(
+        self, timeline: dict, directory: Path, *,
+        clip_ids: list[str] | None = None, kinds: list[str] | None = None,
+        label: str = "MC Cut", codec: str = "hevc-smart",
+        audio_streams: list[int] | None = None, audio_codec: str = "copy",
+        filename_template: str | None = None, release_tag: str | None = None,
+        date: str | None = None, container: str = "auto",
+        generate_collages: bool = False, collage_grid: str = "4x4", collage_theme: str = "studio-dark",
+    ) -> dict:
+        """Cut multiple non-contiguous segments and concatenate them losslessly into one file with chapters."""
+        validated = self._validated_timeline(timeline)
+        requested_ids = set(clip_ids or [])
+        requested_kinds = {k.lower() for k in (kinds or []) if k}
+        candidates = []
+        for item in validated["segments"]:
+            if requested_ids and item["id"] not in requested_ids:
+                continue
+            if requested_kinds and str(item.get("kind", "")).lower() not in requested_kinds:
+                continue
+            candidates.append(item)
+        if not candidates:
+            raise MediaError("No matching segments were found to merge.")
+        candidates.sort(key=lambda item: item["start_frame"])
+
+        audio_encoder(audio_codec)
+        audio_tracks = select_audio_tracks(self.index, audio_streams)
+        audio_ids = [track["index"] for track in audio_tracks]
+        audio_label = (
+            (audio_tracks[0].get("codec_name") or "copy") if (audio_codec == "copy" and audio_tracks)
+            else (audio_codec if audio_tracks else None)
+        )
+
+        distinct_kinds = {str(c.get("kind") or "stage") for c in candidates}
+        merged_kind = next(iter(distinct_kinds)) if len(distinct_kinds) == 1 else "merged"
+        clean_label = (label or "Merged Cut").strip() or "Merged Cut"
+        stub = {
+            "id": f"merged-{merged_kind}",
+            "kind": merged_kind,
+            "title": clean_label,
+            "filename_label": clean_label,
+            "event": candidates[0].get("event"),
+            "start_frame": candidates[0]["start_frame"],
+            "end_frame": candidates[-1]["end_frame"],
+            "start_seconds": 0.0,
+            "end_seconds": sum(max(0.0, c["end_seconds"] - c["start_seconds"]) for c in candidates),
+        }
+        directory.mkdir(parents=True, exist_ok=True)
+        base_name = render_filename(
+            self.source, stub, self.index.video, codec, audio_label,
+            prefix=validated.get("broadcast_prefix"), template=filename_template,
+            date=date, release_tag=release_tag, container=container,
+        )
+        destination = directory / base_name
+        if destination.exists():
+            stem, ext_dot = destination.stem, destination.suffix
+            suffix_num = 2
+            while (directory / f"{stem}-{suffix_num}{ext_dot}").exists():
+                suffix_num += 1
+            destination = directory / f"{stem}-{suffix_num}{ext_dot}"
+
+        ext = destination.suffix.lower()
+        part_ext = ".mkv" if codec in {"hevc-smart", "mpeg2-smart", "ffv1"} else ext
+        mux_flags = ["-movflags", "+faststart"] if ext in {".mp4", ".mov"} else []
+
+        with tempfile.TemporaryDirectory(prefix=".autocut-merge-", dir=directory) as folder:
+            temp = Path(folder)
+            part_paths: list[Path] = []
+            chapters: list[dict] = []
+            cursor_sec = 0.0
+            total_frames = 0
+            for idx, seg in enumerate(candidates, 1):
+                part_path = temp / f"part-{idx:03d}{part_ext}"
+                item_res = self.cut(
+                    seg["start_frame"], seg["end_frame"], part_path,
+                    codec=codec, audio_streams=audio_ids, audio_codec=audio_codec,
+                )
+                total_frames += int(item_res.get("decoded_frames") or (seg["end_frame"] - seg["start_frame"]))
+                probed = ffprobe("-show_format", str(part_path))
+                part_dur = float(probed.get("format", {}).get("duration") or max(0.01, seg["end_seconds"] - seg["start_seconds"]))
+                ch_title = seg.get("title") or seg.get("artist") or seg["id"]
+                chapters.append({
+                    "id": seg["id"],
+                    "title": ch_title,
+                    "start_seconds": round(cursor_sec, 6),
+                    "end_seconds": round(cursor_sec + part_dur, 6),
+                })
+                cursor_sec += part_dur
+                part_paths.append(part_path)
+
+            concat_list = temp / "concat.txt"
+            concat_lines = [
+                f"file '{str(p.resolve()).replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'"
+                for p in part_paths
+            ]
+            concat_list.write_text("\n".join(concat_lines) + "\n", encoding="utf-8")
+
+            meta_path = temp / "ffmetadata.txt"
+            meta_stub = {**stub, "end_seconds": cursor_sec}
+            meta_path.write_text(build_ffmetadata(meta_stub, chapters=chapters), encoding="utf-8")
+
+            merged_tmp = temp / f"merged{ext}"
+            ffmpeg(
+                "-f", "concat", "-safe", "0", "-i", str(concat_list), "-i", str(meta_path),
+                "-map", "0", "-c", "copy", "-map_metadata", "1", "-map_chapters", "1",
+                *mux_flags, "-fflags", "+genpts", "-avoid_negative_ts", "make_zero",
+                "-max_muxing_queue_size", "4096", str(merged_tmp),
+                strict=False,
+            )
+            check = ffprobe("-show_streams", "-show_format", str(merged_tmp))
+            if not any(s.get("codec_type") == "video" for s in check.get("streams", [])):
+                raise MediaError("Merged output has no readable video stream.")
+            if source_identity(self.source) != self.index.media:
+                raise MediaError("Source changed during merge export.")
+            publish_file(merged_tmp, destination)
+
+        collage_path_str: str | None = None
+        if generate_collages:
+            from .collage import CollageOptions, generate_collage, parse_grid
+
+            cols, rows = parse_grid(collage_grid)
+            c_path = destination.with_suffix(".collage.jpg")
+            try:
+                c_info = generate_collage(
+                    destination, c_path,
+                    CollageOptions(cols=cols, rows=rows, theme=collage_theme, title=clean_label),
+                )
+                collage_path_str = c_info["output"]
+            except Exception:
+                pass
+
+        return {
+            "schema": "autocut.merge-export.v1",
+            "output": str(destination.resolve()),
+            "merged_count": len(candidates),
+            "clip_ids": [s["id"] for s in candidates],
+            "decoded_frames": total_frames,
+            "duration_seconds": round(cursor_sec, 3),
+            "chapters": chapters,
+            **({"collage": collage_path_str} if collage_path_str else {}),
+        }

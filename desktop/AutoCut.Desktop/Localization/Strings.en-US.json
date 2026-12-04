@@ -97,8 +97,8 @@
   "Cut.ModeKeep": "Keep",
   "Cut.ModeSkip": "Cut Out",
   "Cut.AtCursor": "+ At Cursor",
-  "Cut.FrameAccurate": "Frame-Accurate",
-  "Cut.AtKeyframes": "At Keyframes",
+  "Cut.FrameAccurate": "Frame-Exact",
+  "Cut.AtKeyframes": "Keyframe Copy",
   "Cut.GoExport": "Export...",
   "Cut.Snapshot": "Save Frame Snapshot",
   "Cut.InCutBadge": "Kept",
@@ -294,5 +294,15 @@
   "Live.LatestOcr": "Latest OCR",
   "Live.HidePanel": "Hide",
   "Live.ShowPanel": "Details",
-  "Meta.XRayNotes": "Cut Edge Reasoning (X-Ray)"
+  "Meta.XRayNotes": "Cut Edge Reasoning (X-Ray)",
+  "Cut.FilterEncore": "Encore",
+  "Common.AdvancedOptions": "Advanced",
+  "Cut.GoExportCount": "Export ({0})",
+  "Export.ExportCount": "Export Now ({0})",
+  "Export.MergeMcCount": "Merge MC ({0})",
+  "Export.MergeSelected": "Merge Selected",
+  "Export.TabClips": "Clips ({0})",
+  "Export.TabQueue": "Queue ({0})",
+  "Output.ClearDone": "Clear Done",
+  "Status.NoMcSegments": "No MC segments found to merge."
 }

@@ -154,11 +154,15 @@ def render_edge(source: Path, index: FrameIndex, start: int, end: int, path: Pat
 def export_smart(
     source: Path, index: FrameIndex, start: int, end: int, destination: Path, *,
     audio_streams: list[int] | None = None, audio_codec: str = "flac",
+    metadata: dict | None = None, chapters: list[dict] | None = None,
 ) -> dict:
+    from .media import validate_smart_export
+
     if source_identity(source) != index.media:
         raise MediaError("Source does not match the frame index.")
-    if destination.exists() or destination.suffix.lower() != ".mkv":
-        raise MediaError("The export requires an unused .mkv path.")
+    ext = destination.suffix.lower()
+    if destination.exists() or ext not in {".mkv", ".mp4"}:
+        raise MediaError("The export requires an unused .mkv or .mp4 path.")
     first, limit = smart_layout(index, start, end)
     tracks = [stream["index"] for stream in select_audio_tracks(index, audio_streams)]
     audio_options = audio_encoder(audio_codec)
@@ -166,7 +170,7 @@ def export_smart(
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".autocut-export-", dir=destination.parent) as folder:
         temp = Path(folder)
-        video, result = temp / "video.mkv", temp / "export.mkv"
+        video, result = temp / "video.mkv", temp / f"export{ext}"
         with av.open(str(source)) as media, av.open(str(video), "w", format="matroska") as output:
             target = output.add_stream_from_template(media.streams[index.video["index"]])
             order = 0
@@ -190,26 +194,63 @@ def export_smart(
             if order != end - start:
                 raise MediaError("HEVC assembly returned an unexpected picture count.")
 
+        meta_inputs: list[str] = []
+        meta_maps: list[str] = ["-map_metadata", "-1"]
+        mux_flags = ["-movflags", "+faststart"] if ext == ".mp4" else []
+
+        def prepare_meta(meta_idx: int) -> None:
+            nonlocal meta_inputs, meta_maps
+            if metadata or chapters:
+                from .metadata_export import build_ffmetadata
+
+                meta_path = temp / "ffmetadata.txt"
+                seg_stub = {**(metadata or {}), **index.span(start, end)}
+                meta_path.write_text(build_ffmetadata(seg_stub, chapters=chapters), encoding="utf-8")
+                meta_inputs = ["-i", str(meta_path)]
+                meta_maps = ["-map_metadata", str(meta_idx), "-map_chapters", str(meta_idx)]
+
         if audio_codec == "copy" and tracks:
             start_sec = index.seconds(start)
             dur_sec = max(0.01, index.seconds(end) - start_sec)
-            audio_maps = []
-            for s_idx in tracks:
-                audio_maps.extend(("-map", f"0:{s_idx}"))
+            preroll = min(1.0, start_sec)
+            audio_tmp = temp / "audio.mkv"
+            audio_extract_maps: list[str] = []
+            audio_out_maps: list[str] = []
+            for a_idx, s_idx in enumerate(tracks):
+                audio_extract_maps.extend(("-map", f"0:{s_idx}"))
+                audio_out_maps.extend(("-map", f"1:a:{a_idx}"))
+            # Extract trimmed audio with non-negative PTS first so muxing NEVER shifts the frame-accurate video PTS.
             ffmpeg(
-                "-ss", f"{start_sec:.6f}", "-t", f"{dur_sec:.6f}", "-i", str(source),
-                "-i", str(video), "-map", "1:v:0", "-c:v", "copy",
-                *audio_maps, *audio_options, "-avoid_negative_ts", "make_zero",
+                "-ss", f"{start_sec - preroll:.6f}", "-i", str(source),
+                "-ss", f"{preroll:.6f}", "-t", f"{dur_sec:.6f}",
+                "-vn", *audio_extract_maps, "-c:a", "copy",
+                "-avoid_negative_ts", "make_non_negative", str(audio_tmp),
+                strict=False,
+            )
+            prepare_meta(2)
+            ffmpeg(
+                "-i", str(video), "-i", str(audio_tmp), *meta_inputs,
+                "-map", "0:v:0", *audio_out_maps, "-c", "copy",
+                *meta_maps, *mux_flags, "-avoid_negative_ts", "disabled",
                 "-max_muxing_queue_size", "4096", str(result), strict=False,
             )
-        else:
+        elif tracks:
             filters, maps = audio_filters(index, start, end, tracks)
-            audio = ["-filter_complex", ";".join(filters), *maps, *audio_options] if filters else []
+            prepare_meta(2)
             ffmpeg(
-                *bounded_input(source, index, start, end, preroll=2), "-i", str(video),
-                "-map", "1:v:0", "-c:v", "copy", *audio, "-avoid_negative_ts", "disabled", str(result),
+                *bounded_input(source, index, start, end, preroll=2), "-i", str(video), *meta_inputs,
+                "-filter_complex", ";".join(filters),
+                "-map", "1:v:0", "-c:v", "copy", *maps, *audio_options,
+                *meta_maps, *mux_flags, "-avoid_negative_ts", "disabled", str(result),
             )
-        details = validate_export(result, index, start, end, len(tracks), audio_codec, hardware=True)
+        else:
+            prepare_meta(1)
+            ffmpeg(
+                "-i", str(video), *meta_inputs,
+                "-map", "0:v:0", "-c:v", "copy", "-an",
+                *meta_maps, *mux_flags, "-avoid_negative_ts", "disabled", str(result),
+            )
+        details = validate_smart_export(result, index, start, end, len(tracks), audio_codec)
         if source_identity(source) != index.media:
             raise MediaError("Source changed during export.")
         publish_file(result, destination)

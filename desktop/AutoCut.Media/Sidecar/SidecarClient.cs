@@ -570,6 +570,59 @@ public sealed class SidecarClient
         return ParseJsonOrThrow(res);
     }
 
+    public async Task<JsonDocument> MergeExportAsync(
+        string sourcePath,
+        string workDir,
+        string reviewedManifestPath,
+        string outputDir,
+        IReadOnlyList<string> clipIds,
+        string mergeLabel,
+        string codec,
+        string audioCodec,
+        IReadOnlyList<int>? audioStreams,
+        bool noAudio,
+        string? filenameTemplate = null,
+        string? dateOverride = null,
+        string? releaseTag = null,
+        bool generateCollage = false,
+        string collageGrid = "4x4",
+        string collageTheme = "studio-dark",
+        int? videoStream = null,
+        string container = "auto",
+        CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.AddRange([
+            "merge-export", sourcePath, reviewedManifestPath, outputDir,
+            "--label", string.IsNullOrWhiteSpace(mergeLabel) ? "MC Cut" : mergeLabel,
+            "--codec", codec,
+            "--audio-codec", audioCodec,
+            "--container", string.IsNullOrWhiteSpace(container) ? "auto" : container
+        ]);
+        foreach (var c in clipIds)
+            args.AddRange(["--clip", c]);
+        if (noAudio)
+        {
+            args.Add("--no-audio");
+        }
+        else if (audioStreams is { Count: > 0 })
+        {
+            foreach (var s in audioStreams)
+                args.AddRange(["--audio-stream", s.ToString(CultureInfo.InvariantCulture)]);
+        }
+        if (!string.IsNullOrWhiteSpace(filenameTemplate))
+            args.AddRange(["--filename-template", filenameTemplate]);
+        if (!string.IsNullOrWhiteSpace(dateOverride))
+            args.AddRange(["--date", dateOverride]);
+        if (!string.IsNullOrWhiteSpace(releaseTag))
+            args.AddRange(["--release-tag", releaseTag]);
+        if (generateCollage)
+            args.AddRange(["--collage", "--collage-grid", collageGrid, "--collage-theme", collageTheme]);
+
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
     public async Task<JsonDocument> AutoExportAsync(
         string sourcePath,
         string workDir,

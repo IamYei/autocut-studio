@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
 using AutoCut.Core.Models;
 using AutoCut.Desktop.ViewModels;
 
@@ -47,12 +46,36 @@ public partial class OutputSetupStageView : UserControl
             Vm.MoveAudioTrackDownCommand.Execute(track);
     }
 
+    private void OnRevealQueueItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string path } && Vm is not null)
+            Vm.RevealFileCommand.Execute(path);
+    }
+
+    private void OnOpenQueueCollageClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string path } && !string.IsNullOrWhiteSpace(path) && Vm is not null)
+            Vm.OpenFilePathCommand.Execute(path);
+    }
+
+    private void OnRetryQueueItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ExportQueueItem item } && Vm is not null)
+            Vm.RetrySingleQueueItemCommand.Execute(item);
+    }
+
+    private void OnRemoveQueueItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ExportQueueItem item } && Vm is not null)
+            Vm.RemoveQueueItemCommand.Execute(item);
+    }
+
     private async void OnPickOutputFolderClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is null) return;
         var top = TopLevel.GetTopLevel(this);
         if (top is null) return;
-        var folders = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        var folders = await top.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions
         {
             Title = AutoCut.Desktop.Localization.LocalizationService.Instance["OutputSetup.PickFolderTitle"],
             AllowMultiple = false

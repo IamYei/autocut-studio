@@ -17,9 +17,9 @@ public sealed class RenderAnalyzerBarControl : Control
         AvaloniaProperty.Register<RenderAnalyzerBarControl, IReadOnlyList<VideoRangeSpan>?>(nameof(Ranges));
 
     private static readonly SolidColorBrush DarkBgBrush = new(Color.Parse("#151923"));
-    private static readonly SolidColorBrush LightBgBrush = new(Color.Parse("#E7ECF4"));
+    private static readonly SolidColorBrush LightBgBrush = new(Color.Parse("#EEF1F5"));
     private static readonly SolidColorBrush CopyBrush = new(Color.Parse("#10B981"), 0.88);
-    private static readonly SolidColorBrush EncodeBrush = new(Color.Parse("#2F81F7"), 0.88);
+    private static readonly SolidColorBrush EncodeBrush = new(Color.Parse("#2563EB"), 0.88);
     private static readonly Typeface LabelType = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
 
     static RenderAnalyzerBarControl()

@@ -97,8 +97,8 @@
   "Cut.ModeKeep": "유지 구간",
   "Cut.ModeSkip": "제외 구간",
   "Cut.AtCursor": "+ 현재 위치",
-  "Cut.FrameAccurate": "프레임 정밀",
-  "Cut.AtKeyframes": "키프레임",
+  "Cut.FrameAccurate": "프레임 정확",
+  "Cut.AtKeyframes": "키프레임 복사",
   "Cut.GoExport": "내보내기...",
   "Cut.Snapshot": "현재 프레임 저장",
   "Cut.InCutBadge": "유지됨",
@@ -294,5 +294,15 @@
   "Live.LatestOcr": "최근 인식 텍스트",
   "Live.HidePanel": "접기",
   "Live.ShowPanel": "자세히",
-  "Meta.XRayNotes": "컷 경계 근거 (X-Ray)"
+  "Meta.XRayNotes": "컷 경계 근거 (X-Ray)",
+  "Cut.FilterEncore": "앵콜",
+  "Common.AdvancedOptions": "고급 설정",
+  "Cut.GoExportCount": "내보내기 ({0})",
+  "Export.ExportCount": "지금 내보내기 ({0})",
+  "Export.MergeMcCount": "MC 병합 ({0})",
+  "Export.MergeSelected": "선택 병합",
+  "Export.TabClips": "클립 ({0})",
+  "Export.TabQueue": "대기열 ({0})",
+  "Output.ClearDone": "완료 비우기",
+  "Status.NoMcSegments": "병합할 MC 구간이 없습니다."
 }

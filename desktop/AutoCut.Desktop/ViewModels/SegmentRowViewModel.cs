@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using AutoCut.Core.Models;
+using AutoCut.Desktop.Converters;
 
 namespace AutoCut.Desktop.ViewModels;
 
@@ -42,6 +44,7 @@ public sealed partial class SegmentRowViewModel : ObservableObject
     [ObservableProperty] private double _padBeforeSeconds;
     [ObservableProperty] private double _padAfterSeconds;
     [ObservableProperty] private string _relatedStageId;
+    [ObservableProperty] private string _renderedFileName = "";
 
     public ObservableCollection<ChapterItem> Chapters { get; }
     public ObservableCollection<ParticipantRole> Roles { get; }
@@ -92,6 +95,7 @@ public sealed partial class SegmentRowViewModel : ObservableObject
 
     public string DisplayTitle => Model.DisplayTitle;
     public bool IsConfirmed => string.Equals(State, "confirmed", StringComparison.OrdinalIgnoreCase);
+    public IBrush CategoryBrush => KindToBrushConverter.Resolve(Kind);
 
     public string LockStatusBadge
     {
@@ -163,6 +167,7 @@ public sealed partial class SegmentRowViewModel : ObservableObject
 
         OnPropertyChanged(nameof(DisplayTitle));
         OnPropertyChanged(nameof(IsConfirmed));
+        OnPropertyChanged(nameof(CategoryBrush));
         OnPropertyChanged(nameof(LockStatusBadge));
         OnPropertyChanged(nameof(BadgeColorHex));
     }

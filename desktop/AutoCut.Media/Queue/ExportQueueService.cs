@@ -102,42 +102,76 @@ public sealed class ExportQueueService
                 source.FilePath, source.WorkspaceDir, source.Segments, source.BroadcastPrefix, source.VideoStreamIndex, ct);
 
             var outDir = Path.GetDirectoryName(item.OutputPath) ?? project.OutputDirectory;
-            using var result = await _sidecar.ExportClipAsync(
-                source.FilePath,
-                source.WorkspaceDir,
-                reviewedPath,
-                outDir,
-                item.Kind,
-                item.ClipId,
-                item.Codec,
-                item.AudioCodec,
-                item.AudioStreams,
-                source.NoAudio,
-                item.Unit,
-                item.FilenameTemplate,
-                item.DateOverride,
-                item.ReleaseTag,
-                item.GenerateCollage,
-                item.CollageGrid,
-                item.CollageTheme,
-                source.VideoStreamIndex,
-                item.Container,
-                ct);
-
-            var outputs = result.RootElement.GetProperty("outputs");
-            if (outputs.GetArrayLength() > 0)
+            if (item.IsMerged && item.MergedClipIds.Count > 0)
             {
-                var first = outputs[0];
-                if (first.TryGetProperty("output", out var outEl))
+                using var result = await _sidecar.MergeExportAsync(
+                    source.FilePath,
+                    source.WorkspaceDir,
+                    reviewedPath,
+                    outDir,
+                    item.MergedClipIds,
+                    item.MergeLabel,
+                    item.Codec,
+                    item.AudioCodec,
+                    item.AudioStreams,
+                    source.NoAudio,
+                    item.FilenameTemplate,
+                    item.DateOverride,
+                    item.ReleaseTag,
+                    item.GenerateCollage,
+                    item.CollageGrid,
+                    item.CollageTheme,
+                    source.VideoStreamIndex,
+                    item.Container,
+                    ct);
+
+                var root = result.RootElement;
+                if (root.TryGetProperty("output", out var outEl))
                     item.OutputPath = outEl.GetString() ?? item.OutputPath;
-                if (first.TryGetProperty("decoded_frames", out var df) && df.TryGetInt32(out var frames))
+                if (root.TryGetProperty("decoded_frames", out var df) && df.TryGetInt32(out var frames))
                     item.DecodedFrames = frames;
-                if (first.TryGetProperty("max_video_timestamp_error_seconds", out var errEl) && errEl.TryGetDouble(out var errSec))
-                    item.MaxTimestampErrorSeconds = errSec;
-                if (first.TryGetProperty("collage", out var colEl))
+                if (root.TryGetProperty("collage", out var colEl))
                     item.CollagePath = colEl.GetString();
-                if (first.TryGetProperty("source_ends_during_clip", out var eofEl))
-                    item.SourceEndsDuringClip = eofEl.GetBoolean();
+            }
+            else
+            {
+                using var result = await _sidecar.ExportClipAsync(
+                    source.FilePath,
+                    source.WorkspaceDir,
+                    reviewedPath,
+                    outDir,
+                    item.Kind,
+                    item.ClipId,
+                    item.Codec,
+                    item.AudioCodec,
+                    item.AudioStreams,
+                    source.NoAudio,
+                    item.Unit,
+                    item.FilenameTemplate,
+                    item.DateOverride,
+                    item.ReleaseTag,
+                    item.GenerateCollage,
+                    item.CollageGrid,
+                    item.CollageTheme,
+                    source.VideoStreamIndex,
+                    item.Container,
+                    ct);
+
+                var outputs = result.RootElement.GetProperty("outputs");
+                if (outputs.GetArrayLength() > 0)
+                {
+                    var first = outputs[0];
+                    if (first.TryGetProperty("output", out var outEl))
+                        item.OutputPath = outEl.GetString() ?? item.OutputPath;
+                    if (first.TryGetProperty("decoded_frames", out var df) && df.TryGetInt32(out var frames))
+                        item.DecodedFrames = frames;
+                    if (first.TryGetProperty("max_video_timestamp_error_seconds", out var errEl) && errEl.TryGetDouble(out var errSec))
+                        item.MaxTimestampErrorSeconds = errSec;
+                    if (first.TryGetProperty("collage", out var colEl))
+                        item.CollagePath = colEl.GetString();
+                    if (first.TryGetProperty("source_ends_during_clip", out var eofEl))
+                        item.SourceEndsDuringClip = eofEl.GetBoolean();
+                }
             }
 
             item.Status = ExportTaskStatus.Completed;

@@ -15,8 +15,8 @@ public sealed class StereoVuMeterControl : Control
 
     private static readonly SolidColorBrush DarkTrackBg = new(Color.Parse("#0B0E14"));
     private static readonly SolidColorBrush DarkDimLed = new(Color.Parse("#1A202D"));
-    private static readonly SolidColorBrush LightTrackBg = new(Color.Parse("#E7ECF4"));
-    private static readonly SolidColorBrush LightDimLed = new(Color.Parse("#CFD8E6"));
+    private static readonly SolidColorBrush LightTrackBg = new(Color.Parse("#EEF1F5"));
+    private static readonly SolidColorBrush LightDimLed = new(Color.Parse("#D5DCE6"));
     private static readonly SolidColorBrush GreenLed = new(Color.Parse("#22C55E"));
     private static readonly SolidColorBrush AmberLed = new(Color.Parse("#E5A00D"));
     private static readonly SolidColorBrush RedLed = new(Color.Parse("#EF4444"));

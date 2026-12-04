@@ -633,6 +633,15 @@ public sealed class ExportQueueItem
 
     [JsonPropertyName("videoRanges")]
     public List<VideoRangeSpan> VideoRanges { get; set; } = new();
+
+    [JsonPropertyName("isMerged")]
+    public bool IsMerged { get; set; }
+
+    [JsonPropertyName("mergedClipIds")]
+    public List<string> MergedClipIds { get; set; } = new();
+
+    [JsonPropertyName("mergeLabel")]
+    public string MergeLabel { get; set; } = "";
 }
 
 public sealed class SetlistEntry

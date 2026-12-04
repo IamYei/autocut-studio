@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:x="https://github.com/winfx/2006/xaml"
         xmlns:vm="using:AutoCut.Desktop.ViewModels"
         xmlns:views="using:AutoCut.Desktop.Views"
         xmlns:loc="using:AutoCut.Desktop.Localization"
@@ -12,21 +12,21 @@
         MinWidth="1120" MinHeight="720"
         DragDrop.AllowDrop="True">
 
-  <Grid RowDefinitions="42,*,26">
-    <!-- SLEEK 42px PRO-NLE TOP BAR (FLAT UNDERLINE TABS + QUICK OPEN) -->
+  <Grid RowDefinitions="42,*,24">
+    <!-- SLEEK 42px TOP BAR: 3 CONTINUOUS STAGES (SOURCE | CUT | EXPORT) -->
     <Border Grid.Row="0" Background="{DynamicResource BgSubtleBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
             Padding="14,0">
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <!-- Brand + Flat Underline Stage Navigation -->
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="16" VerticalAlignment="Stretch">
           <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
             <Border Width="22" Height="22" CornerRadius="5" Background="{DynamicResource AccentPrimaryBrush}">
               <PathIcon Data="{StaticResource IconFilm}" Width="12" Height="12" Foreground="White" />
             </Border>
             <TextBlock Text="AutoCut" FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center" />
-            <Border CornerRadius="3" Padding="5,1" Background="{DynamicResource BgElevatedBrush}"
-                    BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" VerticalAlignment="Center">
+            <Border CornerRadius="3" Padding="5,1" Background="{DynamicResource BgTrackBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" VerticalAlignment="Center"
+                    IsVisible="{Binding Edition.EnableModelTrainingTools}">
               <TextBlock Text="{Binding Edition.BadgeText}" FontSize="9" FontWeight="SemiBold"
                          Foreground="{DynamicResource TextSecondaryBrush}" />
             </Border>
@@ -39,12 +39,14 @@
             <Button Classes="StageTab" Classes.Active="{Binding IsCutStage}"
                     Command="{Binding SwitchStageCommand}" CommandParameter="Cut"
                     Content="{Binding Loc[Stage.Cut]}" />
-            <Button Classes="StageTab" Classes.Active="{Binding IsOutputSetupStage}"
-                    Command="{Binding SwitchStageCommand}" CommandParameter="OutputSetup"
-                    Content="{Binding Loc[Stage.OutputSetup]}" />
-            <Button Classes="StageTab" Classes.Active="{Binding IsOutputStage}"
-                    Command="{Binding SwitchStageCommand}" CommandParameter="Output"
-                    Content="{Binding Loc[Stage.Output]}" />
+            <Button Classes="StageTab" Classes.Active="{Binding IsExportStage}"
+                    Command="{Binding SwitchStageCommand}" CommandParameter="OutputSetup">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Loc[Stage.OutputSetup]}" />
+                <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource AccentEmeraldBrush}"
+                        IsVisible="{Binding HasQueuedOrRunningJobs}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
           </StackPanel>
         </StackPanel>
 
@@ -68,7 +70,7 @@
             <PathIcon Data="{StaticResource IconCpu}" Width="13" Height="13" />
           </Button>
           <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}"
-                    Width="88" FontSize="11" Padding="6,2">
+                    Width="86" FontSize="11" Padding="6,2">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="loc:LanguageOption">
                 <TextBlock Text="{Binding NativeName}" />
@@ -89,12 +91,11 @@
       </Grid>
     </Border>
 
-    <!-- MAIN WORKSPACE -->
+    <!-- MAIN WORKSPACE (UNIFIED 3-STAGE FLOW) -->
     <Grid Grid.Row="1">
-      <views:CutStageView IsVisible="{Binding IsCutStage}" />
       <views:SourceStageView IsVisible="{Binding IsSourceStage}" />
-      <views:OutputSetupStageView IsVisible="{Binding IsOutputSetupStage}" />
-      <views:OutputQueueStageView IsVisible="{Binding IsOutputStage}" />
+      <views:CutStageView IsVisible="{Binding IsCutStage}" />
+      <views:OutputSetupStageView IsVisible="{Binding IsExportStage}" />
 
       <!-- MODAL: KEYBOARD SHORTCUTS -->
       <Border IsVisible="{Binding ShowShortcutsOverlay}" Background="#A0000000" ZIndex="50">
@@ -151,7 +152,7 @@
                       IsVisible="{Binding IsInstallingDeps}" Content="{Binding Loc[Common.Cancel]}" />
             </Grid>
 
-            <Border Grid.Row="3" Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="10"
+            <Border Grid.Row="3" Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10"
                     IsVisible="{Binding IsInstallingDeps}">
               <StackPanel Spacing="6">
                 <Grid ColumnDefinitions="*,Auto">
@@ -164,10 +165,10 @@
             </Border>
 
             <Grid Grid.Row="4" RowDefinitions="Auto,*" RowSpacing="8">
-              <Border Grid.Row="0" Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="10">
+              <Border Grid.Row="0" Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10">
                 <TextBlock Text="{Binding EnvFullDetails}" Classes="MonoTimecode" FontSize="11" TextWrapping="Wrap" />
               </Border>
-              <Border Grid.Row="1" Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="10" MinHeight="140">
+              <Border Grid.Row="1" Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10" MinHeight="140">
                 <ScrollViewer>
                   <StackPanel Spacing="8">
                     <SelectableTextBlock IsVisible="{Binding HasInstallLog}" Text="{Binding InstallLogText}"
@@ -194,7 +195,7 @@
               <ItemsControl ItemsSource="{Binding Licenses}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="services:LicenseEntry">
-                    <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="10" Margin="0,0,0,6">
+                    <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10" Margin="0,0,0,6">
                       <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Component}" FontWeight="SemiBold" />
                         <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="4" Padding="6,2">
@@ -212,47 +213,21 @@
       </Border>
     </Grid>
 
-    <!-- SLIM 26px BOTTOM TELEMETRY & KEYBOARD HINT BAR -->
+    <!-- SLIM 24px STATUS FOOTER -->
     <Border Grid.Row="2" Background="{DynamicResource BgSubtleBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
             Padding="12,0">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+      <Grid ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource AccentEmeraldBrush}" IsVisible="{Binding !IsBusy}" />
-          <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="48" Height="4" />
+          <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="44" Height="3.5" />
           <TextBlock Text="{Binding StatusBanner}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                      TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusBanner}" />
         </StackPanel>
 
-        <Button Grid.Column="1" Classes="StudioTool" Padding="6,1" Margin="0,0,8,0" FontSize="10"
+        <Button Grid.Column="1" Classes="StudioTool" Padding="6,1" FontSize="10"
                 IsVisible="{Binding HasLastError}" Command="{Binding ToggleDiagnosticsCommand}"
                 Content="{Binding Loc[Env.ViewDetails]}" />
-
-        <!-- Subtle Inline Keyboard Hints (matches pro-NLE footer ergonomics) -->
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,14,0">
-          <StackPanel Orientation="Horizontal" Spacing="3">
-            <Border Classes="KeyBadge"><TextBlock Text="Space" Classes="MonoTimecode" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
-            <TextBlock Text="{Binding Loc[Footer.Play]}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="3">
-            <Border Classes="KeyBadge"><TextBlock Text="←/→" Classes="MonoTimecode" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
-            <TextBlock Text="{Binding Loc[Footer.Frame]}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="3">
-            <Border Classes="KeyBadge"><TextBlock Text="I / O" Classes="MonoTimecode" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
-            <TextBlock Text="{Binding Loc[Footer.Mark]}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="3">
-            <Border Classes="KeyBadge"><TextBlock Text="S" Classes="MonoTimecode" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
-            <TextBlock Text="{Binding Loc[Cut.Split]}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-          </StackPanel>
-        </StackPanel>
-
-        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-          <PathIcon Data="{StaticResource IconCpu}" Width="11" Height="11" Foreground="{DynamicResource AccentEmeraldBrush}" />
-          <TextBlock Text="{Binding PlayerCapabilities.HardwareApi}" FontSize="10.5"
-                     Foreground="{DynamicResource TextSecondaryBrush}" Classes="MonoTimecode" />
-        </StackPanel>
       </Grid>
     </Border>
   </Grid>

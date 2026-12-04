@@ -804,6 +804,48 @@ def validate_export(
     }
 
 
+def validate_smart_export(
+    path: Path, index: FrameIndex, start: int, end: int, tracks: int, audio_codec: str,
+) -> dict:
+    """Fast packet-level validation for smart-rendered outputs (avoids multi-minute full 4K pixel decode)."""
+    info = ffprobe("-show_streams", "-show_format", str(path))
+    video = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), None)
+    if video is None:
+        raise MediaError("Smart export produced no video stream.")
+    pkt_probe = ffprobe(
+        "-select_streams", "v:0", "-show_entries", "packet=pts", str(path),
+    )
+    pts_list = sorted(int(p["pts"]) for p in pkt_probe.get("packets", []) if "pts" in p)
+    expected_frames = end - start
+    if len(pts_list) != expected_frames:
+        raise MediaError(f"Export expected {expected_frames} frames, found {len(pts_list)} video packets.")
+    source_tb = index.time_base
+    output_tb = Fraction(video["time_base"])
+    output_unit = output_tb.numerator * source_tb.denominator
+    source_unit = source_tb.numerator * output_tb.denominator
+    origin = index.pts[start]
+    largest_delta = 0
+    for pos, pts in enumerate(pts_list):
+        delta = abs(pts * output_unit - (index.pts[start + pos] - origin) * source_unit)
+        if delta > output_unit:
+            raise MediaError(f"Output time differs from source frame {start + pos}.")
+        largest_delta = max(largest_delta, delta)
+    audio = [s for s in info.get("streams", []) if s.get("codec_type") == "audio"]
+    if len(audio) != tracks or any(audio_codec != "copy" and s.get("codec_name") != audio_codec for s in audio):
+        raise MediaError("Output audio track count or codec does not match the plan.")
+    expected_duration = index.seconds(end) - index.seconds(start)
+    actual_duration = float(info.get("format", {}).get("duration") or 0.0)
+    if abs(actual_duration - expected_duration) > (0.20 if audio_codec == "copy" else 0.08):
+        raise MediaError("Output duration differs from the requested frame range.")
+    return {
+        "video_codec": video["codec_name"],
+        "audio_codecs": [s["codec_name"] for s in audio],
+        "decoded_frames": len(pts_list),
+        "field_order": video.get("field_order"),
+        "max_video_timestamp_error_seconds": largest_delta / (source_tb.denominator * output_tb.denominator),
+    }
+
+
 def export_exact(
     source: Path, index: FrameIndex, start: int, end: int, destination: Path,
     *, codec: str = "ffv1", audio_streams: list[int] | None = None, audio_codec: str = "flac",
@@ -828,13 +870,8 @@ def export_exact(
     audio_copy = effective_audio_codec == "copy" and bool(audio_streams)
     audio_copy_inputs: list[str] = []
     if audio_copy:
-        start_sec = index.seconds(start)
-        dur_sec = max(0.01, index.seconds(end) - start_sec)
-        audio_copy_inputs = ["-ss", f"{start_sec:.6f}", "-t", f"{dur_sec:.6f}", "-i", str(source)]
         audio_plan = []
-        audio_maps = []
-        for stream_id in audio_streams:
-            audio_maps.extend(("-map", f"1:{stream_id}"))
+        audio_maps = [arg for a_idx in range(len(audio_streams)) for arg in ("-map", f"1:a:{a_idx}")]
     else:
         audio_plan, audio_maps = audio_filters(index, start, end, audio_streams)
 
@@ -863,6 +900,20 @@ def export_exact(
     mux_flags = ["-movflags", "+faststart"] if ext in {".mp4", ".mov"} else []
     meta_input_idx = 2 if audio_copy else 1
     with tempfile.TemporaryDirectory(prefix=".autocut-export-", dir=destination.parent) as directory:
+        if audio_copy:
+            start_sec = index.seconds(start)
+            dur_sec = max(0.01, index.seconds(end) - start_sec)
+            preroll = min(1.0, start_sec)
+            audio_tmp = Path(directory) / "audio.mkv"
+            extract_maps = [arg for s_idx in audio_streams for arg in ("-map", f"0:{s_idx}")]
+            ffmpeg(
+                "-ss", f"{start_sec - preroll:.6f}", "-i", str(source),
+                "-ss", f"{preroll:.6f}", "-t", f"{dur_sec:.6f}",
+                "-vn", *extract_maps, "-c:a", "copy",
+                "-avoid_negative_ts", "make_non_negative", str(audio_tmp),
+                strict=False,
+            )
+            audio_copy_inputs = ["-i", str(audio_tmp)]
         temporary = Path(directory) / f"export{ext}"
         meta_inputs: list[str] = []
         meta_maps: list[str] = ["-map_metadata", "-1"]

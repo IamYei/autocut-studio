@@ -8,286 +8,353 @@
              x:Class="AutoCut.Desktop.Views.OutputSetupStageView"
              x:DataType="vm:MainWindowViewModel">
 
-  <!-- 2-COLUMN REFINED EXPORT STUDIO (INSPIRED BY SCREENSHOT 3 WORKFLOW + AUTOCUT COBALT PALETTE) -->
-  <Grid RowDefinitions="*,Auto" Margin="14" RowSpacing="12">
-    <Grid Grid.Row="0" ColumnDefinitions="*,*" ColumnSpacing="14">
-      <!-- LEFT COLUMN: OUTPUT FOLDER, CONTAINER PILLS, CUT/VIDEO/AUDIO COPY PILLS, AUDIO TRACKS, COLLAGE -->
-      <ScrollViewer Grid.Column="0">
-        <StackPanel Spacing="12" Margin="0,0,4,0">
-          <!-- Output Folder & Format Segmented Controls -->
-          <Border Classes="StudioCard">
-            <StackPanel Spacing="11">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="{Binding Loc[Stage.OutputSetup]}" Classes="SectionTitle" />
-                <TextBlock Grid.Column="1" Text="{Binding ResolvedContainerHint}" Classes="MonoTimecode" FontSize="11"
-                           Foreground="{DynamicResource AccentEmeraldBrush}" VerticalAlignment="Center" />
-              </Grid>
-
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="{Binding Loc[OutputSetup.OutputDirHint]}" Classes="MutedCaption" VerticalAlignment="Center" Width="64" />
-                <TextBox Grid.Column="1" Text="{Binding OutputDirectory}" Watermark="{Binding Loc[OutputSetup.OutputDirHint]}" />
-                <Button Grid.Column="2" Classes="StudioTool" Click="OnPickOutputFolderClick" Content="{Binding Loc[Common.Browse]}" />
-              </Grid>
-
-              <!-- Save as: Auto / TS / MP4 / MKV / MOV Segmented Bar -->
-              <Grid ColumnDefinitions="72,*" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="{Binding Loc[OutputSetup.SaveAs]}" Classes="MutedCaption" VerticalAlignment="Center" />
-                <Border Grid.Column="1" Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                        BorderThickness="1" CornerRadius="5" Padding="2">
-                  <UniformGrid Columns="5">
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsContainerAuto}" Command="{Binding SetContainerCommand}" CommandParameter="auto" Content="Auto" />
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsContainerTs}" Command="{Binding SetContainerCommand}" CommandParameter="ts" Content="TS" />
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsContainerMp4}" Command="{Binding SetContainerCommand}" CommandParameter="mp4" Content="MP4" />
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsContainerMkv}" Command="{Binding SetContainerCommand}" CommandParameter="mkv" Content="MKV" />
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsContainerMov}" Command="{Binding SetContainerCommand}" CommandParameter="mov" Content="MOV" />
-                  </UniformGrid>
-                </Border>
-              </Grid>
-
-              <!-- Cuts: Frame-accurate / At keyframes -->
-              <Grid ColumnDefinitions="72,*" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="{Binding Loc[OutputSetup.CutsMode]}" Classes="MutedCaption" VerticalAlignment="Center" />
-                <Border Grid.Column="1" Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                        BorderThickness="1" CornerRadius="5" Padding="2">
-                  <UniformGrid Columns="2">
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsFrameAccurateCut}"
-                            Command="{Binding SetFrameAccurateModeCommand}" CommandParameter="exact"
-                            Content="{Binding Loc[Cut.FrameAccurate]}" />
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsKeyframeCutMode}"
-                            Command="{Binding SetFrameAccurateModeCommand}" CommandParameter="keyframe"
-                            Content="{Binding Loc[Cut.AtKeyframes]}" />
-                  </UniformGrid>
-                </Border>
-              </Grid>
-
-              <!-- Video: Copied / Smart & Re-encoded + Codec Dropdown -->
-              <Grid ColumnDefinitions="72,*,156" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="{Binding Loc[OutputSetup.VideoMode]}" Classes="MutedCaption" VerticalAlignment="Center" />
-                <Border Grid.Column="1" Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                        BorderThickness="1" CornerRadius="5" Padding="2">
-                  <UniformGrid Columns="2">
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsVideoCopyMode}"
-                            Command="{Binding SetVideoCopyOrEncodeCommand}" CommandParameter="copy"
-                            Content="{Binding Loc[OutputSetup.VideoCopy]}" />
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsVideoReencodeMode}"
-                            Command="{Binding SetVideoCopyOrEncodeCommand}" CommandParameter="encode"
-                            Content="{Binding Loc[OutputSetup.VideoEncode]}" />
-                  </UniformGrid>
-                </Border>
-                <ComboBox Grid.Column="2" ItemsSource="{Binding VideoCodecs}" SelectedItem="{Binding SelectedVideoCodec}" HorizontalAlignment="Stretch" />
-              </Grid>
-
-              <!-- Audio Codec: Lossless Copy / AAC / FLAC -->
-              <Grid ColumnDefinitions="72,*" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Text="{Binding Loc[OutputSetup.AudioCodecLabel]}" Classes="MutedCaption" VerticalAlignment="Center" />
-                <Border Grid.Column="1" Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                        BorderThickness="1" CornerRadius="5" Padding="2">
-                  <UniformGrid Columns="3">
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsAudioCopy}"
-                            Command="{Binding SetAudioCodecCommand}" CommandParameter="copy"
-                            Content="{Binding Loc[OutputSetup.AudioCopy]}" />
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsAudioAac}"
-                            Command="{Binding SetAudioCodecCommand}" CommandParameter="aac"
-                            Content="AAC" />
-                    <Button Classes="SegmentPill" Classes.Active="{Binding IsAudioFlac}"
-                            Command="{Binding SetAudioCodecCommand}" CommandParameter="flac"
-                            Content="FLAC" />
-                  </UniformGrid>
-                </Border>
-              </Grid>
-            </StackPanel>
-          </Border>
-
-          <!-- Audio Track Streams -->
-          <Border Classes="StudioCard">
-            <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="{Binding Loc[OutputSetup.AudioManager]}" Classes="SectionTitle" VerticalAlignment="Center" />
-                <CheckBox Grid.Column="1" IsChecked="{Binding ActiveSourceNoAudio}" Content="{Binding Loc[OutputSetup.NoAudio]}" FontSize="11.5" />
-              </Grid>
-              <ItemsControl ItemsSource="{Binding ActiveAudioStreams}" IsEnabled="{Binding !ActiveSourceNoAudio}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="models:AudioStreamInfo">
-                    <Border Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                            BorderThickness="1" CornerRadius="5" Padding="8,5" Margin="0,0,0,4">
-                      <Grid ColumnDefinitions="Auto,68,66,*,Auto,Auto" ColumnSpacing="6">
-                        <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Text="{Binding CodecName}" Classes="MonoTimecode" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource AccentCyanBrush}" />
-                        <TextBox Grid.Column="2" Text="{Binding Language}" Watermark="{Binding [OutputSetup.AudioLangHint], Source={x:Static loc:LocalizationService.Instance}}" FontSize="11" Classes="MonoTimecode" />
-                        <TextBox Grid.Column="3" Text="{Binding Title}" Watermark="{Binding [OutputSetup.AudioTitleHint], Source={x:Static loc:LocalizationService.Instance}}" FontSize="11.5" />
-                        <Button Grid.Column="4" Classes="GhostTool" Padding="6,2" FontSize="11" Content="↑" Click="OnAudioTrackUpClick" Tag="{Binding}" />
-                        <Button Grid.Column="5" Classes="GhostTool" Padding="6,2" FontSize="11" Content="↓" Click="OnAudioTrackDownClick" Tag="{Binding}" />
-                      </Grid>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </Border>
-
-          <!-- Afterwards: Auto Thumbnail Collage Sheet -->
-          <Border Classes="StudioCard">
-            <StackPanel Spacing="8">
-              <CheckBox IsChecked="{Binding AutoGenerateCollage}" Content="{Binding Loc[OutputSetup.CollageStudio]}" FontWeight="SemiBold" />
-              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10" IsEnabled="{Binding AutoGenerateCollage}">
-                <StackPanel Grid.Column="0" Spacing="3">
-                  <TextBlock Text="{Binding Loc[OutputSetup.CollageGrid]}" Classes="MutedCaption" />
-                  <ComboBox ItemsSource="{Binding CollageGrids}" SelectedItem="{Binding CollageGrid}" HorizontalAlignment="Stretch" />
-                </StackPanel>
-                <StackPanel Grid.Column="1" Spacing="3">
-                  <TextBlock Text="{Binding Loc[OutputSetup.CollageTheme]}" Classes="MutedCaption" />
-                  <ComboBox ItemsSource="{Binding CollageThemes}" SelectedItem="{Binding CollageTheme}" HorizontalAlignment="Stretch" />
-                </StackPanel>
-                <StackPanel Grid.Column="2" Spacing="3">
-                  <TextBlock Text="{Binding Loc[OutputSetup.CollageTileWidth]}" Classes="MutedCaption" />
-                  <NumericUpDown Value="{Binding CollageTileWidth}" Minimum="200" Maximum="960" Increment="40" />
-                </StackPanel>
-              </Grid>
-            </StackPanel>
-          </Border>
-
-          <!-- Smart-Render GOP Analyzer Bar -->
-          <Border Classes="StudioCard">
-            <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="*,Auto">
-                <TextBlock Text="{Binding Loc[OutputSetup.RenderAnalyzer]}" Classes="SectionTitle" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
-                  <TextBlock Text="{Binding Loc[OutputSetup.LegendCopy]}" FontSize="11" Foreground="{DynamicResource AccentEmeraldBrush}" />
-                  <TextBlock Text="{Binding Loc[OutputSetup.LegendEncode]}" FontSize="11" Foreground="{DynamicResource AccentPrimaryBrush}" />
-                </StackPanel>
-              </Grid>
-              <controls:RenderAnalyzerBarControl x:Name="RenderAnalyzerBar" Height="30" Ranges="{Binding ActiveRenderRanges}" />
-              <TextBlock Text="{Binding PreflightSummary}" Classes="MutedCaption" TextWrapping="Wrap" />
-            </StackPanel>
-          </Border>
-        </StackPanel>
-      </ScrollViewer>
-
-      <!-- RIGHT COLUMN: SELECTION (NO ENCORE EXCLUSION) + NAMING STUDIO + LIVE FILENAMES -->
-      <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="12">
-        <!-- Naming Template & Auto-Matched Metadata -->
-        <Border Grid.Row="0" Classes="StudioCard">
-          <StackPanel Spacing="9">
-            <Grid ColumnDefinitions="*,180,96,110" ColumnSpacing="6">
-              <TextBlock Grid.Column="0" Text="{Binding Loc[OutputSetup.NamingStudio]}" Classes="SectionTitle" VerticalAlignment="Center" />
-              <ComboBox Grid.Column="1" ItemsSource="{Binding NamingPresets}" SelectedItem="{Binding SelectedNamingPreset}" HorizontalAlignment="Stretch">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate x:DataType="services:NamingPreset">
-                    <TextBlock Text="{Binding Name}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
-              <TextBox Grid.Column="2" Text="{Binding BroadcastDate}" Classes="MonoTimecode" Watermark="{Binding Loc[Source.DateHint]}" />
-              <TextBox Grid.Column="3" Text="{Binding ReleaseTag}" Watermark="{Binding Loc[OutputSetup.ReleaseTagHint]}" />
+  <!-- UNIFIED EXPORT & QUEUE STUDIO: SETTINGS + MERGE + LIVE QUEUE IN ONE COHESIVE WORKSPACE -->
+  <Grid ColumnDefinitions="340,*" Margin="14" ColumnSpacing="14">
+    <!-- LEFT RAIL: CORE EXPORT CONTROLS + PINNED 1-CLICK EXPORT & LOSSLESS MERGE CTAs -->
+    <Border Grid.Column="0" Classes="StudioCard" Padding="12">
+      <Grid RowDefinitions="*,Auto" RowSpacing="10">
+        <ScrollViewer Grid.Row="0" Padding="0,0,4,0">
+          <StackPanel Spacing="10">
+            <!-- Output Folder -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBox Grid.Column="0" Text="{Binding OutputDirectory}" Watermark="{Binding Loc[OutputSetup.OutputDirHint]}" FontSize="11.5" />
+              <Button Grid.Column="1" Classes="StudioTool" Padding="9,5" Click="OnPickOutputFolderClick" Content="{Binding Loc[Common.Browse]}" />
             </Grid>
 
-            <TextBox Text="{Binding FilenameTemplate}" Classes="MonoTimecode" Watermark="{Binding Loc[OutputSetup.TemplateHint]}" />
+            <!-- Cut Mode: Frame-Accurate Smart Cut vs Fast Keyframe Stream-Copy -->
+            <Grid ColumnDefinitions="62,*" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Text="{Binding Loc[OutputSetup.CutsMode]}" Classes="MutedCaption" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Classes="SegmentedTrack">
+                <UniformGrid Columns="2">
+                  <Button Classes="SegmentPill" Classes.Active="{Binding IsFrameAccurateCut}"
+                          Command="{Binding SetFrameAccurateModeCommand}" CommandParameter="exact"
+                          Content="{Binding Loc[Cut.FrameAccurate]}" />
+                  <Button Classes="SegmentPill" Classes.Active="{Binding IsKeyframeCutMode}"
+                          Command="{Binding SetFrameAccurateModeCommand}" CommandParameter="keyframe"
+                          Content="{Binding Loc[Cut.AtKeyframes]}" />
+                </UniformGrid>
+              </Border>
+            </Grid>
 
-            <ItemsControl ItemsSource="{Binding NamingTokens}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <WrapPanel Orientation="Horizontal" />
-                </ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="x:String">
-                  <Button Classes="GhostTool" Padding="6,2" Margin="0,0,4,4" FontSize="10.5"
-                          Content="{Binding}" Click="OnInsertTokenClick" Tag="{Binding}" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <!-- Container: Auto / MKV / MP4 / TS / MOV -->
+            <Grid ColumnDefinitions="62,*" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Text="{Binding Loc[OutputSetup.SaveAs]}" Classes="MutedCaption" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Classes="SegmentedTrack">
+                <UniformGrid Columns="5">
+                  <Button Classes="SegmentPill" Padding="4,4" FontSize="11" Classes.Active="{Binding IsContainerAuto}" Command="{Binding SetContainerCommand}" CommandParameter="auto" Content="Auto" />
+                  <Button Classes="SegmentPill" Padding="4,4" FontSize="11" Classes.Active="{Binding IsContainerMkv}" Command="{Binding SetContainerCommand}" CommandParameter="mkv" Content="MKV" />
+                  <Button Classes="SegmentPill" Padding="4,4" FontSize="11" Classes.Active="{Binding IsContainerMp4}" Command="{Binding SetContainerCommand}" CommandParameter="mp4" Content="MP4" />
+                  <Button Classes="SegmentPill" Padding="4,4" FontSize="11" Classes.Active="{Binding IsContainerTs}" Command="{Binding SetContainerCommand}" CommandParameter="ts" Content="TS" />
+                  <Button Classes="SegmentPill" Padding="4,4" FontSize="11" Classes.Active="{Binding IsContainerMov}" Command="{Binding SetContainerCommand}" CommandParameter="mov" Content="MOV" />
+                </UniformGrid>
+              </Border>
+            </Grid>
 
-            <Border Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                    BorderThickness="1" CornerRadius="5" Padding="8" MaxHeight="135">
-              <ScrollViewer>
-                <ItemsControl ItemsSource="{Binding FilenamePreviews}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="services:FilenamePreviewItem">
-                      <Grid ColumnDefinitions="74,*,Auto,Auto" Margin="0,0,0,3" ColumnSpacing="6">
-                        <TextBlock Grid.Column="0" Text="{Binding ClipId}" Classes="MonoTimecode" FontSize="10.5"
-                                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Text="{Binding RenderedName}" Classes="MonoTimecode" FontSize="11"
-                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="2" Text="{Binding Error}" FontSize="10.5"
-                                   Foreground="{DynamicResource AccentDangerBrush}" VerticalAlignment="Center" />
-                        <Button Grid.Column="3" Classes="GhostTool" Padding="5,1" FontSize="10"
-                                Content="{Binding [Common.EditBtn], Source={x:Static loc:LocalizationService.Instance}}"
-                                Click="OnJumpToPreviewClipClick" Tag="{Binding ClipId}" />
-                      </Grid>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-            </Border>
-          </StackPanel>
-        </Border>
+            <!-- Audio Codec: Lossless Copy / AAC / FLAC -->
+            <Grid ColumnDefinitions="62,*" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Text="{Binding Loc[OutputSetup.AudioCodecLabel]}" Classes="MutedCaption" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Classes="SegmentedTrack">
+                <UniformGrid Columns="3">
+                  <Button Classes="SegmentPill" Classes.Active="{Binding IsAudioCopy}"
+                          Command="{Binding SetAudioCodecCommand}" CommandParameter="copy"
+                          Content="{Binding Loc[OutputSetup.AudioCopy]}" />
+                  <Button Classes="SegmentPill" Classes.Active="{Binding IsAudioAac}"
+                          Command="{Binding SetAudioCodecCommand}" CommandParameter="aac"
+                          Content="AAC" />
+                  <Button Classes="SegmentPill" Classes.Active="{Binding IsAudioFlac}"
+                          Command="{Binding SetAudioCodecCommand}" CommandParameter="flac"
+                          Content="FLAC" />
+                </UniformGrid>
+              </Border>
+            </Grid>
 
-        <!-- Segment Export Selection Checklist -->
-        <Border Grid.Row="1" Classes="StudioCard">
-          <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-              <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Loc[OutputSetup.Selection]}" Classes="SectionTitle" />
-                <TextBlock Text="{Binding SelectedCountText}" Classes="MonoTimecode" FontSize="11.5" Foreground="{DynamicResource AccentEmeraldBrush}" />
-                <TextBlock Text="{Binding HiddenCountText}" Classes="MonoTimecode" FontSize="11.5" Foreground="{DynamicResource AccentSecondaryBrush}" />
+            <!-- SECONDARY / ADVANCED OPTIONS (COLLAPSED BY DEFAULT FOR CLEAN FOCUS) -->
+            <Expander Classes="CompactExpander" IsExpanded="False" Header="{Binding Loc[Common.AdvancedOptions]}">
+              <StackPanel Spacing="9" Margin="0,8,0,0">
+                <!-- Video Codec + GOP Analyzer -->
+                <Grid ColumnDefinitions="62,*" ColumnSpacing="8">
+                  <TextBlock Grid.Column="0" Text="{Binding Loc[OutputSetup.VideoMode]}" Classes="MutedCaption" VerticalAlignment="Center" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding VideoCodecs}" SelectedItem="{Binding SelectedVideoCodec}" HorizontalAlignment="Stretch" FontSize="11.5" />
+                </Grid>
+
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Loc[OutputSetup.RenderAnalyzer]}" Classes="MutedCaption" />
+                    <Button Grid.Column="1" Classes="GhostTool" Padding="6,2" FontSize="10.5"
+                            Command="{Binding RunPreflightCommand}" Content="{Binding Loc[OutputSetup.Preflight]}" />
+                  </Grid>
+                  <controls:RenderAnalyzerBarControl x:Name="RenderAnalyzerBar" Height="22" Ranges="{Binding ActiveRenderRanges}" />
+                </StackPanel>
+
+                <!-- Audio Track Selection -->
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="{Binding Loc[OutputSetup.AudioManager]}" Classes="MutedCaption" VerticalAlignment="Center" />
+                    <CheckBox Grid.Column="1" IsChecked="{Binding ActiveSourceNoAudio}" Content="{Binding Loc[OutputSetup.NoAudio]}" FontSize="11" />
+                  </Grid>
+                  <ItemsControl ItemsSource="{Binding ActiveAudioStreams}" IsEnabled="{Binding !ActiveSourceNoAudio}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="models:AudioStreamInfo">
+                        <Grid ColumnDefinitions="Auto,56,*,Auto,Auto" ColumnSpacing="5" Margin="0,0,0,3">
+                          <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding CodecName}" Classes="MonoTimecode" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource CatMcBrush}" />
+                          <TextBox Grid.Column="2" Text="{Binding Title}" Watermark="{Binding [OutputSetup.AudioTitleHint], Source={x:Static loc:LocalizationService.Instance}}" FontSize="11" />
+                          <Button Grid.Column="3" Classes="GhostTool" Padding="5,1" FontSize="10.5" Content="↑" Click="OnAudioTrackUpClick" Tag="{Binding}" />
+                          <Button Grid.Column="4" Classes="GhostTool" Padding="5,1" FontSize="10.5" Content="↓" Click="OnAudioTrackDownClick" Tag="{Binding}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+
+                <!-- Naming Preset & Template -->
+                <StackPanel Spacing="5">
+                  <TextBlock Text="{Binding Loc[OutputSetup.NamingStudio]}" Classes="MutedCaption" />
+                  <ComboBox ItemsSource="{Binding NamingPresets}" SelectedItem="{Binding SelectedNamingPreset}" HorizontalAlignment="Stretch" FontSize="11.5">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="services:NamingPreset">
+                        <TextBlock Text="{Binding Name}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                    <TextBox Grid.Column="0" Text="{Binding BroadcastDate}" Classes="MonoTimecode" Watermark="{Binding Loc[Source.DateHint]}" FontSize="11" />
+                    <TextBox Grid.Column="1" Text="{Binding ReleaseTag}" Watermark="{Binding Loc[OutputSetup.ReleaseTagHint]}" FontSize="11" />
+                  </Grid>
+                  <TextBox Text="{Binding FilenameTemplate}" Classes="MonoTimecode" Watermark="{Binding Loc[OutputSetup.TemplateHint]}" FontSize="11" />
+                  <ItemsControl ItemsSource="{Binding NamingTokens}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <Button Classes="GhostTool" Padding="5,2" Margin="0,0,3,3" FontSize="10"
+                                Content="{Binding}" Click="OnInsertTokenClick" Tag="{Binding}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+
+                <!-- Auto Thumbnail Collage -->
+                <StackPanel Spacing="5">
+                  <CheckBox IsChecked="{Binding AutoGenerateCollage}" Content="{Binding Loc[OutputSetup.CollageStudio]}" FontSize="11.5" />
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="6" IsEnabled="{Binding AutoGenerateCollage}">
+                    <ComboBox Grid.Column="0" ItemsSource="{Binding CollageGrids}" SelectedItem="{Binding CollageGrid}" HorizontalAlignment="Stretch" FontSize="11" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding CollageThemes}" SelectedItem="{Binding CollageTheme}" HorizontalAlignment="Stretch" FontSize="11" />
+                  </Grid>
+                </StackPanel>
               </StackPanel>
-              <ComboBox Grid.Column="1" SelectedItem="{Binding ExportUnit}" Width="110" FontSize="11">
+            </Expander>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- PINNED BOTTOM EXPORT & ONE-CLICK MERGE BAR -->
+        <StackPanel Grid.Row="1" Spacing="6" Margin="0,4,0,0">
+          <Button Classes="PrimaryCta" Padding="12,10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  Command="{Binding EnqueueAndStartExportCommand}"
+                  IsEnabled="{Binding TotalSelectedExportCount, Converter={StaticResource CountGtZero}}"
+                  Content="{Binding ExportNowButtonText}" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+            <Button Grid.Column="0" Classes="StudioTool" Padding="8,7" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Command="{Binding MergeAllMcNowCommand}" IsEnabled="{Binding HasMcSegments}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding McMergeButtonText}" FontSize="11.5" />
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="1" Classes="StudioTool" Padding="8,7" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Command="{Binding MergeSelectedNowCommand}"
+                    IsEnabled="{Binding TotalSelectedExportCount, Converter={StaticResource CountGtZero}}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <PathIcon Data="{StaticResource IconMerge}" Width="12" Height="12" Foreground="{DynamicResource AccentPrimaryBrush}" />
+                <TextBlock Text="{Binding Loc[Export.MergeSelected]}" FontSize="11.5" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- RIGHT WORKSPACE: SEAMLESS CLIPS CHECKLIST <-> LIVE QUEUE -->
+    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+      <!-- UNIFIED HEADER: TAB SWITCH + COMPACT COLORED COUNTERS + QUEUE ACTIONS -->
+      <Border Grid.Row="0" Classes="StudioCard" Padding="10,8">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+          <Border Grid.Column="0" Classes="SegmentedTrack" Width="260">
+            <UniformGrid Columns="2">
+              <Button Classes="SegmentPill" Classes.Active="{Binding IsExportClipsTab}"
+                      Command="{Binding SetExportRightTabCommand}" CommandParameter="clips"
+                      Content="{Binding ClipsTabLabel}" />
+              <Button Classes="SegmentPill" Classes.Active="{Binding IsExportQueueTab}"
+                      Command="{Binding SetExportRightTabCommand}" CommandParameter="queue"
+                      Content="{Binding QueueTabLabel}" />
+            </UniformGrid>
+          </Border>
+
+          <!-- Clean Colored Status Indicators (No Cluttering Bordered Pill Boxes) -->
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center"
+                      IsVisible="{Binding HasQueueItems}">
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource AccentEmeraldBrush}" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding CompletedQueueText}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource AccentPrimaryBrush}" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding PendingQueueText}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource AccentDangerBrush}" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding FailedQueueText}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Contextual Toolbar Controls -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+            <Button Classes="GhostTool" Padding="7,4" FontSize="11"
+                    IsVisible="{Binding IsExportQueueTab}" Command="{Binding StartExportQueueCommand}"
+                    Content="{Binding Loc[Output.StartQueue]}" />
+            <Button Classes="GhostTool" Padding="7,4" FontSize="11"
+                    IsVisible="{Binding IsExportQueueTab}" Command="{Binding CancelExportQueueCommand}"
+                    Content="{Binding Loc[Output.CancelQueue]}" />
+            <Button Classes="GhostTool" Padding="7,4" FontSize="11"
+                    IsVisible="{Binding IsExportQueueTab}" Command="{Binding RetryFailedJobsCommand}"
+                    Content="{Binding Loc[Output.RetryFailed]}" />
+            <Button Classes="GhostTool" Padding="7,4" FontSize="11"
+                    IsVisible="{Binding IsExportQueueTab}" Command="{Binding ClearCompletedQueueCommand}"
+                    Content="{Binding Loc[Output.ClearDone]}" />
+            <Button Classes="StudioTool" Padding="9,4" FontSize="11.5"
+                    Command="{Binding OpenOutputDirectoryCommand}"
+                    Content="{Binding Loc[Output.OpenFolder]}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- BODY: CLIPS TAB OR QUEUE TAB -->
+      <Border Grid.Row="1" Classes="StudioCard" Padding="10">
+        <Grid>
+          <!-- A. READY CLIPS & LIVE OUTPUT NAMES -->
+          <Grid IsVisible="{Binding IsExportClipsTab}" RowDefinitions="Auto,*" RowSpacing="8">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+              <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Classes="GhostTool" Padding="8,4" Margin="0,0,4,0" FontSize="11" Command="{Binding SelectAllStagesCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatStageBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Loc[OutputSetup.SelectAllStages]}" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="GhostTool" Padding="8,4" Margin="0,0,4,0" FontSize="11" Command="{Binding SelectAllMcCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Loc[OutputSetup.SelectAllMc]}" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="GhostTool" Padding="8,4" Margin="0,0,4,0" FontSize="11" Command="{Binding SelectAllAwardsCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatAwardBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding Loc[OutputSetup.SelectAllAwards]}" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="GhostTool" Padding="8,4" FontSize="11" Command="{Binding SelectNoneCommand}"
+                        Content="{Binding Loc[OutputSetup.SelectNone]}" />
+              </WrapPanel>
+              <ComboBox Grid.Column="1" SelectedItem="{Binding ExportUnit}" Width="102" FontSize="11">
                 <x:String>segment</x:String>
                 <x:String>chapter</x:String>
               </ComboBox>
             </Grid>
 
-            <WrapPanel Grid.Row="1" Orientation="Horizontal">
-              <Button Classes="StudioTool" Padding="8,3" Margin="0,0,5,4" Command="{Binding SelectAllStagesCommand}"
-                      Content="{Binding Loc[OutputSetup.SelectAllStages]}" FontSize="11" />
-              <Button Classes="StudioTool" Padding="8,3" Margin="0,0,5,4" Command="{Binding SelectAllMcCommand}"
-                      Content="{Binding Loc[OutputSetup.SelectAllMc]}" FontSize="11" />
-              <Button Classes="StudioTool" Padding="8,3" Margin="0,0,5,4" Command="{Binding SelectAllAwardsCommand}"
-                      Content="{Binding Loc[OutputSetup.SelectAllAwards]}" FontSize="11" />
-              <Button Classes="GhostTool" Padding="8,3" Margin="0,0,5,4" Command="{Binding SelectNoneCommand}"
-                      Content="{Binding Loc[OutputSetup.SelectNone]}" FontSize="11" />
-            </WrapPanel>
-
-            <ListBox Grid.Row="2" ItemsSource="{Binding AllSegments}" Background="Transparent" BorderThickness="0">
+            <ListBox Grid.Row="1" ItemsSource="{Binding AllSegments}" Background="Transparent" BorderThickness="0">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:SegmentRowViewModel">
                   <Border Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                          BorderThickness="1" CornerRadius="5" Padding="8,5" Margin="0,0,0,4">
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                      <CheckBox Grid.Column="0" IsChecked="{Binding IsSelectedForExport}" />
-                      <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="11.5" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{Binding TimeRangeText}" Classes="MonoTimecode" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
+                          BorderThickness="1" CornerRadius="6" Padding="8,7" Margin="0,0,0,5">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8">
+                      <Border Grid.Column="0" Width="3.5" CornerRadius="2" Background="{Binding CategoryBrush}" VerticalAlignment="Stretch" />
+                      <CheckBox Grid.Column="1" IsChecked="{Binding IsSelectedForExport}" VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding RenderedFileName}" Classes="MonoTimecode" FontSize="10.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                       </StackPanel>
-                      <TextBlock Grid.Column="2" Text="{Binding Kind}" Classes="MonoTimecode" FontSize="10"
-                                 Foreground="{DynamicResource AccentPrimaryBrush}" VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding TimeRangeText}" Classes="MonoTimecode" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                        <Button Classes="GhostTool" Padding="6,2" FontSize="10.5"
+                                Content="{Binding [Common.CutBtn], Source={x:Static loc:LocalizationService.Instance}}"
+                                Click="OnJumpToPreviewClipClick" Tag="{Binding Id}" />
+                      </StackPanel>
                     </Grid>
                   </Border>
                 </DataTemplate>
               </ListBox.ItemTemplate>
             </ListBox>
           </Grid>
-        </Border>
-      </Grid>
-    </Grid>
 
-    <!-- BOTTOM EXPORT ACTION BAR (MATCHES SCREENSHOT 3: BACK | PREFLIGHT | ADD TO QUEUE | EXPORT) -->
-    <Border Grid.Row="1" Background="{DynamicResource BgSurfaceBrush}"
-            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
-            CornerRadius="6" Padding="12,8">
-      <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Button Classes="GhostTool" Command="{Binding SwitchStageCommand}" CommandParameter="Cut"
-                  Content="{Binding Loc[OutputSetup.BackToCut]}" />
-          <Button Classes="StudioTool" Command="{Binding RunPreflightCommand}" Content="{Binding Loc[OutputSetup.Preflight]}" />
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Button Classes="StudioTool" Padding="14,7" Command="{Binding EnqueueOnlyCommand}"
-                  Content="{Binding Loc[OutputSetup.AddToQueue]}" />
-          <Button Classes="PrimaryCta" Padding="18,7" Command="{Binding EnqueueAndStartExportCommand}"
-                  Content="{Binding Loc[OutputSetup.ExportNow]}" />
-        </StackPanel>
-      </Grid>
-    </Border>
+          <!-- B. UNIFIED LIVE QUEUE VIEW -->
+          <ListBox IsVisible="{Binding IsExportQueueTab}" ItemsSource="{Binding ExportQueue}"
+                   Background="Transparent" BorderThickness="0">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="models:ExportQueueItem">
+                <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="10,8" Margin="0,0,0,6"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                  <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
+                    <Border Grid.RowSpan="2" Grid.Column="0" Width="3.5" CornerRadius="2"
+                            Background="{Binding Kind, Converter={StaticResource KindToBrush}}" VerticalAlignment="Stretch" />
+
+                    <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <Border Width="7" Height="7" CornerRadius="3.5"
+                              Background="{Binding Status, Converter={StaticResource TaskStatusToBrush}}" VerticalAlignment="Center" />
+                      <PathIcon Data="{StaticResource IconMerge}" Width="12" Height="12"
+                                Foreground="{DynamicResource CatMcBrush}" IsVisible="{Binding IsMerged}" />
+                      <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                      <Button Classes="GhostTool" Padding="6,3" FontSize="11"
+                              Content="{Binding [Output.RevealBtn], Source={x:Static loc:LocalizationService.Instance}}"
+                              Click="OnRevealQueueItemClick" Tag="{Binding OutputPath}" />
+                      <Button Classes="GhostTool" Padding="6,3" FontSize="11"
+                              IsVisible="{Binding CollagePath, Converter={StaticResource StringNotEmpty}}"
+                              Content="{Binding [Output.CollageBtn], Source={x:Static loc:LocalizationService.Instance}}"
+                              Click="OnOpenQueueCollageClick" Tag="{Binding CollagePath}" />
+                      <Button Classes="GhostTool" Padding="6,3" FontSize="11"
+                              Content="{Binding [Output.RetryBtn], Source={x:Static loc:LocalizationService.Instance}}"
+                              Click="OnRetryQueueItemClick" Tag="{Binding}" />
+                      <Button Classes="GhostTool" Padding="6,3" FontSize="11" Content="×"
+                              Click="OnRemoveQueueItemClick" Tag="{Binding}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Spacing="2" Margin="0,4,0,0">
+                      <TextBlock Text="{Binding OutputPath}" Classes="MonoTimecode" FontSize="10.5"
+                                 Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                      <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock Text="{Binding DecodedFrames, StringFormat='{}{0:N0}f'}" Classes="MonoTimecode" FontSize="10.5"
+                                   IsVisible="{Binding DecodedFrames, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                   Foreground="{DynamicResource AccentEmeraldBrush}" />
+                        <TextBlock Text="{Binding ElapsedSeconds, StringFormat='{}{0:F2}s'}" Classes="MonoTimecode" FontSize="10.5"
+                                   Foreground="{DynamicResource TextMutedBrush}" />
+                        <TextBlock Text="{Binding ErrorMessage}" FontSize="10.5" Foreground="{DynamicResource AccentDangerBrush}"
+                                   IsVisible="{Binding ErrorMessage, Converter={StaticResource StringNotEmpty}}" TextWrapping="Wrap" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Border>
+
+      <!-- INTERNAL EDITION EXCLUSIVE DATASET CARD -->
+      <Border Grid.Row="2" Classes="StudioCard" IsVisible="{Binding Edition.EnableModelTrainingTools}"
+              BorderBrush="{DynamicResource AccentSecondaryBrush}" BorderThickness="1">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <TextBox Grid.Column="0" Text="{Binding InternalDatasetOutputDir}" Watermark="{Binding Loc[Internal.DatasetDirHint]}" />
+          <Button Grid.Column="1" Classes="PrimaryCta" Command="{Binding ExportInternalTrainingDatasetCommand}"
+                  Content="{Binding Loc[Internal.ExportDataset]}" />
+        </Grid>
+      </Border>
+    </Grid>
   </Grid>
 </UserControl>

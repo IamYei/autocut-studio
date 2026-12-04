@@ -46,12 +46,13 @@ public sealed class StageRibbonTimelineControl : Control
     private static readonly Pen DarkGridPen = new(new SolidColorBrush(Color.Parse("#1E2432")), 1);
     private static readonly Pen DarkSelectedPen = new(Brushes.White, 1.5);
 
-    private static readonly SolidColorBrush LightBgBrush = new(Color.Parse("#F1F4F8"));
-    private static readonly SolidColorBrush LightRulerBgBrush = new(Color.Parse("#E6EBF3"));
-    private static readonly SolidColorBrush LightWaveBgBrush = new(Color.Parse("#F9FAFC"));
-    private static readonly SolidColorBrush LightRulerTextBrush = new(Color.Parse("#4B5563"));
-    private static readonly Pen LightGridPen = new(new SolidColorBrush(Color.Parse("#D4DCE8")), 1);
-    private static readonly Pen LightSelectedPen = new(new SolidColorBrush(Color.Parse("#111827")), 1.6);
+    private static readonly SolidColorBrush LightBgBrush = new(Color.Parse("#F5F6F8"));
+    private static readonly SolidColorBrush LightRulerBgBrush = new(Color.Parse("#FAFBFC"));
+    private static readonly SolidColorBrush LightWaveBgBrush = new(Color.Parse("#FFFFFF"));
+    private static readonly SolidColorBrush LightRulerTextBrush = new(Color.Parse("#475569"));
+    private static readonly SolidColorBrush LightLabelTextBrush = new(Color.Parse("#0F172A"));
+    private static readonly Pen LightGridPen = new(new SolidColorBrush(Color.Parse("#E5E7EB")), 1);
+    private static readonly Pen LightSelectedPen = new(new SolidColorBrush(Color.Parse("#0F172A")), 1.6);
 
     private static readonly SolidColorBrush DarkWaveBrush = new(Color.Parse("#64748B"), 0.85);
     private static readonly SolidColorBrush LightWaveBrush = new(Color.Parse("#475569"), 0.72);
@@ -130,15 +131,12 @@ public sealed class StageRibbonTimelineControl : Control
 
     private static Color KindColor(string? kind) => (kind ?? "").ToLowerInvariant() switch
     {
-        "stage" => Color.Parse("#2F81F7"),
+        "stage" => Color.Parse("#3B82F6"),
         "encore" => Color.Parse("#10B981"),
-        "mc" => Color.Parse("#0EA5E9"),
-        "interview" => Color.Parse("#06B6D4"),
-        "award" => Color.Parse("#E5A00D"),
-        "vcr" or "intro" => Color.Parse("#64748B"),
-        "ad" => Color.Parse("#DC2626"),
-        "red_carpet" => Color.Parse("#EA580C"),
-        _ => Color.Parse("#475569")
+        "mc" or "interview" => Color.Parse("#14B8A6"),
+        "award" => Color.Parse("#F59E0B"),
+        "ad" => Color.Parse("#EF4444"),
+        _ => Color.Parse("#64748B")
     };
 
     private static double SafeDuration(double seconds) =>
@@ -226,10 +224,21 @@ public sealed class StageRibbonTimelineControl : Control
                 var baseColor = KindColor(seg.Kind);
                 var isSelected = string.Equals(seg.Id, SelectedSegmentId, StringComparison.Ordinal);
 
-                var fill = new SolidColorBrush(baseColor, seg.Kind == "unclassified" ? 0.35 : (isSelected ? 0.92 : 0.68));
+                var fillOpacity = isLight
+                    ? (seg.Kind == "unclassified" ? 0.14 : (isSelected ? 0.34 : 0.22))
+                    : (seg.Kind == "unclassified" ? 0.32 : (isSelected ? 0.90 : 0.68));
+                var fill = new SolidColorBrush(baseColor, fillOpacity);
                 var rect = new Rect(x1 + 0.5, ribbonTop, Math.Max(1, segW - 1), ribbonH);
                 ctx.FillRectangle(fill, rect, 4);
 
+                // Crisp left semantic color accent bar
+                if (segW >= 6)
+                {
+                    ctx.FillRectangle(new SolidColorBrush(baseColor), new Rect(x1 + 0.5, ribbonTop + 2, 3, Math.Max(4, ribbonH - 4)), 1.5);
+                }
+
+                if (isLight && !isSelected)
+                    ctx.DrawRectangle(null, new Pen(new SolidColorBrush(baseColor, 0.45), 1), rect, 4, 4);
                 if (isSelected)
                     ctx.DrawRectangle(null, selectedPen, rect, 4, 4);
 
@@ -250,8 +259,8 @@ public sealed class StageRibbonTimelineControl : Control
                     if (text.Length > 26)
                         text = text[..25] + "…";
                     var ft = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                        SansBoldType, 11, Brushes.White);
-                    ctx.DrawText(ft, new Point(x1 + 6, ribbonTop + 6));
+                        SansBoldType, 11, isLight ? LightLabelTextBrush : Brushes.White);
+                    ctx.DrawText(ft, new Point(x1 + 8, ribbonTop + 6));
                 }
             }
         }

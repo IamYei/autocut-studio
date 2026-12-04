@@ -7,22 +7,20 @@
              x:Class="AutoCut.Desktop.Views.SourceStageView"
              x:DataType="vm:MainWindowViewModel">
 
-  <Grid RowDefinitions="Auto,*" Margin="16" RowSpacing="12">
-    <!-- ENVIRONMENT BANNER WITH MIRROR SELECTOR & REAL-TIME PIP PROGRESS -->
+  <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="18" RowSpacing="12">
+    <!-- OPTIONAL ENVIRONMENT BANNER (HIDDEN WHEN READY) -->
     <Border Grid.Row="0" IsVisible="{Binding HasEnvWarning}"
-            Background="{DynamicResource BgElevatedBrush}"
+            Background="{DynamicResource BgSurfaceBrush}"
             BorderBrush="{DynamicResource AccentSecondaryBrush}" BorderThickness="1"
-            CornerRadius="8" Padding="12,9">
+            CornerRadius="7" Padding="12,9">
       <StackPanel Spacing="7">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Border CornerRadius="4" Padding="6,2" Background="{DynamicResource AccentSecondaryBrush}">
-              <TextBlock Text="{Binding Loc[Env.Badge]}" FontSize="10" FontWeight="Bold" Foreground="#0B0D12" />
-            </Border>
+            <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource AccentSecondaryBrush}" VerticalAlignment="Center" />
             <TextBlock Text="{Binding EnvWarningBanner}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <ComboBox ItemsSource="{Binding PipMirrors}" SelectedItem="{Binding SelectedPipMirror}" Width="195" FontSize="11.5">
+            <ComboBox ItemsSource="{Binding PipMirrors}" SelectedItem="{Binding SelectedPipMirror}" Width="185" FontSize="11.5">
               <ComboBox.ItemTemplate>
                 <DataTemplate x:DataType="sidecar:PipMirrorOption">
                   <TextBlock Text="{Binding Label}" />
@@ -30,16 +28,12 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
             <Button Classes="PrimaryCta" Padding="11,5" FontSize="11.5"
-                    Command="{Binding InstallPythonDepsCommand}" IsEnabled="{Binding !IsInstallingDeps}">
-              <StackPanel Orientation="Horizontal" Spacing="5">
-                <PathIcon Data="{StaticResource IconDownload}" Width="12" Height="12" />
-                <TextBlock Text="{Binding Loc[Env.InstallDeps]}" />
-              </StackPanel>
-            </Button>
+                    Command="{Binding InstallPythonDepsCommand}" IsEnabled="{Binding !IsInstallingDeps}"
+                    Content="{Binding Loc[Env.InstallDeps]}" />
             <Button Classes="StudioTool" Padding="9,5" FontSize="11.5"
                     IsVisible="{Binding IsInstallingDeps}" Command="{Binding CancelInstallDepsCommand}"
                     Content="{Binding Loc[Common.Cancel]}" />
-            <Button Classes="StudioTool" Padding="9,5" FontSize="11.5"
+            <Button Classes="GhostTool" Padding="8,5" FontSize="11.5"
                     Command="{Binding ToggleDiagnosticsCommand}"
                     Content="{Binding Loc[Env.ViewDetails]}" />
           </StackPanel>
@@ -50,133 +44,79 @@
                      Foreground="{DynamicResource AccentCyanBrush}" TextTrimming="CharacterEllipsis" />
           <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding InstallPercentText}" Classes="MonoTimecode" FontSize="11"
                      Foreground="{DynamicResource AccentEmeraldBrush}" />
-          <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Minimum="0" Maximum="100" Value="{Binding InstallProgressPercent}" Height="6" />
+          <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" Minimum="0" Maximum="100" Value="{Binding InstallProgressPercent}" Height="5" />
         </Grid>
       </StackPanel>
     </Border>
 
-    <Grid Grid.Row="1" ColumnDefinitions="*,340" ColumnSpacing="14">
-      <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" RowSpacing="12">
-        <!-- COMPACT IMPORT & AUTO-MATCHED METADATA BAR (NO FLUFF) -->
-        <Border Grid.Row="0" Classes="StudioCard" Padding="16">
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="18">
-            <Button Grid.Column="0" Classes="PrimaryCta" Padding="20,14" Click="OnImportMediaClick" VerticalAlignment="Center">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <PathIcon Data="{StaticResource IconFolder}" Width="16" Height="16" />
-                <TextBlock Text="{Binding Loc[Source.AddFile]}" FontSize="14" FontWeight="SemiBold" />
-              </StackPanel>
-            </Button>
+    <!-- COMPACT IMPORT + SHOW INFO BAR -->
+    <Border Grid.Row="1" Classes="StudioCard" Padding="16">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+        <Button Grid.Column="0" Classes="PrimaryCta" Padding="20,12" Click="OnImportMediaClick" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <PathIcon Data="{StaticResource IconFolder}" Width="15" Height="15" />
+            <TextBlock Text="{Binding Loc[Source.AddFile]}" FontSize="13.5" FontWeight="SemiBold" />
+          </StackPanel>
+        </Button>
 
-            <Grid Grid.Column="1" RowDefinitions="Auto,Auto" RowSpacing="8" VerticalAlignment="Center">
-              <Grid Grid.Row="0" ColumnDefinitions="*,96,Auto" ColumnSpacing="8">
-                <TextBox Grid.Column="0" Text="{Binding EventName}" Watermark="{Binding Loc[Source.EventNameHint]}" />
-                <TextBox Grid.Column="1" Text="{Binding BroadcastDate}" Classes="MonoTimecode" Watermark="{Binding Loc[Source.DateHint]}" />
-                <Border Grid.Column="2" Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="9,0"
-                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-                  <TextBlock Text="{Binding ResolvedContainerHint}" Classes="MonoTimecode" FontSize="11"
-                             Foreground="{DynamicResource AccentEmeraldBrush}" VerticalAlignment="Center" />
-                </Border>
-              </Grid>
-              <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBox Grid.Column="0" Text="{Binding ActiveSourceBroadcastPrefix}" Watermark="{Binding Loc[Source.BroadcastPrefixHint]}" FontSize="12" />
-                <TextBlock Grid.Column="1" Text="{Binding DetectedShowBadge}" FontSize="11.5"
-                           Foreground="{DynamicResource AccentCyanBrush}" VerticalAlignment="Center" />
-              </Grid>
-            </Grid>
-          </Grid>
-        </Border>
-
-        <!-- ACTION STRIP -->
-        <Border Grid.Row="1" Classes="StudioCard" Padding="12">
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <Button Classes="PrimaryCta" Command="{Binding OneClickAutoCutCommand}" IsEnabled="{Binding HasLocalVideoFile}">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <PathIcon Data="{StaticResource IconSparkle}" Width="14" Height="14" />
-                  <TextBlock Text="{Binding Loc[Source.QuickAutoCut]}" />
-                </StackPanel>
-              </Button>
-              <Button Classes="StudioTool" Command="{Binding AnalyzeActiveSourceCommand}" IsEnabled="{Binding HasLocalVideoFile}"
-                      Content="{Binding Loc[Source.AnalyzeOnly]}" />
-              <Button Classes="StudioTool" Command="{Binding SwitchStageCommand}" CommandParameter="Cut"
-                      IsEnabled="{Binding HasSources}" Content="{Binding Loc[Source.ManualCut]}" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <CheckBox IsChecked="{Binding AutoGenerateCollage}" Content="{Binding Loc[OutputSetup.CollageStudio]}" FontSize="12" />
-              <ComboBox ItemsSource="{Binding CollageGrids}" SelectedItem="{Binding CollageGrid}" Width="72" />
-            </StackPanel>
-          </Grid>
-        </Border>
-
-        <!-- MULTI-SOURCE LIST -->
-        <Border Grid.Row="2" Classes="StudioCard">
-          <Grid RowDefinitions="Auto,*">
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
-              <TextBlock Text="{Binding Loc[Source.SourcesList]}" Classes="SectionTitle" />
-              <TextBlock Text="{Binding SourcesCountText}" Classes="MutedCaption" />
-            </Grid>
-            <ListBox Grid.Row="1" ItemsSource="{Binding Sources}" SelectedItem="{Binding ActiveSource}"
-                     Background="Transparent" BorderThickness="0">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="models:EventSource">
-                  <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="7" Padding="10" Margin="0,0,0,6"
-                          BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="10">
-                      <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
-                        <Border CornerRadius="4" Padding="6,1" Background="{DynamicResource BgSurfaceBrush}">
-                          <TextBlock Text="{Binding AnalysisStatus}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource AccentEmeraldBrush}" />
-                        </Border>
-                      </StackPanel>
-
-                      <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                        <Button Classes="StudioTool" Padding="8,3" FontSize="11"
-                                Content="{Binding [Common.CutBtn], Source={x:Static loc:LocalizationService.Instance}}"
-                                Click="OnSourceOpenCutClick" Tag="{Binding}" />
-                        <Button Classes="StudioTool" Padding="8,3" FontSize="11"
-                                Content="{Binding [Source.PrimaryFeed], Source={x:Static loc:LocalizationService.Instance}}"
-                                Click="OnSourceSetPrimaryClick" Tag="{Binding}" />
-                        <Button Classes="StudioTool" Padding="7,3" FontSize="11" Content="×" Click="OnSourceRemoveClick" Tag="{Binding}" />
-                      </StackPanel>
-
-                      <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="12" Margin="0,5,0,0">
-                        <TextBlock Text="{Binding ResolutionLabel}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource AccentCyanBrush}" />
-                        <TextBlock Text="{Binding VideoCodecName}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <TextBlock Text="{Binding FrameCount, StringFormat='{}{0:N0}f'}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <TextBlock Text="{Binding BroadcastPrefix}" FontSize="11" Foreground="{DynamicResource AccentSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                      </StackPanel>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-          </Grid>
-        </Border>
-      </Grid>
-
-      <!-- RIGHT SIDEBAR: LIVE PROGRESS -->
-      <Border Grid.Column="1" Classes="StudioCard">
-        <Grid RowDefinitions="Auto,*">
-          <TextBlock Grid.Row="0" Text="{Binding Loc[Source.LiveMonitor]}" Classes="SectionTitle" Margin="0,0,0,8" />
-          <ListBox Grid.Row="1" ItemsSource="{Binding ProgressLog}" Background="Transparent" BorderThickness="0">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="models:ProgressEvent">
-                <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="8" Margin="0,0,0,4">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <StackPanel>
-                      <TextBlock Text="{Binding Phase}" FontWeight="SemiBold" FontSize="11.5" Foreground="{DynamicResource AccentCyanBrush}" />
-                      <TextBlock Text="{Binding Status}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    </StackPanel>
-                    <TextBlock Grid.Column="1" Text="{Binding RunSeconds, StringFormat='{}{0:F1}s'}"
-                               Classes="MonoTimecode" FontSize="10.5" VerticalAlignment="Center"
-                               Foreground="{DynamicResource AccentSecondaryBrush}" />
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
+        <Grid Grid.Column="1" ColumnDefinitions="*,100,*" ColumnSpacing="8" VerticalAlignment="Center">
+          <TextBox Grid.Column="0" Text="{Binding EventName}" Watermark="{Binding Loc[Source.EventNameHint]}" />
+          <TextBox Grid.Column="1" Text="{Binding BroadcastDate}" Classes="MonoTimecode" Watermark="{Binding Loc[Source.DateHint]}" />
+          <TextBox Grid.Column="2" Text="{Binding ActiveSourceBroadcastPrefix}" Watermark="{Binding Loc[Source.BroadcastPrefixHint]}" />
         </Grid>
-      </Border>
-    </Grid>
+      </Grid>
+    </Border>
+
+    <!-- CLEAN PRIMARY WORKFLOW CTA BAR -->
+    <Border Grid.Row="2" Classes="StudioCard" Padding="12" IsVisible="{Binding HasSources}">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="PrimaryCta" Command="{Binding OneClickAutoCutCommand}" IsEnabled="{Binding HasLocalVideoFile}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource IconSparkle}" Width="13" Height="13" />
+              <TextBlock Text="{Binding Loc[Source.AnalyzeOnly]}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="StudioTool" Command="{Binding SwitchStageCommand}" CommandParameter="Cut"
+                  Content="{Binding Loc[Source.ManualCut]}" />
+        </StackPanel>
+        <TextBlock Grid.Column="1" Text="{Binding SourcesCountText}" Classes="MonoTimecode" FontSize="11.5"
+                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+
+    <!-- FULL-WIDTH CLEAN SOURCE MEDIA LIST (NO DEV LOGS OR TEXT CLUTTER) -->
+    <Border Grid.Row="3" Classes="StudioCard">
+      <ListBox ItemsSource="{Binding Sources}" SelectedItem="{Binding ActiveSource}"
+               Background="Transparent" BorderThickness="0">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="models:EventSource">
+            <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="10,9" Margin="0,0,0,6"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <Border Grid.Column="0" Width="3.5" CornerRadius="2" Background="{DynamicResource CatStageBrush}" VerticalAlignment="Stretch" />
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                  <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{Binding ResolutionLabel}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource CatMcBrush}" />
+                    <TextBlock Text="{Binding VideoCodecName}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    <TextBlock Text="{Binding FrameCount, StringFormat='{}{0:N0}f'}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                  </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <Button Classes="StudioTool" Padding="9,4" FontSize="11.5"
+                          Content="{Binding [Common.CutBtn], Source={x:Static loc:LocalizationService.Instance}}"
+                          Click="OnSourceOpenCutClick" Tag="{Binding}" />
+                  <Button Classes="GhostTool" Padding="7,4" FontSize="11.5"
+                          Content="{Binding [Source.PrimaryFeed], Source={x:Static loc:LocalizationService.Instance}}"
+                          Click="OnSourceSetPrimaryClick" Tag="{Binding}" />
+                  <Button Classes="GhostTool" Padding="7,4" FontSize="12" Content="×" Click="OnSourceRemoveClick" Tag="{Binding}" />
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
   </Grid>
 </UserControl>

@@ -449,6 +449,40 @@ class StudioExtensionsTests(unittest.TestCase):
         self.assertIn("-max_muxing_queue_size", call_args)
         self.assertIn("4096", call_args)
 
+    def test_merge_export_and_smart_cut_short_clip_fallback(self) -> None:
+        work = self.root / "work-merge"
+        backend = LocalBackend(self.source, work)
+        idx = backend.ensure_index()
+        fc = len(idx.pts)
+        q1, q2, q3 = fc // 4, fc // 2, (3 * fc) // 4
+        edits = [
+            {"id": "mc-01", "kind": "mc", "title": "Intro MC", "start_frame": 0, "end_frame": q1},
+            {"id": "stage-01", "kind": "stage", "artist": "Group A", "title": "Song 1", "start_frame": q1, "end_frame": q2},
+            {"id": "mc-02", "kind": "mc", "title": "Ending MC", "start_frame": q2, "end_frame": q3},
+            {"id": "ad-01", "kind": "ad", "start_frame": q3, "end_frame": fc},
+        ]
+        reviewed = backend.review(edits)
+        out_dir = self.root / "out-merge"
+        merged = backend.merge_export(
+            reviewed, out_dir, kinds=["mc"], label="MC Cut", codec="h264", audio_codec="copy",
+        )
+        self.assertEqual(merged["schema"], "autocut.merge-export.v1")
+        self.assertEqual(merged["merged_count"], 2)
+        self.assertEqual(merged["clip_ids"], ["mc-01", "mc-02"])
+        self.assertEqual(len(merged["chapters"]), 2)
+        out_path = Path(merged["output"])
+        self.assertTrue(out_path.is_file())
+        probed = ffprobe("-show_chapters", "-show_streams", str(out_path))
+        self.assertEqual(len(probed.get("chapters", [])), 2)
+        self.assertTrue(any(s.get("codec_type") == "video" for s in probed.get("streams", [])))
+
+        # Verify short-clip hevc-smart falls back cleanly to exact render instead of crashing
+        short_out = out_dir / "short-fallback.mkv"
+        with mock.patch("autocut.hevc.export_smart", side_effect=MediaError("This range has no complete HEVC GOP for smart rendering.")):
+            res = backend.cut(0, q1, short_out, codec="hevc-smart", audio_codec="copy")
+        self.assertTrue(short_out.is_file())
+        self.assertIn("exact-", res["mode"])
+
 
 if __name__ == "__main__":
     unittest.main()

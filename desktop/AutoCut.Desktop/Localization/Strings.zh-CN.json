@@ -1,7 +1,7 @@
 {
   "Stage.Source": "素材",
   "Stage.Cut": "剪切",
-  "Stage.OutputSetup": "导出设置",
+  "Stage.OutputSetup": "导出",
   "Stage.Output": "队列",
   "TopBar.OpenProject": "打开项目",
   "TopBar.SaveProject": "保存项目",
@@ -97,8 +97,8 @@
   "Cut.ModeKeep": "保留范围",
   "Cut.ModeSkip": "排除范围",
   "Cut.AtCursor": "+ 当前帧",
-  "Cut.FrameAccurate": "帧精确",
-  "Cut.AtKeyframes": "关键帧",
+  "Cut.FrameAccurate": "精确快切",
+  "Cut.AtKeyframes": "关键帧直切",
   "Cut.GoExport": "导出设置...",
   "Cut.Snapshot": "保存当前帧截图",
   "Cut.InCutBadge": "保留中",
@@ -294,5 +294,15 @@
   "Live.LatestOcr": "最新识别文本",
   "Live.HidePanel": "收起详情",
   "Live.ShowPanel": "展开详情",
-  "Meta.XRayNotes": "识别切点依据 (X-Ray)"
+  "Meta.XRayNotes": "识别切点依据 (X-Ray)",
+  "Cut.FilterEncore": "安可",
+  "Common.AdvancedOptions": "高级设置",
+  "Cut.GoExportCount": "去导出 ({0})",
+  "Export.ExportCount": "立即导出 ({0})",
+  "Export.MergeMcCount": "合并 MC ({0})",
+  "Export.MergeSelected": "合并已选",
+  "Export.TabClips": "待导出 ({0})",
+  "Export.TabQueue": "队列 ({0})",
+  "Output.ClearDone": "清理已完成",
+  "Status.NoMcSegments": "当前没有可合并的 MC 片段。"
 }

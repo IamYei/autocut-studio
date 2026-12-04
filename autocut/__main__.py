@@ -25,7 +25,7 @@ def parser() -> argparse.ArgumentParser:
     actions = command.add_subparsers(dest="action", required=True)
     actions.add_parser("presets", help="List supported program presets, codecs, and collage themes")
     for name in (
-        "inspect", "analyze", "draft", "preview", "review", "cut", "plan", "export", "auto", "reference",
+        "inspect", "analyze", "draft", "preview", "review", "cut", "plan", "export", "merge-export", "auto", "reference",
         "waveform", "filmstrip", "frame-at", "collage", "export-metadata", "reconcile-setlist", "export-dataset",
     ):
         actions.add_parser(name).add_argument("source", type=Path)
@@ -86,13 +86,16 @@ def parser() -> argparse.ArgumentParser:
     cut.add_argument("--start-frame", required=True, type=int)
     cut.add_argument("--end-frame", required=True, type=int, help="First excluded frame")
     cut.add_argument("--codec", choices=CODECS, default="ffv1")
-    for name in ("plan", "export", "auto"):
+    for name in ("plan", "export", "merge-export", "auto"):
         action = actions.choices[name]
         if name != "auto":
             action.add_argument("manifest", type=Path)
-        action.add_argument("--unit", choices=("segment", "chapter"), default="segment")
+        if name != "merge-export":
+            action.add_argument("--unit", choices=("segment", "chapter"), default="segment")
+        else:
+            action.add_argument("--label", default="MC Cut", help="Output clip title for merged output")
         action.add_argument("directory", type=Path)
-        action.add_argument("--kind", action="append", required=True)
+        action.add_argument("--kind", action="append", required=(name != "merge-export"))
         action.add_argument("--clip", action="append", help="Only the listed segment IDs")
         action.add_argument("--codec", choices=CODECS, default="ffv1")
         action.add_argument("--container", choices=SUPPORTED_CONTAINERS, default="auto",
@@ -102,11 +105,11 @@ def parser() -> argparse.ArgumentParser:
         naming.add_argument("--mnet-plus-name", action="store_true", help="Use the Mnet Plus WEB-DL naming template")
         action.add_argument("--date", help="Override the release date (YYMMDD)")
         action.add_argument("--release-tag", default="buguibgi" if name == "auto" else None)
-        if name in ("export", "auto"):
+        if name in ("export", "merge-export", "auto"):
             action.add_argument("--collage", action="store_true", help="Auto-generate thumbnail collage per exported clip")
             action.add_argument("--collage-grid", default="4x4")
             action.add_argument("--collage-theme", choices=tuple(COLLAGE_THEMES), default="studio-dark")
-    for name in ("cut", "plan", "export", "auto"):
+    for name in ("cut", "plan", "export", "merge-export", "auto"):
         action = actions.choices[name]
         action.add_argument("--audio-codec", choices=AUDIO_CODECS, default="flac")
         audio = action.add_mutually_exclusive_group()
@@ -209,6 +212,14 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
     if args.action == "plan":
         return backend.plan(
             manifest, args.directory, **options, clip_ids=args.clip, codec=args.codec, unit=args.unit,
+        )
+    if args.action == "merge-export":
+        return backend.merge_export(
+            manifest, args.directory, clip_ids=args.clip, kinds=args.kind, label=args.label,
+            codec=args.codec, audio_streams=audio_streams, audio_codec=args.audio_codec,
+            filename_template=options["filename_template"], release_tag=options["release_tag"],
+            date=options["date"], container=options["container"],
+            generate_collages=args.collage, collage_grid=args.collage_grid, collage_theme=args.collage_theme,
         )
     return backend.export(
         manifest, args.directory, **options, clip_ids=args.clip, codec=args.codec, unit=args.unit,

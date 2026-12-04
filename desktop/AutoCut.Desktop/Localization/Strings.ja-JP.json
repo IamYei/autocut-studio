@@ -294,5 +294,15 @@
   "Live.LatestOcr": "最新認識",
   "Live.HidePanel": "閉じる",
   "Live.ShowPanel": "詳細",
-  "Meta.XRayNotes": "カット境界の根拠 (X-Ray)"
+  "Meta.XRayNotes": "カット境界の根拠 (X-Ray)",
+  "Cut.FilterEncore": "アンコール",
+  "Common.AdvancedOptions": "詳細設定",
+  "Cut.GoExportCount": "書き出し ({0})",
+  "Export.ExportCount": "今すぐ書き出し ({0})",
+  "Export.MergeMcCount": "MC 結合 ({0})",
+  "Export.MergeSelected": "選択を結合",
+  "Export.TabClips": "クリップ ({0})",
+  "Export.TabQueue": "キュー ({0})",
+  "Output.ClearDone": "完了を削除",
+  "Status.NoMcSegments": "結合可能な MC 区間がありません。"
 }

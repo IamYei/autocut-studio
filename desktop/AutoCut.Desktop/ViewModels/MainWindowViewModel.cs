@@ -108,10 +108,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     // Output Setup & Naming Studio state
     [ObservableProperty] private string _outputDirectory = "";
-    [ObservableProperty] private string _selectedVideoCodec = "stream-copy";
+    [ObservableProperty] private string _selectedVideoCodec = OperatingSystem.IsMacOS() ? "hevc-smart" : "h264";
     [ObservableProperty] private string _selectedAudioCodec = "copy";
     [ObservableProperty] private string _outputContainer = "auto";
     [ObservableProperty] private string _exportUnit = "segment";
+    [ObservableProperty] private bool _isExportQueueTab;
     [ObservableProperty] private NamingPreset? _selectedNamingPreset;
     [ObservableProperty] private string _filenameTemplate = "";
     [ObservableProperty] private string _releaseTag = "";
@@ -172,6 +173,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool IsCutStage => CurrentStage == WorkspaceStage.Cut;
     public bool IsOutputSetupStage => CurrentStage == WorkspaceStage.OutputSetup;
     public bool IsOutputStage => CurrentStage == WorkspaceStage.Output;
+    public bool IsExportStage => CurrentStage is WorkspaceStage.OutputSetup or WorkspaceStage.Output;
+    public bool IsExportClipsTab => !IsExportQueueTab;
+    public bool HasMcSegments => AllSegments.Any(s => string.Equals(s.Kind, "mc", StringComparison.OrdinalIgnoreCase));
+    public bool HasQueueItems => ExportQueue.Count > 0;
+    public bool HasQueuedOrRunningJobs => ExportQueue.Any(q => q.Status is ExportTaskStatus.Queued or ExportTaskStatus.Running);
+    public string McMergeButtonText => Loc.F("Export.MergeMcCount", AllSegments.Count(s => string.Equals(s.Kind, "mc", StringComparison.OrdinalIgnoreCase)));
+    public string ExportStageActionText => Loc.F("Cut.GoExportCount", TotalSelectedExportCount);
+    public string ExportNowButtonText => Loc.F("Export.ExportCount", TotalSelectedExportCount);
+    public string ClipsTabLabel => Loc.F("Export.TabClips", AllSegments.Count);
+    public string QueueTabLabel => Loc.F("Export.TabQueue", ExportQueue.Count);
     public bool IsNotPlaying => !IsPlaying;
     public string PlayPauseLabel => IsPlaying ? Loc["Cut.Pause"] : Loc["Cut.Play"];
     public bool HasSources => Sources.Count > 0;
@@ -403,13 +414,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     partial void OnCurrentStageChanged(WorkspaceStage value)
     {
+        if (value == WorkspaceStage.Output)
+            IsExportQueueTab = true;
         OnPropertyChanged(nameof(IsSourceStage));
         OnPropertyChanged(nameof(IsCutStage));
         OnPropertyChanged(nameof(IsOutputSetupStage));
         OnPropertyChanged(nameof(IsOutputStage));
-        if (value == WorkspaceStage.OutputSetup)
+        OnPropertyChanged(nameof(IsExportStage));
+        if (value is WorkspaceStage.OutputSetup or WorkspaceStage.Output)
             RefreshFilenamePreviews();
     }
+
+    partial void OnIsExportQueueTabChanged(bool value) => OnPropertyChanged(nameof(IsExportClipsTab));
 
     partial void OnSelectedLanguageChanged(LanguageOption value)
     {
@@ -426,6 +442,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectedKeepBadge));
         OnPropertyChanged(nameof(TotalKeptDurationText));
         OnPropertyChanged(nameof(ActiveSourceQuickStats));
+        OnPropertyChanged(nameof(McMergeButtonText));
+        OnPropertyChanged(nameof(ExportStageActionText));
+        OnPropertyChanged(nameof(ExportNowButtonText));
+        OnPropertyChanged(nameof(ClipsTabLabel));
+        OnPropertyChanged(nameof(QueueTabLabel));
         RaiseQueueStatsChanged();
     }
 
@@ -448,6 +469,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     partial void OnSelectedVideoCodecChanged(string value)
     {
+        var exact = !string.Equals(value, "stream-copy", StringComparison.OrdinalIgnoreCase);
+        if (IsFrameAccurateCut != exact)
+            IsFrameAccurateCut = exact;
         OnPropertyChanged(nameof(ResolvedContainerExt));
         OnPropertyChanged(nameof(ResolvedContainerHint));
         OnPropertyChanged(nameof(IsVideoCopyMode));
@@ -741,16 +765,28 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 SelectedNamingPreset = matchedPreset;
         }
 
-        // Auto-select codec preserving the source file extension on MP4/MOV/TS, or smart-render on MKV
+        // Default to fast frame-accurate smart render (HEVC VideoToolbox on macOS, MPEG-2 smart, or H.264 exact)
         if (forceUpdate && !string.IsNullOrWhiteSpace(src.FilePath))
         {
-            var srcExt = (Path.GetExtension(src.FilePath) ?? "").TrimStart('.').ToLowerInvariant();
-            if (srcExt is "mp4" or "mov" or "ts" or "m2ts")
-                SelectedVideoCodec = "stream-copy";
-            else if (srcExt == "mkv" && src.VideoCodecName.Equals("mpeg2video", StringComparison.OrdinalIgnoreCase))
+            var isInterlaced = src.IsInterlaced;
+            if (src.VideoCodecName.Equals("mpeg2video", StringComparison.OrdinalIgnoreCase) && isInterlaced)
+            {
                 SelectedVideoCodec = "mpeg2-smart";
-            else if (srcExt == "mkv" && src.VideoCodecName.Equals("hevc", StringComparison.OrdinalIgnoreCase))
-                SelectedVideoCodec = "hevc-smart";
+            }
+            else if (src.VideoCodecName.Equals("hevc", StringComparison.OrdinalIgnoreCase) && OperatingSystem.IsMacOS() && !isInterlaced)
+            {
+                SelectedVideoCodec = Path.GetExtension(src.FilePath).Equals(".mkv", StringComparison.OrdinalIgnoreCase)
+                    ? "hevc-smart"
+                    : "hevc-videotoolbox";
+            }
+            else if (OperatingSystem.IsMacOS() && !isInterlaced)
+            {
+                SelectedVideoCodec = "hevc-videotoolbox";
+            }
+            else
+            {
+                SelectedVideoCodec = "h264";
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(EventName))
@@ -1761,19 +1797,160 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void SetExportRightTab(string tab) =>
+        IsExportQueueTab = string.Equals(tab, "queue", StringComparison.OrdinalIgnoreCase);
+
+    [RelayCommand]
     private void EnqueueOnly()
     {
         if (!AddSelectedToQueue()) return;
         StatusBanner = Loc.F("Output.AddedToQueue", TotalSelectedExportCount);
-        CurrentStage = WorkspaceStage.Output;
+        IsExportQueueTab = true;
+        CurrentStage = WorkspaceStage.OutputSetup;
     }
 
     [RelayCommand]
     private async Task EnqueueAndStartExportAsync()
     {
         if (!AddSelectedToQueue()) return;
-        CurrentStage = WorkspaceStage.Output;
+        IsExportQueueTab = true;
+        CurrentStage = WorkspaceStage.OutputSetup;
         await StartExportQueueAsync();
+    }
+
+    [RelayCommand]
+    private async Task MergeAllMcNowAsync()
+    {
+        if (ActiveSource is null) return;
+        var mcRows = AllSegments
+            .Where(s => string.Equals(s.Kind, "mc", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(s => s.StartFrame)
+            .ToList();
+        if (mcRows.Count == 0)
+        {
+            StatusBanner = Loc["Status.NoMcSegments"];
+            return;
+        }
+        await EnqueueMergedAndStartAsync(mcRows, "MC Cut", "mc");
+    }
+
+    [RelayCommand]
+    private async Task MergeSelectedNowAsync()
+    {
+        if (ActiveSource is null) return;
+        var rows = AllSegments
+            .Where(s => s.IsSelectedForExport)
+            .OrderBy(s => s.StartFrame)
+            .ToList();
+        if (rows.Count == 0)
+        {
+            StatusBanner = Loc["Status.SelectSegmentFirst"];
+            return;
+        }
+        var kinds = rows.Select(r => (r.Kind ?? "merged").ToLowerInvariant()).Distinct().ToList();
+        var mergedKind = kinds.Count == 1 ? kinds[0] : "merged";
+        var label = mergedKind switch
+        {
+            "mc" => "MC Cut",
+            "award" => "Award Cut",
+            "stage" => "Stage Medley",
+            "encore" => "Encore Cut",
+            _ => "Merged Cut"
+        };
+        await EnqueueMergedAndStartAsync(rows, label, mergedKind);
+    }
+
+    private async Task EnqueueMergedAndStartAsync(List<SegmentRowViewModel> rows, string label, string kind)
+    {
+        if (ActiveSource is null || rows.Count == 0) return;
+        SyncAudioTracksToSource();
+        Directory.CreateDirectory(OutputDirectory);
+        foreach (var row in rows)
+            row.SyncBackToModel();
+
+        var first = rows[0].Model;
+        var stub = new SegmentItem
+        {
+            Id = $"merged-{kind}",
+            Kind = kind,
+            Title = label,
+            FilenameLabel = label,
+            Event = first.Event,
+            StartFrame = rows[0].StartFrame,
+            EndFrame = rows[^1].EndFrame,
+            StartSeconds = rows[0].StartSeconds,
+            EndSeconds = rows[^1].EndSeconds
+        };
+        var (fname, _) = NamingEngine.Render(
+            ActiveSource, stub, SelectedVideoCodec, SelectedAudioCodec,
+            FilenameTemplate, BroadcastDate, ReleaseTag, EventName, OutputContainer);
+
+        var outPath = Path.Combine(OutputDirectory, fname);
+        if (File.Exists(outPath) || ExportQueue.Any(q => string.Equals(q.OutputPath, outPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            var dir = OutputDirectory;
+            var stem = Path.GetFileNameWithoutExtension(fname);
+            var ext = Path.GetExtension(fname);
+            var n = 2;
+            while (File.Exists(Path.Combine(dir, $"{stem}-{n}{ext}")) ||
+                   ExportQueue.Any(q => string.Equals(q.OutputPath, Path.Combine(dir, $"{stem}-{n}{ext}"), StringComparison.OrdinalIgnoreCase)))
+                n++;
+            outPath = Path.Combine(dir, $"{stem}-{n}{ext}");
+        }
+
+        ExportQueue.Add(new ExportQueueItem
+        {
+            SourceId = ActiveSource.Id,
+            SourcePath = ActiveSource.FilePath,
+            SourceFingerprint = ActiveSource.SourceFingerprint,
+            WorkspaceDir = ActiveSource.WorkspaceDir,
+            ClipId = stub.Id,
+            Kind = kind,
+            Unit = "segment",
+            IsMerged = true,
+            MergedClipIds = rows.Select(r => r.Id).ToList(),
+            MergeLabel = label,
+            DisplayName = $"{label} ({rows.Count})",
+            OutputPath = outPath,
+            Codec = SelectedVideoCodec,
+            AudioCodec = SelectedAudioCodec,
+            Container = OutputContainer,
+            AudioStreams = new List<int>(ActiveSource.SelectedAudioStreams),
+            StartFrame = rows[0].StartFrame,
+            EndFrame = rows[^1].EndFrame,
+            GenerateCollage = AutoGenerateCollage,
+            CollageGrid = CollageGrid,
+            CollageTheme = CollageTheme,
+            FilenameTemplate = string.IsNullOrWhiteSpace(FilenameTemplate) ? null : FilenameTemplate,
+            ReleaseTag = string.IsNullOrWhiteSpace(ReleaseTag) ? null : ReleaseTag,
+            DateOverride = string.IsNullOrWhiteSpace(BroadcastDate) ? null : BroadcastDate
+        });
+
+        Project.ExportQueue = ExportQueue.ToList();
+        IsExportQueueTab = true;
+        CurrentStage = WorkspaceStage.OutputSetup;
+        await StartExportQueueAsync();
+    }
+
+    [RelayCommand]
+    private void ClearCompletedQueue()
+    {
+        for (var i = ExportQueue.Count - 1; i >= 0; i--)
+        {
+            if (ExportQueue[i].Status is ExportTaskStatus.Completed or ExportTaskStatus.Cancelled)
+                ExportQueue.RemoveAt(i);
+        }
+        Project.ExportQueue = ExportQueue.ToList();
+        AutoSaveProjectSafe();
+    }
+
+    [RelayCommand]
+    private void RemoveQueueItem(ExportQueueItem? item)
+    {
+        if (item is null) return;
+        ExportQueue.Remove(item);
+        Project.ExportQueue = ExportQueue.ToList();
+        AutoSaveProjectSafe();
     }
 
     private bool AddSelectedToQueue()
@@ -2043,6 +2220,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(PendingQueueText));
         OnPropertyChanged(nameof(FailedQueueText));
         OnPropertyChanged(nameof(CollageQueueText));
+        OnPropertyChanged(nameof(HasQueueItems));
+        OnPropertyChanged(nameof(HasQueuedOrRunningJobs));
+        OnPropertyChanged(nameof(QueueTabLabel));
     }
 
     private void ApplyTimelineEdit(Func<IReadOnlyList<SegmentItem>, List<SegmentItem>> mutator)
@@ -2099,6 +2279,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         SelectedSegment = AllSegments.FirstOrDefault(s => s.Id == prevSelectedId) ?? AllSegments.FirstOrDefault();
         SyncSelectionCounts();
         OnPropertyChanged(nameof(ActiveSourceQuickStats));
+        OnPropertyChanged(nameof(HasMcSegments));
+        OnPropertyChanged(nameof(McMergeButtonText));
+        OnPropertyChanged(nameof(ClipsTabLabel));
     }
 
     private void ApplySegmentFilter()
@@ -2129,6 +2312,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(HiddenCountText));
         OnPropertyChanged(nameof(SelectedKeepBadge));
         OnPropertyChanged(nameof(TotalKeptDurationText));
+        OnPropertyChanged(nameof(ExportStageActionText));
+        OnPropertyChanged(nameof(ExportNowButtonText));
+        OnPropertyChanged(nameof(HasMcSegments));
+        OnPropertyChanged(nameof(McMergeButtonText));
+        OnPropertyChanged(nameof(ClipsTabLabel));
         if (ActiveSource is not null)
             ActiveSource.SelectedClipIds = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Id).ToList();
     }
@@ -2138,6 +2326,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         FilenamePreviews.Clear();
         if (ActiveSource is null)
             return;
+        foreach (var row in AllSegments)
+        {
+            var (name, _) = NamingEngine.Render(
+                ActiveSource, row.Model, SelectedVideoCodec, SelectedAudioCodec,
+                FilenameTemplate, BroadcastDate, ReleaseTag, EventName, OutputContainer);
+            row.RenderedFileName = name;
+        }
         var selected = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Model).ToList();
         var previews = NamingEngine.PreviewBatch(
             ActiveSource, selected, SelectedVideoCodec, SelectedAudioCodec,

@@ -30,6 +30,40 @@
     <Setter Property="Padding" Value="8,3" />
   </Style>
 
+  <Style Selector="Border.SegmentedTrack">
+    <Setter Property="Background" Value="{DynamicResource BgTrackBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="2" />
+  </Style>
+
+  <!-- Clean flat ListBoxItem (eliminates jarring FluentTheme solid highlight blocks in Light/Dark modes) -->
+  <Style Selector="ListBoxItem">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentPrimaryMutedBrush}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentPrimaryMutedBrush}" />
+  </Style>
+
+  <Style Selector="Expander.CompactExpander">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Background" Value="{DynamicResource BgSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8" />
+  </Style>
+
   <!-- Primary Action Button with tactile spring-like press & hover transition -->
   <Style Selector="Button.PrimaryCta">
     <Setter Property="Background" Value="{DynamicResource AccentPrimaryBrush}" />
