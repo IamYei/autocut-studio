@@ -136,13 +136,15 @@ public static partial class NamingEngine
         return new InferredSourceMetadata(date, prefix, eventName, episode, preset, namingId, container);
     }
 
-    public static string ResolveContainerExtension(string sourcePath, string containerSetting, string codec)
+    public static string ResolveContainerExtension(string? sourcePath, string containerSetting, string codec)
     {
         var norm = (containerSetting ?? "auto").Trim().TrimStart('.').ToLowerInvariant();
         if (norm == "m2ts") norm = "ts";
         if (norm == "auto" || string.IsNullOrEmpty(norm))
         {
-            var srcExt = (Path.GetExtension(sourcePath) ?? "").TrimStart('.').ToLowerInvariant();
+            var srcExt = string.IsNullOrWhiteSpace(sourcePath)
+                ? ""
+                : (Path.GetExtension(sourcePath) ?? "").TrimStart('.').ToLowerInvariant();
             if (srcExt == "m2ts") srcExt = "ts";
             norm = srcExt is "mkv" or "mp4" or "ts" or "mov" ? srcExt : "mkv";
         }

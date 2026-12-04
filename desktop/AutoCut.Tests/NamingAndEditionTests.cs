@@ -49,18 +49,18 @@ public sealed class NamingAndEditionTests
         var s1 = new SegmentItem { Id = "award-01", Kind = "award", Artist = "NCT DREAM", FilenameLabel = "1위 수상" };
         var s2 = new SegmentItem { Id = "award-02", Kind = "award", Artist = "NCT DREAM", FilenameLabel = "1위 수상" };
 
-        // Auto container matches .ts source extension
+        // Auto container matches .ts source extension under stream-copy
         var (tsName, tsErr) = NamingEngine.Render(
-            tsSrc, s1, "mpeg2-smart", "aac",
+            tsSrc, s1, "stream-copy", "aac",
             "{broadcast_prefix} {title} {res}.{codec}{audio_suffix}{tag_suffix}",
             releaseTag: "buguibgi",
             containerSetting: "auto");
         Assert.Null(tsErr);
-        Assert.Equal("261120 KBS2 뮤직뱅크 NCT DREAM - 1위 수상 1080i.MPEG2.AAC-buguibgi.ts", tsName);
+        Assert.Equal("261120 KBS2 뮤직뱅크 NCT DREAM - 1위 수상 1080i.COPY.AAC-buguibgi.ts", tsName);
 
-        // Auto container matches .mp4 source extension
+        // Auto container matches .mp4 source extension under stream-copy / h264
         var (mp4Name, mp4Err) = NamingEngine.Render(
-            mp4Src, s1, "hevc-smart", "aac",
+            mp4Src, s1, "h264", "aac",
             "{broadcast_prefix} {title}",
             containerSetting: "auto");
         Assert.Null(mp4Err);
@@ -68,14 +68,16 @@ public sealed class NamingAndEditionTests
 
         // Explicit .mkv override still works
         var (mkvName, mkvErr) = NamingEngine.Render(
-            tsSrc, s1, "mpeg2-smart", "aac",
+            tsSrc, s1, "stream-copy", "aac",
             "{broadcast_prefix} {title}",
             containerSetting: "mkv");
         Assert.Null(mkvErr);
         Assert.EndsWith(".mkv", mkvName);
 
-        // FFV1 forces .mkv even if source is .mp4
-        Assert.Equal(".mkv", NamingEngine.ResolveContainerExtension("clip.mp4", "auto", "ffv1"));
+        // FFV1 and smart-render force mkv even if source is .mp4
+        Assert.Equal("mkv", NamingEngine.ResolveContainerExtension("clip.mp4", "auto", "ffv1"));
+        Assert.Equal("mkv", NamingEngine.ResolveContainerExtension("clip.mp4", "auto", "hevc-smart"));
+        Assert.Equal("mp4", NamingEngine.ResolveContainerExtension("clip.mp4", "auto", "stream-copy"));
 
         var batch = NamingEngine.PreviewBatch(
             tsSrc, [s1, s2], "mpeg2-smart", "aac",
@@ -89,14 +91,15 @@ public sealed class NamingAndEditionTests
     public void InferSourceMetadataParsesBroadcastDateShowAndPreset()
     {
         var mb = NamingEngine.InferSourceMetadata("/media/2026-01-16 KBS2 뮤직뱅크 E1315 1080i.ts");
-        Assert.Equal("260116", mb.BroadcastDate);
+        Assert.Equal("260116", mb.Date);
         Assert.Equal("music-bank", mb.ProgramPreset);
         Assert.Contains("뮤직뱅크", mb.EventName);
-        Assert.StartsWith("260116", mb.BroadcastPrefix);
+        Assert.Equal("ts", mb.Container);
 
         var mama = NamingEngine.InferSourceMetadata("261128 2026 MAMA Awards Day 1.mp4");
-        Assert.Equal("261128", mama.BroadcastDate);
+        Assert.Equal("261128", mama.Date);
         Assert.Equal("award-show", mama.ProgramPreset);
+        Assert.Equal("mp4", mama.Container);
     }
 
     [Fact]

@@ -172,19 +172,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool CanRedo => _undoRedo.CanRedo;
 
     public string ResolvedContainerExt =>
-        NamingEngine.ResolveContainerExtension(ActiveSource?.FilePath, OutputContainer, SelectedVideoCodec);
+        "." + NamingEngine.ResolveContainerExtension(ActiveSource?.FilePath, OutputContainer, SelectedVideoCodec);
 
     public string ResolvedContainerHint
     {
         get
         {
             var ext = ResolvedContainerExt;
-            if (SelectedVideoCodec.Equals("ffv1", StringComparison.OrdinalIgnoreCase) &&
-                !OutputContainer.Equals("mkv", StringComparison.OrdinalIgnoreCase))
-                return $"{ext} (FFV1 requires .mkv)";
+            if (SelectedVideoCodec is "ffv1" or "hevc-smart" or "mpeg2-smart")
+                return $"{ext} ({SelectedVideoCodec} -> MKV)";
             if (OutputContainer.Equals("auto", StringComparison.OrdinalIgnoreCase))
                 return $"Auto -> {ext}";
-            return $"{ext} (Manual override)";
+            return $"{ext} (Manual)";
         }
     }
 
@@ -490,21 +489,26 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void ApplyInferredSourceMetadata(EventSource src, JsonElement? sidecarInferred = null, bool forceUpdate = false)
     {
         var inferred = NamingEngine.InferSourceMetadata(src.FilePath);
-        string? date = inferred.BroadcastDate;
+        string? date = inferred.Date;
         string? showName = inferred.EventName;
         string? prefix = inferred.BroadcastPrefix;
         string? preset = inferred.ProgramPreset;
+        string? namingPresetId = inferred.NamingPresetId;
 
         if (sidecarInferred is { ValueKind: JsonValueKind.Object } inf)
         {
             if (inf.TryGetProperty("date", out var dEl) && !string.IsNullOrWhiteSpace(dEl.GetString()))
                 date = dEl.GetString();
-            if (inf.TryGetProperty("show_name", out var sEl) && !string.IsNullOrWhiteSpace(sEl.GetString()))
+            if (inf.TryGetProperty("event", out var evEl) && !string.IsNullOrWhiteSpace(evEl.GetString()))
+                showName = evEl.GetString();
+            else if (inf.TryGetProperty("show_name", out var sEl) && !string.IsNullOrWhiteSpace(sEl.GetString()))
                 showName = sEl.GetString();
             if (inf.TryGetProperty("broadcast_prefix", out var bpEl) && !string.IsNullOrWhiteSpace(bpEl.GetString()))
                 prefix = bpEl.GetString();
             if (inf.TryGetProperty("program_preset", out var ppEl) && !string.IsNullOrWhiteSpace(ppEl.GetString()))
                 preset = ppEl.GetString();
+            if (inf.TryGetProperty("naming_preset", out var npEl) && !string.IsNullOrWhiteSpace(npEl.GetString()))
+                namingPresetId = npEl.GetString();
         }
 
         if (!string.IsNullOrWhiteSpace(prefix) && (forceUpdate || string.IsNullOrWhiteSpace(src.BroadcastPrefix)))
@@ -528,19 +532,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 SelectedProgramPreset = preset;
         }
 
-        // Auto-pick best matching naming preset for awards/gayo vs weekly shows
+        // Auto-pick best matching naming preset
         if (forceUpdate || SelectedNamingPreset is null)
         {
-            if (preset is "award-show" or "gayo-festival")
-            {
-                var awardPreset = NamingPresets.FirstOrDefault(p => p.Id == "award-gayo");
-                if (awardPreset is not null) SelectedNamingPreset = awardPreset;
-            }
-            else if (preset is "inkigayo" or "music-bank" or "weekly-music")
-            {
-                var weeklyPreset = NamingPresets.FirstOrDefault(p => p.Id == "kpop-weekly");
-                if (weeklyPreset is not null) SelectedNamingPreset = weeklyPreset;
-            }
+            var matchedPreset = NamingPresets.FirstOrDefault(p => p.Id == namingPresetId);
+            if (matchedPreset is not null)
+                SelectedNamingPreset = matchedPreset;
+        }
+
+        // Auto-pick video mode that preserves source extension on MP4/TS/MOV, or smart-render on MKV
+        if (forceUpdate && !string.IsNullOrWhiteSpace(src.FilePath))
+        {
+            var srcExt = (Path.GetExtension(src.FilePath) ?? "").TrimStart('.').ToLowerInvariant();
+            if (srcExt is "mp4" or "mov" or "ts" or "m2ts")
+                SelectedVideoCodec = "stream-copy";
+            else if (srcExt == "mkv" && src.VideoCodecName.Equals("mpeg2video", StringComparison.OrdinalIgnoreCase))
+                SelectedVideoCodec = "mpeg2-smart";
+            else if (srcExt == "mkv" && src.VideoCodecName.Equals("hevc", StringComparison.OrdinalIgnoreCase))
+                SelectedVideoCodec = "hevc-smart";
         }
 
         // Fill empty segment Event fields with detected show name
