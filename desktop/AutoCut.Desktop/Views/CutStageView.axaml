@@ -258,29 +258,54 @@
             </Border>
           </Grid>
 
-          <!-- B. LIVE GPU RECOGNITION PROGRESS STRIP (REAL 0-100% + ACCEL BADGE + ETA + CANCEL) -->
+          <!-- B. LIVE GPU RECOGNITION MONITOR CARD (REAL FRAME PREVIEW + COUNTERS + OCR + 0-100% + CANCEL) -->
           <Border Grid.Row="1" Margin="8,2,8,4" IsVisible="{Binding IsAnalyzing}"
                   Background="{DynamicResource BgSurfaceBrush}"
                   BorderBrush="{DynamicResource AccentPrimaryBrush}" BorderThickness="1"
-                  CornerRadius="6" Padding="10,7">
-            <Grid RowDefinitions="Auto,Auto" RowSpacing="5">
-              <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
-                <Border Grid.Column="0" Background="{DynamicResource AccentPrimaryMutedBrush}" CornerRadius="4" Padding="6,2"
-                        IsVisible="{Binding HasAnalysisAccel}">
-                  <TextBlock Text="{Binding AnalysisAccelBadge}" Classes="MonoTimecode" FontSize="10"
-                             Foreground="{DynamicResource AccentPrimaryBrush}" FontWeight="SemiBold" />
-                </Border>
-                <TextBlock Grid.Column="1" Text="{Binding AnalysisPhaseLabel}" FontSize="11.5"
-                           Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="2" Text="{Binding LiveDiscoveredCount, StringFormat='+{0}'}"
-                           Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource AccentEmeraldBrush}"
-                           VerticalAlignment="Center" IsVisible="{Binding HasLiveDiscoveredSegments}" />
-                <TextBlock Grid.Column="3" Text="{Binding AnalysisPercentText}" Classes="MonoTimecode" FontSize="12"
-                           FontWeight="Bold" Foreground="{DynamicResource AccentPrimaryBrush}" VerticalAlignment="Center" />
-                <Button Grid.Column="4" Classes="GhostTool" Padding="7,2" FontSize="11"
-                        Command="{Binding CancelAnalysisCommand}" Content="{Binding Loc[Common.Cancel]}" />
+                  CornerRadius="6" Padding="10,8">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+              <!-- Live Scanned Frame Thumbnail -->
+              <Border Grid.Column="0" Width="120" Height="68" CornerRadius="4" ClipToBounds="True"
+                      Background="{DynamicResource ViewportBgBrush}"
+                      BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                <Image Source="{Binding AnalysisPreviewBitmap}" Stretch="UniformToFill" />
+              </Border>
+
+              <!-- Telemetry, Counters & Determinate Progress -->
+              <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto" RowSpacing="5" VerticalAlignment="Center">
+                <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                  <Border Grid.Column="0" Background="{DynamicResource AccentPrimaryMutedBrush}" CornerRadius="4" Padding="6,2"
+                          IsVisible="{Binding HasAnalysisAccel}">
+                    <TextBlock Text="{Binding AnalysisAccelBadge}" Classes="MonoTimecode" FontSize="10"
+                               Foreground="{DynamicResource AccentPrimaryBrush}" FontWeight="SemiBold" />
+                  </Border>
+                  <TextBlock Grid.Column="1" Text="{Binding AnalysisPhaseLabel}" FontSize="11.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="2" Text="{Binding AnalysisPercentText}" Classes="MonoTimecode" FontSize="12"
+                             FontWeight="Bold" Foreground="{DynamicResource AccentPrimaryBrush}" VerticalAlignment="Center" />
+                  <Button Grid.Column="3" Classes="GhostTool" Padding="7,2" FontSize="11"
+                          Command="{Binding CancelAnalysisCommand}" Content="{Binding Loc[Common.Cancel]}" />
+                </Grid>
+
+                <ProgressBar Grid.Row="1" Minimum="0" Maximum="100" Value="{Binding AnalysisProgressPercent}" Height="5" />
+
+                <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="14">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
+                    <TextBlock Text="{Binding Loc[Live.Keyframes]}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding AnalysisKeyframesDecoded}" Classes="MonoTimecode" FontSize="10.5" Foreground="{DynamicResource AccentCyanBrush}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                    <TextBlock Text="{Binding Loc[Live.OcrLines]}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding AnalysisOcrLinesRead}" Classes="MonoTimecode" FontSize="10.5" Foreground="{DynamicResource AccentSecondaryBrush}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasLiveDiscoveredSegments}">
+                    <TextBlock Text="{Binding Loc[Live.StagesDecided]}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
+                    <TextBlock Text="{Binding LiveDiscoveredCount}" Classes="MonoTimecode" FontSize="10.5" Foreground="{DynamicResource AccentEmeraldBrush}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="3" Text="{Binding AnalysisLatestOcrText}" FontSize="10.5" Classes="MonoTimecode"
+                             Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                </Grid>
               </Grid>
-              <ProgressBar Grid.Row="1" Minimum="0" Maximum="100" Value="{Binding AnalysisProgressPercent}" Height="5" />
             </Grid>
           </Border>
 

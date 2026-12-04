@@ -1,8 +1,8 @@
 {
-  "Stage.Source": "1. 素材",
-  "Stage.Cut": "2. カット編集",
-  "Stage.OutputSetup": "3. 出力設定",
-  "Stage.Output": "4. 出力",
+  "Stage.Source": "素材",
+  "Stage.Cut": "カット",
+  "Stage.OutputSetup": "書き出し",
+  "Stage.Output": "キュー",
   "TopBar.OpenProject": "プロジェクトを開く",
   "TopBar.SaveProject": "保存",
   "TopBar.Diagnostics": "環境診断・ダウンロード",
@@ -286,5 +286,12 @@
   "Footer.Frame": "コマ送り",
   "Footer.Mark": "範囲指定",
   "Footer.Delete": "スキップ",
-  "Footer.Detect": "自動認識"
+  "Footer.Detect": "自動認識",
+  "Live.Title": "リアルタイム認識モニター",
+  "Live.Keyframes": "キーフレーム",
+  "Live.OcrLines": "認識テキスト",
+  "Live.StagesDecided": "検出区間",
+  "Live.LatestOcr": "最新認識",
+  "Live.HidePanel": "閉じる",
+  "Live.ShowPanel": "詳細"
 }

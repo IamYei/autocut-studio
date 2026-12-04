@@ -1,8 +1,8 @@
 {
-  "Stage.Source": "1. 소스",
-  "Stage.Cut": "2. 컷 편집",
-  "Stage.OutputSetup": "3. 출력 설정",
-  "Stage.Output": "4. 출력",
+  "Stage.Source": "소스",
+  "Stage.Cut": "컷 편집",
+  "Stage.OutputSetup": "내보내기",
+  "Stage.Output": "대기열",
   "TopBar.OpenProject": "프로젝트 열기",
   "TopBar.SaveProject": "프로젝트 저장",
   "TopBar.Diagnostics": "환경 진단 및 다운로드",
@@ -286,5 +286,12 @@
   "Footer.Frame": "프레임",
   "Footer.Mark": "구간 표시",
   "Footer.Delete": "건너뛰기",
-  "Footer.Detect": "자동 인식"
+  "Footer.Detect": "자동 인식",
+  "Live.Title": "실시간 AI 인식 모니터",
+  "Live.Keyframes": "키프레임",
+  "Live.OcrLines": "인식 자막",
+  "Live.StagesDecided": "발견 구간",
+  "Live.LatestOcr": "최근 인식 텍스트",
+  "Live.HidePanel": "접기",
+  "Live.ShowPanel": "자세히"
 }

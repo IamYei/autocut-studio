@@ -258,6 +258,45 @@ class StudioExtensionsTests(unittest.TestCase):
         self.assertTrue(percents, "Expected structured percent progress events")
         self.assertGreaterEqual(max(percents), 95.0)
 
+    def test_music_core_ocr_cleaning_and_long_span_splitting(self) -> None:
+        import shutil
+        import numpy as np
+        from autocut.ocr import OCR
+        from autocut.universal import _audio_windows_from_scores, _parse_ocr_title_artist
+
+        # 1. Broadcast noise + Music Core top-left stacked card parsing
+        sample_lines = [
+            {"text": "MBC UHD LIVE", "confidence": 0.92, "x": 0.85, "y": 0.85},
+            {"text": "생방송 앱 투표", "confidence": 0.88, "x": 0.72, "y": 0.15},
+            {"text": "TIII3E", "confidence": 0.30, "x": 0.38, "y": 0.73},
+            {"text": "음중 Critical Love", "confidence": 0.45, "x": 0.10, "y": 0.62},
+            {"text": "유⑥ 이예지", "confidence": 0.35, "x": 0.10, "y": 0.39},
+        ]
+        artist, title = _parse_ocr_title_artist(sample_lines)
+        self.assertEqual(artist, "이예지")
+        self.assertEqual(title, "Critical Love")
+
+        # 2. Long 420s continuous music with an applause/speech dip at t=210s must split into 2 stages!
+        rows = []
+        for sec in range(0, 420, 1):
+            t = float(sec) + 0.5
+            if 207 <= sec <= 212:
+                rows.append([t, 0.25, 0.65, 0.15, 0.70])
+            else:
+                rows.append([t, 0.85, 0.10, 0.80, 0.10])
+        music, _, _ = _audio_windows_from_scores(np.array(rows), min_stage_seconds=35.0, min_mc_seconds=12.0)
+        self.assertGreaterEqual(len(music), 2)
+
+        # 3. Verify macOS Apple Vision OCR handles BOTH integer and string job IDs without error
+        if sys.platform == "darwin" and shutil.which("swiftc"):
+            img_path = self.root / "ocr_id_test.png"
+            Image.new("RGB", (120, 60), (20, 30, 40)).save(img_path)
+            ocr = OCR(self.root / "work-ocr", "apple")
+            res_str = ocr.read([{"id": "stage-01", "path": str(img_path)}], allow_partial=True)
+            res_int = ocr.read([{"id": 0, "path": str(img_path)}], allow_partial=True)
+            self.assertIsInstance(res_str, dict)
+            self.assertIsInstance(res_int, dict)
+
     def test_scene_classifier_onnx_inference_if_present(self) -> None:
         if not SCENE_MODEL_PATH.is_file():
             self.skipTest("scene-classifier.onnx not trained yet")

@@ -102,6 +102,7 @@ def classify_sound(source: Path, index: FrameIndex, workspace: Path, *, backend:
     if selected == "yamnet":
         return classify_portable_sound(source, index, workspace)
     code = Path(__file__).with_name("sound_analysis.swift")
+    workspace.mkdir(parents=True, exist_ok=True)
     binary = workspace / "sound-analysis"
     cache = workspace / "sound-analysis.json"
     settings = {"source": index.media, "audio_stream": index.audio[0]["index"],

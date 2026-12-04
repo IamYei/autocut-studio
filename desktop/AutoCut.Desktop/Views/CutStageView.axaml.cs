@@ -21,7 +21,7 @@ public partial class CutStageView : UserControl
         RibbonTimeline.SegmentClicked += segId =>
         {
             if (DataContext is MainWindowViewModel vm)
-                vm.SelectSegmentById(segId);
+                vm.SelectSegmentById(segId, jumpToStart: false);
         };
     }
 

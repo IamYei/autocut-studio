@@ -72,6 +72,7 @@ class OCR:
         else:
             args = [self.command]
             if self.backend == "apple":
+                self.work.mkdir(parents=True, exist_ok=True)
                 binary = self.work / "vision-ocr"
                 if not binary.exists() or binary.stat().st_mtime_ns < SWIFT_SOURCE.stat().st_mtime_ns:
                     subprocess.run(["swiftc", "-O", str(SWIFT_SOURCE), "-o", str(binary)], check=True)
@@ -163,7 +164,7 @@ class PortableOCR:
                 rows.append((left, top, right, bottom))
         for left, top, right, bottom in rows:
             text, confidence = self.recognize(image[top:bottom, left:right])
-            if any(letter.isalnum() for letter in text) and confidence >= .5:
+            if any(letter.isalnum() for letter in text) and confidence >= .35:
                 lines.append({"text": text, "confidence": confidence, "x": left / width,
                               "y": 1 - (top + bottom) / (2 * height)})
         return lines

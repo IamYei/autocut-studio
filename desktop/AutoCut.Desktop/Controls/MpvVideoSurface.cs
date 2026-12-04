@@ -133,10 +133,12 @@ public sealed class MpvVideoSurface : Control
     {
         while (_running)
         {
-            _signal.WaitOne(120);
+            var player = _player;
+            var waitMs = (player is not null && player.IsPlaying) ? 14 : 90;
+            _signal.WaitOne(waitMs);
             if (!_running) break;
 
-            var player = _player;
+            player = _player;
             if (player is null || !player.IsLoaded || !player.IsHardwareActive)
                 continue;
 

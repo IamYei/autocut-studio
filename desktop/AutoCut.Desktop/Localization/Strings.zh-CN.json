@@ -1,8 +1,8 @@
 {
-  "Stage.Source": "1. 素材",
-  "Stage.Cut": "2. 剪切",
-  "Stage.OutputSetup": "3. 输出设置",
-  "Stage.Output": "4. 输出",
+  "Stage.Source": "素材",
+  "Stage.Cut": "剪切",
+  "Stage.OutputSetup": "导出设置",
+  "Stage.Output": "队列",
   "TopBar.OpenProject": "打开项目",
   "TopBar.SaveProject": "保存项目",
   "TopBar.Diagnostics": "环境诊断与下载",
@@ -286,5 +286,12 @@
   "Footer.Frame": "逐帧",
   "Footer.Mark": "标记",
   "Footer.Delete": "跳过",
-  "Footer.Detect": "智能识别"
+  "Footer.Detect": "智能识别",
+  "Live.Title": "实时智能识别监视器",
+  "Live.Keyframes": "已采样关键帧",
+  "Live.OcrLines": "已识别字幕行",
+  "Live.StagesDecided": "已发现片段",
+  "Live.LatestOcr": "最新识别文本",
+  "Live.HidePanel": "收起详情",
+  "Live.ShowPanel": "展开详情"
 }

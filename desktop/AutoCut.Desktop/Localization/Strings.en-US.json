@@ -1,8 +1,8 @@
 {
-  "Stage.Source": "1. Source",
-  "Stage.Cut": "2. Cut",
-  "Stage.OutputSetup": "3. Output Setup",
-  "Stage.Output": "4. Output",
+  "Stage.Source": "Source",
+  "Stage.Cut": "Cut",
+  "Stage.OutputSetup": "Export",
+  "Stage.Output": "Queue",
   "TopBar.OpenProject": "Open Project",
   "TopBar.SaveProject": "Save Project",
   "TopBar.Diagnostics": "Environment & Downloads",
@@ -286,5 +286,12 @@
   "Footer.Frame": "frame",
   "Footer.Mark": "mark",
   "Footer.Delete": "skip",
-  "Footer.Detect": "detect"
+  "Footer.Detect": "detect",
+  "Live.Title": "Live Recognition Monitor",
+  "Live.Keyframes": "Keyframes",
+  "Live.OcrLines": "OCR Lines",
+  "Live.StagesDecided": "Stages",
+  "Live.LatestOcr": "Latest OCR",
+  "Live.HidePanel": "Hide",
+  "Live.ShowPanel": "Details"
 }

@@ -30,10 +30,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private DispatcherTimer? _fallbackPlayTimer;
     private string? _projectFilePath;
     private string _detectedProgramKey = "auto";
+    private bool _suppressJumpOnSegmentSelect;
+    private long _lastPreviewLoadTicks;
     private readonly StringBuilder _installLogBuilder = new();
 
-    // Navigation & Shell state (Cut-first studio workspace)
-    [ObservableProperty] private WorkspaceStage _currentStage = WorkspaceStage.Cut;
+    // Navigation & Shell state
+    [ObservableProperty] private WorkspaceStage _currentStage = WorkspaceStage.Source;
     [ObservableProperty] private bool _isDarkTheme = true;
     [ObservableProperty] private LanguageOption _selectedLanguage;
     [ObservableProperty] private bool _isBusy;
@@ -49,6 +51,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _analysisPhaseLabel = "";
     [ObservableProperty] private string _analysisAccelBadge = "";
     [ObservableProperty] private int _liveDiscoveredCount;
+    [ObservableProperty] private int _analysisKeyframesDecoded;
+    [ObservableProperty] private int _analysisOcrLinesRead;
+    [ObservableProperty] private string _analysisLatestOcrText = "";
+    [ObservableProperty] private Bitmap? _analysisPreviewBitmap;
 
     // Environment Doctor, Mirror Selector & Live Pip Progress state
     [ObservableProperty] private bool _hasEnvWarning;
@@ -564,7 +570,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ActiveSource.ViewState.SelectedSegmentId = value?.Id;
         if (value is not null)
         {
-            JumpToFrame(value.StartFrame);
+            if (!_suppressJumpOnSegmentSelect)
+                JumpToFrame(value.StartFrame);
             if (IsLooping)
                 _player.SetLoopRange(value.StartSeconds, value.EndSeconds);
         }
@@ -940,6 +947,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         AnalysisPhaseLabel = Loc["Cut.AnalyzingInit"];
         AnalysisAccelBadge = PlayerCapabilities.HardwareApi;
         LiveDiscoveredCount = 0;
+        AnalysisKeyframesDecoded = 0;
+        AnalysisOcrLinesRead = 0;
+        AnalysisLatestOcrText = "";
+        AnalysisPreviewBitmap = null;
         // Stay in / navigate smoothly to Cut workspace so user watches live progress & live discovered segments
         CurrentStage = WorkspaceStage.Cut;
         ActiveSource.AnalysisStatus = "analyzing";
@@ -1021,6 +1032,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 AnalysisProgressPercent = Math.Clamp(pct, AnalysisProgressPercent, 99.5);
             if (root.TryGetProperty("accel", out var accEl) && !string.IsNullOrWhiteSpace(accEl.GetString()))
                 AnalysisAccelBadge = accEl.GetString()!;
+            if (root.TryGetProperty("keyframes_decoded", out var kfEl) && kfEl.TryGetInt32(out var kfCount))
+                AnalysisKeyframesDecoded = Math.Max(AnalysisKeyframesDecoded, kfCount);
+            if (root.TryGetProperty("ocr_lines_read", out var ocrCountEl) && ocrCountEl.TryGetInt32(out var ocrLines))
+                AnalysisOcrLinesRead = Math.Max(AnalysisOcrLinesRead, ocrLines);
+            if (root.TryGetProperty("latest_ocr_text", out var ocrTextEl) && !string.IsNullOrWhiteSpace(ocrTextEl.GetString()))
+                AnalysisLatestOcrText = ocrTextEl.GetString()!;
+
+            if (root.TryGetProperty("preview_frame_path", out var pfEl))
+            {
+                var pPath = pfEl.GetString();
+                var now = Environment.TickCount64;
+                if (!string.IsNullOrWhiteSpace(pPath) && now - _lastPreviewLoadTicks >= 240 && File.Exists(pPath))
+                {
+                    _lastPreviewLoadTicks = now;
+                    _ = LoadAnalysisPreviewAsync(pPath);
+                }
+            }
 
             var etaText = "";
             if (AnalysisProgressPercent is >= 8 and < 98 && ev.RunSeconds >= 1.5)
@@ -1071,7 +1099,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 {
                     LiveDiscoveredCount = liveList.Count;
                     ActiveSource.Segments = liveList;
-                    RebuildSegmentViewModels();
+                    _suppressJumpOnSegmentSelect = true;
+                    try
+                    {
+                        RebuildSegmentViewModels();
+                    }
+                    finally
+                    {
+                        _suppressJumpOnSegmentSelect = false;
+                    }
                     OnPropertyChanged(nameof(TimelineSegments));
                 }
             }
@@ -1955,11 +1991,40 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         StatusBanner = Loc.F("Status.ProjectOpened", Path.GetFileName(path));
     }
 
-    public void SelectSegmentById(string id)
+    private async Task LoadAnalysisPreviewAsync(string path)
+    {
+        try
+        {
+            var bmp = await Task.Run(() => new Bitmap(path));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (IsAnalyzing)
+                    AnalysisPreviewBitmap = bmp;
+            });
+        }
+        catch { }
+    }
+
+    public void SelectSegmentById(string id, bool jumpToStart = true)
     {
         var found = AllSegments.FirstOrDefault(s => s.Id == id);
-        if (found is not null)
+        if (found is null) return;
+        if (!jumpToStart)
+        {
+            _suppressJumpOnSegmentSelect = true;
+            try
+            {
+                SelectedSegment = found;
+            }
+            finally
+            {
+                _suppressJumpOnSegmentSelect = false;
+            }
+        }
+        else
+        {
             SelectedSegment = found;
+        }
     }
 
     private void RecordError(string prefix, Exception ex)

@@ -12,7 +12,8 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         AddHandler(DragDrop.DropEvent, OnWindowDrop);
-        KeyDown += OnWindowKeyDown;
+        // Tunnel routing guarantees Space/Arrow/Cut shortcuts NEVER activate a focused toolbar button.
+        AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
     }
 
     private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
@@ -66,11 +67,23 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
             case Key.Left:
-                Vm.StepFrameCommand.Execute(shift ? "-30" : "-1");
+                if (ctrlOrCmd) Vm.SeekKeyframeCommand.Execute("-1");
+                else Vm.StepFrameCommand.Execute(shift ? "-30" : "-1");
                 e.Handled = true;
                 break;
             case Key.Right:
-                Vm.StepFrameCommand.Execute(shift ? "30" : "1");
+                if (ctrlOrCmd) Vm.SeekKeyframeCommand.Execute("1");
+                else Vm.StepFrameCommand.Execute(shift ? "30" : "1");
+                e.Handled = true;
+                break;
+            case Key.Delete:
+            case Key.Back:
+                Vm.MarkSelectedAsSkipCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.F when !ctrlOrCmd:
+                if (Vm.HasLocalVideoFile && !Vm.IsAnalyzing)
+                    Vm.AnalyzeActiveSourceCommand.Execute(null);
                 e.Handled = true;
                 break;
             case Key.I:

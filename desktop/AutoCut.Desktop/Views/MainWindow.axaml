@@ -33,12 +33,12 @@
           </StackPanel>
 
           <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Stretch">
-            <Button Classes="StageTab" Classes.Active="{Binding IsCutStage}"
-                    Command="{Binding SwitchStageCommand}" CommandParameter="Cut"
-                    Content="{Binding Loc[Stage.Cut]}" />
             <Button Classes="StageTab" Classes.Active="{Binding IsSourceStage}"
                     Command="{Binding SwitchStageCommand}" CommandParameter="Source"
                     Content="{Binding Loc[Stage.Source]}" />
+            <Button Classes="StageTab" Classes.Active="{Binding IsCutStage}"
+                    Command="{Binding SwitchStageCommand}" CommandParameter="Cut"
+                    Content="{Binding Loc[Stage.Cut]}" />
             <Button Classes="StageTab" Classes.Active="{Binding IsOutputSetupStage}"
                     Command="{Binding SwitchStageCommand}" CommandParameter="OutputSetup"
                     Content="{Binding Loc[Stage.OutputSetup]}" />

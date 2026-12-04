@@ -176,6 +176,9 @@ internal static class LibMpvNative
         [In] MpvRenderParam[] parameters);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void MpvRenderContextReportSwapDelegate(nint ctx);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate void MpvRenderContextFreeDelegate(nint ctx);
 
     internal static MpvCreateDelegate? Create;
@@ -192,6 +195,7 @@ internal static class LibMpvNative
     internal static MpvRenderContextSetUpdateCallbackDelegate? RenderContextSetUpdateCallback;
     internal static MpvRenderContextUpdateDelegate? RenderContextUpdate;
     internal static MpvRenderContextRenderDelegate? RenderContextRender;
+    internal static MpvRenderContextReportSwapDelegate? RenderContextReportSwap;
     internal static MpvRenderContextFreeDelegate? RenderContextFree;
 
     private static void BindExports(nint handle)
@@ -211,6 +215,7 @@ internal static class LibMpvNative
         RenderContextSetUpdateCallback = GetExport<MpvRenderContextSetUpdateCallbackDelegate>(handle, "mpv_render_context_set_update_callback");
         RenderContextUpdate = GetExport<MpvRenderContextUpdateDelegate>(handle, "mpv_render_context_update");
         RenderContextRender = GetExport<MpvRenderContextRenderDelegate>(handle, "mpv_render_context_render");
+        RenderContextReportSwap = GetExport<MpvRenderContextReportSwapDelegate>(handle, "mpv_render_context_report_swap");
         RenderContextFree = GetExport<MpvRenderContextFreeDelegate>(handle, "mpv_render_context_free");
     }
 

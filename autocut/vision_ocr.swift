@@ -2,8 +2,39 @@ import Foundation
 import Vision
 import CoreML
 
+enum JobID: Codable {
+    case int(Int)
+    case string(String)
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let intVal = try? container.decode(Int.self) {
+            self = .int(intVal)
+            return
+        }
+        if let strVal = try? container.decode(String.self) {
+            self = .string(strVal)
+            return
+        }
+        throw DecodingError.typeMismatch(
+            JobID.self,
+            DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Expected Int or String job id")
+        )
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .int(let intVal):
+            try container.encode(intVal)
+        case .string(let strVal):
+            try container.encode(strVal)
+        }
+    }
+}
+
 struct Job: Decodable {
-    let id: Int
+    let id: JobID
     let path: String
 }
 
@@ -15,7 +46,7 @@ struct Match: Encodable {
 }
 
 struct Result: Encodable {
-    let id: Int
+    let id: JobID
     let lines: [Match]
     let error: String?
 }
@@ -28,7 +59,12 @@ let useCPU = CommandLine.arguments.contains("--cpu")
 func recognize(_ url: URL) async throws -> [Match] {
     if #available(macOS 15.0, *), !useCPU {
         var modern = RecognizeTextRequest(.revision3)
-        modern.recognitionLanguages = [.init(identifier: "ko-KR"), .init(identifier: "en-US")]
+        modern.recognitionLanguages = [
+            .init(identifier: "ko-KR"),
+            .init(identifier: "en-US"),
+            .init(identifier: "zh-Hans"),
+            .init(identifier: "ja-JP"),
+        ]
         modern.usesLanguageCorrection = false
         return try await modern.perform(on: url).compactMap { observation in
             guard let candidate = observation.topCandidates(1).first else { return nil }
@@ -38,7 +74,7 @@ func recognize(_ url: URL) async throws -> [Match] {
     }
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
-    request.recognitionLanguages = ["ko-KR", "en-US"]
+    request.recognitionLanguages = ["ko-KR", "en-US", "zh-Hans", "ja-JP"]
     request.usesLanguageCorrection = false
     if useCPU, #available(macOS 14.0, *) {
         for (stage, devices) in try request.supportedComputeStageDevices {

@@ -26,6 +26,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
     private double _playbackSpeed = 1.0;
     private double? _loopStart;
     private double? _loopEnd;
+    private long _seekGuardUntilTicks;
     private bool _initializedOk;
     private bool _disposed;
 
@@ -216,6 +217,8 @@ public sealed class LibMpvPlayer : IMediaPlayer
                 };
 
                 var rc = LibMpvNative.RenderContextRender(rctx, renderParams);
+                if (rc >= 0)
+                    LibMpvNative.RenderContextReportSwap?.Invoke(rctx);
                 return rc >= 0;
             }
             finally
@@ -260,7 +263,10 @@ public sealed class LibMpvPlayer : IMediaPlayer
         RunMpvAsync(() =>
         {
             if (_ctx != 0)
+            {
                 LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "no");
+                FrameReady?.Invoke();
+            }
         });
     }
 
@@ -316,6 +322,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
     {
         var clamped = Math.Max(0, seconds);
         _positionSeconds = clamped;
+        Volatile.Write(ref _seekGuardUntilTicks, Environment.TickCount64 + 420);
         PositionChanged?.Invoke(clamped);
         RunMpvAsync(() =>
         {
@@ -323,6 +330,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
             {
                 var s = clamped.ToString("F6", CultureInfo.InvariantCulture);
                 LibMpvNative.CommandString?.Invoke(_ctx, $"seek {s} absolute exact");
+                FrameReady?.Invoke();
             }
         });
     }
@@ -330,6 +338,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
     public void SeekKeyframe(int direction)
     {
         SetPlaying(false);
+        Volatile.Write(ref _seekGuardUntilTicks, Environment.TickCount64 + 300);
         var delta = direction >= 0 ? "1" : "-1";
         RunMpvAsync(() =>
         {
@@ -337,6 +346,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
             {
                 LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "yes");
                 LibMpvNative.CommandString?.Invoke(_ctx, $"seek {delta} relative+keyframes");
+                FrameReady?.Invoke();
             }
         });
     }
@@ -344,6 +354,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
     public void StepFrames(int delta)
     {
         SetPlaying(false);
+        Volatile.Write(ref _seekGuardUntilTicks, Environment.TickCount64 + 300);
         RunMpvAsync(() =>
         {
             if (_ctx != 0)
@@ -351,6 +362,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
                 var cmd = delta >= 0 ? "frame-step" : "frame-back-step";
                 for (var i = 0; i < Math.Abs(delta); i++)
                     LibMpvNative.CommandString?.Invoke(_ctx, cmd);
+                FrameReady?.Invoke();
             }
         });
     }
@@ -414,10 +426,12 @@ public sealed class LibMpvPlayer : IMediaPlayer
                 }
             }
 
-            if (LibMpvNative.GetPropertyDouble is not null &&
+            var inSeekGuard = Environment.TickCount64 < Volatile.Read(ref _seekGuardUntilTicks);
+            if (!inSeekGuard &&
+                LibMpvNative.GetPropertyDouble is not null &&
                 LibMpvNative.GetPropertyDouble(_ctx, "time-pos", LibMpvNative.MpvFormatDouble, out var pos) == 0)
             {
-                if (Math.Abs(pos - _positionSeconds) > 0.008)
+                if (Math.Abs(pos - _positionSeconds) > 0.015)
                 {
                     _positionSeconds = pos;
                     PositionChanged?.Invoke(pos);
