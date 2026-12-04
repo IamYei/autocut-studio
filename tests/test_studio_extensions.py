@@ -351,6 +351,63 @@ class StudioExtensionsTests(unittest.TestCase):
         self.assertIn(preds[0]["label"], clf.info["labels"])
         self.assertAlmostEqual(sum(preds[0]["scores"].values()), 1.0, places=3)
 
+    def test_utf8_bom_json_inputs_and_sidecar_no_bom_writer(self) -> None:
+        sidecar_cs = (Path(__file__).resolve().parent.parent / "desktop" / "AutoCut.Media" / "Sidecar" / "SidecarClient.cs").read_text(encoding="utf-8")
+        self.assertIn("encoderShouldEmitUTF8Identifier: false", sidecar_cs)
+        self.assertNotIn("File.WriteAllTextAsync(editsPath, JsonSerializer.Serialize(segments.ToList(), AutoCutJsonContext.Default.ListSegmentItem), Encoding.UTF8", sidecar_cs)
+        self.assertNotIn("File.WriteAllTextAsync(reviewedPath, res.StdOut, Encoding.UTF8", sidecar_cs)
+
+        work = self.root / "work-bom"
+        backend = LocalBackend(self.source, work)
+        idx = backend.ensure_index()
+        frame_count = len(idx.pts)
+
+        edits = [{
+            "id": "stage-01",
+            "kind": "stage",
+            "artist": "테스트 가수",
+            "title": "Test Song 테스트 가수",
+            "start_frame": 0,
+            "end_frame": frame_count,
+        }]
+        edits_bom = self.root / "edits-bom.json"
+        edits_bom.write_text(json.dumps(edits, ensure_ascii=False), encoding="utf-8-sig")
+        self.assertTrue(edits_bom.read_bytes().startswith(b"\xef\xbb\xbf"))
+
+        review_proc = subprocess.run(
+            [sys.executable, "-m", "autocut", "--work", str(work), "review", str(self.source), str(edits_bom)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        reviewed = json.loads(review_proc.stdout)
+        self.assertEqual(len(reviewed["segments"]), 1)
+
+        reviewed_bom = self.root / "reviewed-bom.json"
+        reviewed_bom.write_text(review_proc.stdout, encoding="utf-8-sig")
+        self.assertTrue(reviewed_bom.read_bytes().startswith(b"\xef\xbb\xbf"))
+
+        out_dir = self.root / "out-bom"
+        plan_proc = subprocess.run(
+            [sys.executable, "-m", "autocut", "--work", str(work), "plan", str(self.source), str(reviewed_bom), str(out_dir), "--kind", "stage"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        plan_data = json.loads(plan_proc.stdout)
+        self.assertEqual(len(plan_data["jobs"]), 1)
+        name = "stage-01 테스트 가수 - Test Song.mkv"
+        self.assertEqual(Path(plan_data["jobs"][0]["output"]).name, name)
+        export_proc = subprocess.run(
+            [sys.executable, "-m", "autocut", "--work", str(work), "export", str(self.source), str(reviewed_bom), str(out_dir), "--kind", "stage"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        output, = json.loads(export_proc.stdout)["outputs"]
+        self.assertEqual(output["decoded_frames"], frame_count)
+        self.assertTrue((out_dir / name).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

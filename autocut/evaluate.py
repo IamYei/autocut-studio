@@ -74,9 +74,9 @@ def main() -> None:
     parser.add_argument("detections", type=Path)
     parser.add_argument("--tolerance", type=float, default=0.5)
     args = parser.parse_args()
-    index = FrameIndex(**json.loads(args.index.read_text(encoding="utf-8"))["index"])
-    reviewed = json.loads(args.reviewed.read_text(encoding="utf-8"))
-    detections = json.loads(args.detections.read_text(encoding="utf-8"))
+    index = FrameIndex(**json.loads(args.index.read_text(encoding="utf-8-sig"))["index"])
+    reviewed = json.loads(args.reviewed.read_text(encoding="utf-8-sig"))
+    detections = json.loads(args.detections.read_text(encoding="utf-8-sig"))
     print(json.dumps(evaluate(index, reviewed, detections, args.tolerance), indent=2))
 
 

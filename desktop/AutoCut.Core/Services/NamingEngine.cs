@@ -187,11 +187,9 @@ public static partial class NamingEngine
         string containerSetting = "auto")
     {
         var ext = "." + ResolveContainerExtension(source.FilePath, containerSetting, codec);
-        var label = !string.IsNullOrWhiteSpace(segment.FilenameLabel) ? segment.FilenameLabel!
-            : !string.IsNullOrWhiteSpace(segment.Title) ? segment.Title!
-            : segment.Id;
+        var label = segment.NamingLabel;
         var artist = segment.Artist?.Trim() ?? "";
-        var content = !string.IsNullOrWhiteSpace(artist) ? $"{artist} - {label}" : label;
+        var content = segment.DisplayTitle;
 
         var prefix = source.BroadcastPrefix?.Trim() ?? "";
         var date = dateOverride?.Trim();

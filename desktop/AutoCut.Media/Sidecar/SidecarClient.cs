@@ -134,6 +134,7 @@ public sealed record EnvironmentCheckResult(
 /// </summary>
 public sealed class SidecarClient
 {
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private readonly SidecarOptions _options;
     private long _previewGeneration;
 
@@ -499,7 +500,7 @@ public sealed class SidecarClient
         Directory.CreateDirectory(workDir);
         var editsPath = Path.Combine(workDir, "edits-latest.json");
         var reviewedPath = Path.Combine(workDir, "reviewed-latest.json");
-        await File.WriteAllTextAsync(editsPath, JsonSerializer.Serialize(segments.ToList(), AutoCutJsonContext.Default.ListSegmentItem), Encoding.UTF8, ct);
+        await File.WriteAllTextAsync(editsPath, JsonSerializer.Serialize(segments.ToList(), AutoCutJsonContext.Default.ListSegmentItem), Utf8NoBom, ct);
 
         var args = BuildGlobalArgs(workDir, videoStream);
         args.AddRange(["review", sourcePath, editsPath]);
@@ -508,7 +509,7 @@ public sealed class SidecarClient
 
         var res = await RunAutocutAsync(args, null, null, ct);
         using var _ = ParseJsonOrThrow(res);
-        await File.WriteAllTextAsync(reviewedPath, res.StdOut, Encoding.UTF8, ct);
+        await File.WriteAllTextAsync(reviewedPath, res.StdOut, Utf8NoBom, ct);
         return reviewedPath;
     }
 

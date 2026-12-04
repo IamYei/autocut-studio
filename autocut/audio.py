@@ -42,7 +42,7 @@ def transcribe_window(source: Path, index: FrameIndex, start: int, stop: int, mo
         ], capture_output=True, text=True)
         if process.returncode or not base.with_suffix(".json").is_file():
             raise MediaError(f"Korean speech analysis failed: {process.stderr.strip().splitlines()[-1:]}")
-        return json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))["transcription"]
+        return json.loads(base.with_suffix(".json").read_text(encoding="utf-8-sig"))["transcription"]
 
 
 def read_envelope(source: Path, index: FrameIndex, workspace: Path) -> np.ndarray:
@@ -53,7 +53,7 @@ def read_envelope(source: Path, index: FrameIndex, workspace: Path) -> np.ndarra
                 "video_time_base": str(index.time_base), "audio_stream": track["index"]}
     path = workspace / "audio-envelope.json"
     if path.exists():
-        cached = json.loads(path.read_text(encoding="utf-8"))
+        cached = json.loads(path.read_text(encoding="utf-8-sig"))
         if cached.get("settings") == expected:
             return np.asarray(cached["rms"], dtype=np.float32)
 
@@ -109,7 +109,7 @@ def classify_sound(source: Path, index: FrameIndex, workspace: Path, *, backend:
                 "origin": index.pts[0], "time_base": str(index.time_base),
                 "classifier": "SoundAnalysis.version1", "revision": 1}
     if cache.is_file():
-        data = json.loads(cache.read_text(encoding="utf-8"))
+        data = json.loads(cache.read_text(encoding="utf-8-sig"))
         if data.get("settings") == settings:
             return np.asarray(data["windows"], dtype=np.float64)
     if not binary.exists() or binary.stat().st_mtime_ns < code.stat().st_mtime_ns:
@@ -145,7 +145,7 @@ def classify_portable_sound(source: Path, index: FrameIndex, workspace: Path) ->
                 "time_base": str(index.time_base), "model_sha256": hashlib.sha256(model).hexdigest(), "revision": 1}
     cache = workspace / "yamnet-audio.json"
     if cache.is_file():
-        data = json.loads(cache.read_text(encoding="utf-8"))
+        data = json.loads(cache.read_text(encoding="utf-8-sig"))
         if data.get("settings") == settings:
             return np.asarray(data["windows"], dtype=np.float64)
 

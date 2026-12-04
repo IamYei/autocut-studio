@@ -88,7 +88,7 @@ def prepare_proxy(
     hw_input = hardware_accel_input_args(index.video)
     accel_label = active_hardware_decoder_label(index.video)
     settings = {"source": index.media, "video_stream": index.video["index"], "version": 4 if (hardware or hw_input) else 1}
-    if metadata.exists() and json.loads(metadata.read_text(encoding="utf-8")) == settings:
+    if metadata.exists() and json.loads(metadata.read_text(encoding="utf-8-sig")) == settings:
         if (frames / "000000.jpg").is_file():
             emit(progress, "proxy", "running", percent=round(pct_end, 1), accel=accel_label, cached=True)
             return frames

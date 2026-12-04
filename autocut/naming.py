@@ -135,9 +135,19 @@ def render_filename(
     artist = segment.get("artist") or ""
     if any(not isinstance(value, str) for value in (label, artist, prefix or "", release_tag or "")):
         raise MediaError("Filename fields must be text.")
+    artist, label = artist.strip(), label.strip()
+    if artist and not segment.get("filename_label"):
+        # Older detectors stored the entire title card in title.
+        if label.casefold().startswith(f"{artist.casefold()} - "):
+            label = label[len(artist) + 3:].strip()
+        else:
+            for separator in (" - ", " "):
+                if label.casefold().endswith(f"{separator}{artist.casefold()}"):
+                    label = label[:-(len(separator) + len(artist))].strip()
+                    break
     content = f"{artist} - {label}" if artist else label
     if template is None and prefix is None and release_tag is None:
-        title = segment.get("title") or kind
+        title = content if artist else segment.get("title") or kind
         stem = re.sub(r'[^\w.() &-]', "_", f"{identifier} {title}")[:130].rstrip(" .")
         return f"{stem}{ext}"
     if date is None:

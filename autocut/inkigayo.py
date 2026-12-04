@@ -42,6 +42,27 @@ def winner_graphic(image: Image.Image) -> bool:
     return bool(((red > 165) & (green > 125) & (blue < 150) & (red - blue > 65)).mean() > .48)
 
 
+STAGE_CARD_BOX = (132, 284, 508, 305)
+
+
+def stage_card_split(image: Image.Image) -> int | None:
+    left, top, right, bottom = STAGE_CARD_BOX
+    margin = (right - left) // 5
+    # Ignore the bright rim and look for the gap between white and pink text.
+    pixels = np.asarray(image.crop((left + margin, top + 4, right - margin, bottom - 2)), dtype=np.int16)
+    red, green, blue = pixels.transpose(2, 0, 1)
+    white = (green > 145) & (blue - green < 52) & (red - green < 42)
+    pink = (red > 105) & (blue > 112) & (green > 44) & (blue - green > 28) & (red - green > 30)
+    song = np.flatnonzero(white.sum(axis=0) >= 2)
+    if len(song) < 8:
+        return None
+    artist = np.flatnonzero(pink.sum(axis=0) >= 2)
+    artist = artist[artist > song[-1]]
+    if len(artist) < 8 or not 5 <= artist[0] - song[-1] <= 24:
+        return None
+    return left + margin + int((song[-1] + artist[0]) // 2)
+
+
 def read_graphics(work: Path, frames: Path, jobs: list[tuple[int, tuple[int, int, int, int]]],
                   ocr: OCR, *, crop_folder: str = "inkigayo-ocr", scale: float = 4,
                   single_line: bool = False) -> tuple[dict, int, int, str | None]:
@@ -50,7 +71,7 @@ def read_graphics(work: Path, frames: Path, jobs: list[tuple[int, tuple[int, int
     folder = work / crop_folder
     folder.mkdir(exist_ok=True)
     cache_path = folder / "reads.json"
-    cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.is_file() else {}
+    cache = json.loads(cache_path.read_text(encoding="utf-8-sig")) if cache_path.is_file() else {}
     try:
         engine_hash = ocr.cache_key()
     except OSError as exc:
@@ -242,7 +263,8 @@ def detect_comeback_intros(
         if not start or start["score"] < 55 or not 2 <= end["seconds"] - start["seconds"] <= 16:
             continue
         intros[number] = {
-            "id": f"vcr-{number + 1:02d}", "kind": "vcr", "title": stage["title"], "related_stage_id": stage["id"],
+            "id": f"vcr-{number + 1:02d}", "kind": "vcr", "title": stage["title"],
+            "artist": stage.get("artist"), "related_stage_id": stage["id"],
             "filename_label": f"{stage['title'] or stage['id']} (Comeback VCR)",
             "suggested_start_frame": start["frame"], "suggested_end_frame": end["frame"],
             "anchor_seconds": float(last), "comeback_graphic_seconds": flagged,
@@ -468,7 +490,20 @@ def analyze_inkigayo(
         if after.any() and np.mean(smoothed[after] > .43) >= .54:
             cards.append((start, stop))
     emit(progress, "title_scan", "finished", processed_frames=len(paths), card_spans_seconds=cards, percent=74.0)
-    jobs = [((start + stop) // 2, (132, 284, 508, 305)) for start, stop in cards]
+    jobs = []
+    stage_jobs = []
+    left, top, right, bottom = STAGE_CARD_BOX
+    for start, stop in cards:
+        second = (start + stop) // 2
+        with Image.open(frames / f"{second:06d}.jpg") as image:
+            split = stage_card_split(image)
+        title_job = len(jobs)
+        if split is None:
+            jobs.append((second, STAGE_CARD_BOX))
+            stage_jobs.append((title_job, None))
+        else:
+            jobs.extend(((second, (left, top, split, bottom)), (second, (split, top, right, bottom))))
+            stage_jobs.append((title_job, title_job + 1))
 
     winner = None
     last_card = cards[-1][0] if cards else 0
@@ -515,11 +550,13 @@ def analyze_inkigayo(
         onset = float(times[rises[-1]]) if len(rises) else card - 4
         window = [max(0.0, card - 9), card - .3]
         edge = content_boundary(source, index, *window, min(card - .6, onset - .7))
-        name = " ".join(line["text"] for line in reads.get(number, [])).strip()
+        title_job, artist_job = stage_jobs[number]
+        name = " ".join(line["text"] for line in reads.get(title_job, [])).strip()
+        artist = " ".join(line["text"] for line in reads.get(artist_job, [])).strip()
         if edge is None:
             warnings.append({"phase": "stage_start", "title_card": [card, card_end], "detail": "No credible nearby cut."})
         candidates.append({
-            "id": f"stage-{number + 1:02d}", "kind": "stage", "title": name or None,
+            "id": f"stage-{number + 1:02d}", "kind": "stage", "title": name or None, "artist": artist or None,
             "title_card": [card, card_end], "suggested_start_frame": edge["frame"] if edge else None,
             "suggested_end_frame": None, "audio_onset_seconds": onset,
         })
@@ -529,7 +566,7 @@ def analyze_inkigayo(
     award = encore = None
     if winner:
         board, banner = winner
-        labels = sorted(reads.get(len(cards), []), key=lambda line: line.get("y", 0), reverse=True)
+        labels = sorted(reads.get(len(jobs) - 1, []), key=lambda line: line.get("y", 0), reverse=True)
         lead = np.flatnonzero((times >= board - 18) & (times <= board) & (speech >= (.27 if portable else .55)))
         target = float(times[lead[0]]) - 1 if len(lead) else board
         edge = content_boundary(source, index, target - 2.5, target + 2.5, target)

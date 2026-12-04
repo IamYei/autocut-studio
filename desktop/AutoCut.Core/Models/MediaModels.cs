@@ -362,18 +362,36 @@ public sealed class SegmentItem
     public int FrameLength => Math.Max(0, EndFrame - StartFrame);
 
     [JsonIgnore]
-    public string DisplayTitle
+    internal string NamingLabel
     {
         get
         {
-            var label = !string.IsNullOrWhiteSpace(FilenameLabel) ? FilenameLabel
-                : !string.IsNullOrWhiteSpace(Title) ? Title
-                : Id;
-            return !string.IsNullOrWhiteSpace(Artist) && !label.Contains(Artist, StringComparison.OrdinalIgnoreCase)
-                ? $"{Artist} - {label}"
-                : label;
+            if (!string.IsNullOrWhiteSpace(FilenameLabel))
+                return FilenameLabel.Trim();
+
+            var label = string.IsNullOrWhiteSpace(Title) ? Id : Title.Trim();
+            var artist = Artist?.Trim();
+            if (string.IsNullOrEmpty(artist))
+                return label;
+
+            var prefix = $"{artist} - ";
+            if (label.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return label[prefix.Length..].Trim();
+
+            foreach (var separator in new[] { " - ", " " })
+            {
+                var suffix = separator + artist;
+                if (label.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    return label[..^suffix.Length].Trim();
+            }
+            return label;
         }
     }
+
+    [JsonIgnore]
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Artist)
+        ? NamingLabel
+        : $"{Artist.Trim()} - {NamingLabel}";
 
     public SegmentItem DeepClone() => new()
     {

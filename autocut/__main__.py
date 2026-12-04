@@ -158,15 +158,15 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
     emit(events, "index", "finished", percent=15.0, frame_count=len(idx.pts), duration_seconds=idx.duration)
     if args.action == "export-metadata":
         return backend.export_metadata(
-            json.loads(args.manifest.read_text(encoding="utf-8")), args.destination, fmt=args.format,
+            json.loads(args.manifest.read_text(encoding="utf-8-sig")), args.destination, fmt=args.format,
         )
     if args.action == "reconcile-setlist":
         return backend.reconcile_setlist(
-            json.loads(args.manifest.read_text(encoding="utf-8")), args.setlist,
+            json.loads(args.manifest.read_text(encoding="utf-8-sig")), args.setlist,
         )
     if args.action == "export-dataset":
         return backend.export_dataset(
-            json.loads(args.manifest.read_text(encoding="utf-8")), args.directory,
+            json.loads(args.manifest.read_text(encoding="utf-8-sig")), args.directory,
             samples_per_segment=args.samples_per_segment,
         )
     if args.action == "analyze":
@@ -179,11 +179,11 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
         return backend.draft(manual=args.manual)
     if args.action == "review":
         return backend.review(
-            json.loads(args.segments.read_text(encoding="utf-8")), broadcast_prefix=args.broadcast_prefix,
+            json.loads(args.segments.read_text(encoding="utf-8-sig")), broadcast_prefix=args.broadcast_prefix,
         )
     if args.action == "reference":
         return backend.save_performance_reference(
-            json.loads(args.manifest.read_text(encoding="utf-8")), args.clip, args.directory,
+            json.loads(args.manifest.read_text(encoding="utf-8-sig")), args.clip, args.directory,
         )
     audio_streams = [] if args.no_audio else args.audio_stream
     if args.action == "cut":
@@ -205,7 +205,7 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
             program_preset=args.program_preset, generate_collages=args.collage,
             collage_grid=args.collage_grid, collage_theme=args.collage_theme,
         )
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
     if args.action == "plan":
         return backend.plan(
             manifest, args.directory, **options, clip_ids=args.clip, codec=args.codec, unit=args.unit,

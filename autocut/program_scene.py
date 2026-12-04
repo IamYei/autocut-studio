@@ -107,7 +107,7 @@ def main() -> None:
     parser.add_argument("configuration", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    info = json.loads(args.configuration.read_text(encoding="utf-8"))
+    info = json.loads(args.configuration.read_text(encoding="utf-8-sig"))
     seconds = info["anchors_seconds"]
     arrays = {"version": np.array(3)}
     detector = studio_detector()

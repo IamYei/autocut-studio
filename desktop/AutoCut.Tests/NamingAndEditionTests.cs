@@ -46,7 +46,7 @@ public sealed class NamingAndEditionTests
             ResolutionLabel = "1080p",
             FieldOrder = "progressive"
         };
-        var s1 = new SegmentItem { Id = "award-01", Kind = "award", Artist = "NCT DREAM", FilenameLabel = "1위 수상" };
+        var s1 = new SegmentItem { Id = "award-01", Kind = "award", Artist = "NCT DREAM", Title = "1위 수상 NCT DREAM" };
         var s2 = new SegmentItem { Id = "award-02", Kind = "award", Artist = "NCT DREAM", FilenameLabel = "1위 수상" };
 
         // Auto container matches .ts source extension under stream-copy

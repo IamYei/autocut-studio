@@ -527,7 +527,7 @@ def load_index(
 ) -> FrameIndex:
     identity = source_identity(source)
     if cache.exists():
-        stored = json.loads(cache.read_text(encoding="utf-8"))
+        stored = json.loads(cache.read_text(encoding="utf-8-sig"))
         if (stored.get("version") in (1, 3) and stored["index"]["media"] == identity
                 and stored.get("video_stream") == video_stream):
             return FrameIndex(**stored["index"])

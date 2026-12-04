@@ -284,7 +284,7 @@ def analyze_performances(
 ) -> dict:
     if not index.audio:
         raise MediaError("Performance reference matching requires an audio track.")
-    specs = json.loads(references.read_text(encoding="utf-8"))
+    specs = json.loads(references.read_text(encoding="utf-8-sig"))
     if not isinstance(specs, list) or not specs:
         raise MediaError("Performance references must be a nonempty JSON array.")
     emit(progress, "audio_reference", "started", total_references=len(specs))

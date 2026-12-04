@@ -215,7 +215,7 @@ class LocalBackend:
         path = self.workspace / "detections.json"
         if not path.is_file():
             raise MediaError("Analyze the source before creating a review draft.")
-        detections = json.loads(path.read_text(encoding="utf-8"))
+        detections = json.loads(path.read_text(encoding="utf-8-sig"))
         frame_count = len(self.index.pts)
         source_fingerprint = fingerprint(self.source)
         video_stream = self.index.video["index"]
