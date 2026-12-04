@@ -9,7 +9,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from .media import FrameIndex, MediaError, audio_encoder, audio_filters, bounded_input, ffmpeg
-from .media import select_audio_tracks, source_identity, validate_export
+from .media import publish_file, select_audio_tracks, source_identity, validate_export
 
 
 def render_edge(source: Path, index: FrameIndex, first: int, stop: int, path: Path) -> None:
@@ -157,7 +157,7 @@ def export_smart(
         details = validate_export(output_path, index, start, end, len(streams), audio_codec)
         if source_identity(source) != index.media:
             raise MediaError("Source changed during export.")
-        os.link(output_path, destination)
+        publish_file(output_path, destination)
     return {
         **report, **details, "output": str(destination.resolve()), "mode": "mpeg2-smart",
         "audio_source_streams": streams,

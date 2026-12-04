@@ -10,13 +10,19 @@ from time import perf_counter
 from typing import Callable
 from unicodedata import normalize
 
-from .media import FrameIndex, MediaError, audio_encoder, export_exact, fingerprint, load_index
-from .media import read_frame_png, select_audio_tracks, source_identity, write_json
+from .audio import read_envelope
+from .collage import CollageOptions, THEMES as COLLAGE_THEMES, generate_collage, parse_grid
+from .media import FrameIndex, MediaError, audio_encoder, export_exact, export_stream_copy, extract_filmstrip
+from .media import fingerprint, load_index, preview_stream_copy_range, read_frame_png, select_audio_tracks
+from .media import source_identity, write_json
+from .metadata_export import export_cmx3600_edl, export_mkv_chapters_xml, export_timeline_csv
+from .metadata_export import parse_setlist_csv, reconcile_setlist
 from .naming import MNET_TEMPLATE, broadcast_prefix as infer_broadcast_prefix, render_filename
 from .ocr import OCR
 from .progress import Progress, emit
+from .universal import PROGRAM_PRESETS, analyze_universal
 
-CODECS = ("ffv1", "h264", "hevc-videotoolbox", "mpeg2-smart", "hevc-smart")
+CODECS = ("ffv1", "h264", "hevc-videotoolbox", "mpeg2-smart", "hevc-smart", "stream-copy")
 
 
 class LocalBackend:
@@ -42,16 +48,35 @@ class LocalBackend:
         self, *, ocr_command: str | None = None, speech_model: Path | None = None,
         vision_backend: str = "auto", events: Progress | None = None, performance_references: Path | None = None,
         audio_backend: str = "auto", ocr_backend: str = "auto", merge_references: bool = False,
+        program_preset: str = "auto",
     ) -> dict:
         if merge_references and performance_references is None:
             raise MediaError("Combining reference and programme recognition requires a reference manifest.")
+        if program_preset not in PROGRAM_PRESETS:
+            raise MediaError(f"Unsupported program preset: {program_preset}")
         started = perf_counter()
         name = normalize("NFC", self.source.stem).casefold()
-        inkigayo = "인기가요" in name or "inkigayo" in name
-        detector = "inkigayo" if inkigayo else "music-bank"
+        inkigayo = program_preset == "inkigayo" or (
+            program_preset == "auto" and ("인기가요" in name or "inkigayo" in name)
+        )
+        music_bank = program_preset == "music-bank" or (
+            program_preset == "auto" and not inkigayo and (
+                "뮤직뱅크" in name or "music bank" in name or "musicbank" in name or "music-bank" in name
+                or self.index.video.get("codec_name") == "mpeg2video"
+            )
+        )
+        use_universal = program_preset not in {"auto", "inkigayo", "music-bank"} or (
+            program_preset == "auto" and not inkigayo and not music_bank
+        )
+        if use_universal:
+            universal_preset = "weekly-music" if program_preset == "auto" else program_preset
+            detector = f"universal:{universal_preset}"
+        else:
+            universal_preset = program_preset
+            detector = "inkigayo" if inkigayo else "music-bank"
         if performance_references and not merge_references:
             detector = "audio-reference"
-        emit(events, "analysis", "started", detector=detector,
+        emit(events, "analysis", "started", detector=detector, program_preset=program_preset,
              duration_seconds=self.index.duration, frame_count=len(self.index.pts), merge_references=merge_references)
         references = None
         if performance_references:
@@ -60,8 +85,16 @@ class LocalBackend:
             references = analyze_performances(self.source, self.index, performance_references, events)
         if references is None or merge_references:
             ocr = OCR(self.workspace, ocr_backend, ocr_command)
-            result = self._analyze_broadcast(inkigayo, ocr, speech_model, vision_backend, audio_backend, events)
+            if use_universal:
+                result = analyze_universal(
+                    self.source, self.index, self.workspace,
+                    preset=universal_preset, ocr=ocr, vision_backend=vision_backend,
+                    audio_backend=audio_backend, progress=events,
+                )
+            else:
+                result = self._analyze_broadcast(inkigayo, ocr, speech_model, vision_backend, audio_backend, events)
             result["ocr_backend"] = ocr.backend
+            result["program_preset"] = program_preset
             if references is not None:
                 from .performance import merge_performance_references
 
@@ -260,7 +293,13 @@ class LocalBackend:
     def cut(
         self, start: int, end: int, destination: Path, *, codec: str = "ffv1",
         audio_streams: list[int] | None = None, audio_codec: str = "flac",
+        metadata: dict | None = None, chapters: list[dict] | None = None,
     ) -> dict:
+        if codec == "stream-copy":
+            return export_stream_copy(
+                self.source, self.index, start, end, destination,
+                audio_streams=audio_streams, metadata=metadata, chapters=chapters,
+            )
         if codec in {"mpeg2-smart", "hevc-smart"}:
             if codec == "mpeg2-smart":
                 from .mpeg2 import export_smart
@@ -273,7 +312,90 @@ class LocalBackend:
             )
         return export_exact(
             self.source, self.index, start, end, destination, codec=codec, audio_streams=audio_streams,
-            audio_codec=audio_codec,
+            audio_codec=audio_codec, metadata=metadata, chapters=chapters,
+        )
+
+    def waveform(self, *, bins: int = 1200) -> dict:
+        bins = max(32, min(8192, int(bins)))
+        rms = read_envelope(self.source, self.index, self.workspace)
+        if rms.size == 0:
+            peaks = []
+        else:
+            max_val = float(rms.max()) or 1.0
+            norm = rms / max_val
+            if len(norm) <= bins:
+                peaks = [round(float(v), 4) for v in norm]
+            else:
+                edges = [int(round(i * len(norm) / bins)) for i in range(bins + 1)]
+                peaks = [
+                    round(float(norm[a:max(a + 1, b)].max()), 4)
+                    for a, b in zip(edges, edges[1:])
+                ]
+        return {
+            "schema": "autocut.waveform.v1",
+            "source_fingerprint": fingerprint(self.source),
+            "duration": self.index.duration,
+            "bins": len(peaks),
+            "peaks": peaks,
+        }
+
+    def filmstrip(self, *, count: int = 24, width: int = 240) -> dict:
+        return extract_filmstrip(self.source, self.index, self.workspace, count=count, width=width)
+
+    def frame_at(self, seconds: float) -> dict:
+        frame = self.index.frame_at(seconds)
+        return {
+            "schema": "autocut.frame-query.v1",
+            "requested_seconds": seconds,
+            "frame": frame,
+            "pts": self.index.timestamp(frame),
+            "seconds": round(self.index.seconds(frame), 6),
+        }
+
+    def collage(
+        self, destination: Path, *, grid: str = "4x4", tile_width: int = 480,
+        theme: str = "studio-dark", title: str | None = None, artist: str | None = None,
+        subtitle: str | None = None, show_timestamps: bool = True, show_header: bool = True,
+    ) -> dict:
+        cols, rows = parse_grid(grid)
+        opts = CollageOptions(
+            cols=cols, rows=rows, tile_width=tile_width, theme=theme,
+            title=title, artist=artist, subtitle=subtitle,
+            show_timestamps=show_timestamps, show_header=show_header,
+        )
+        return generate_collage(self.source, destination, opts)
+
+    def export_metadata(self, timeline: dict, destination: Path, *, fmt: str = "csv") -> dict:
+        validated = self._validated_timeline(timeline)
+        segments = validated["segments"]
+        if fmt == "csv":
+            path = export_timeline_csv(segments, destination)
+        elif fmt == "chapters-xml":
+            path = export_mkv_chapters_xml(segments, destination)
+        elif fmt == "edl":
+            rate = self.index.video.get("avg_frame_rate", "30/1")
+            try:
+                num, den = (int(x) for x in str(rate).split("/"))
+                fps = num / max(1, den)
+            except Exception:
+                fps = 30.0
+            path = export_cmx3600_edl(segments, destination, title=self.source.stem, fps=fps)
+        else:
+            raise MediaError(f"Unsupported metadata export format: {fmt}")
+        return {"schema": "autocut.metadata-export.v1", "format": fmt, "output": str(path.resolve())}
+
+    def reconcile_setlist(self, timeline: dict, setlist_csv: Path) -> dict:
+        validated = self._validated_timeline(timeline)
+        rows = parse_setlist_csv(setlist_csv)
+        return reconcile_setlist(rows, validated["segments"])
+
+    def export_dataset(self, timeline: dict, destination: Path, *, samples_per_segment: int = 5) -> dict:
+        from .scene_model import export_training_dataset
+
+        validated = self._validated_timeline(timeline)
+        return export_training_dataset(
+            self.source, self.index, validated, destination,
+            samples_per_segment=samples_per_segment,
         )
 
     def _validated_timeline(self, timeline: dict) -> dict:
@@ -348,8 +470,21 @@ class LocalBackend:
             names.add(destination.name.casefold())
             start, end = segment["start_frame"], segment["end_frame"]
             spans = [("encode", start, end)]
+            extra_job_fields: dict = {}
             video_codec = "hevc" if codec == "hevc-videotoolbox" else codec
-            if codec in {"mpeg2-smart", "hevc-smart"}:
+            if codec == "stream-copy":
+                aligned = preview_stream_copy_range(self.index, start, end)
+                spans = [("copy", aligned["actual_start_frame"], aligned["actual_end_frame"])]
+                video_codec = self.index.video.get("codec_name", "copy")
+                extra_job_fields = {
+                    "actual_start_frame": aligned["actual_start_frame"],
+                    "actual_end_frame": aligned["actual_end_frame"],
+                    "start_offset_frames": aligned["start_offset_frames"],
+                    "end_offset_frames": aligned["end_offset_frames"],
+                    "start_offset_seconds": aligned["start_offset_seconds"],
+                    "end_offset_seconds": aligned["end_offset_seconds"],
+                }
+            elif codec in {"mpeg2-smart", "hevc-smart"}:
                 if codec == "mpeg2-smart":
                     from .mpeg2 import preview_smart_range
                 else:
@@ -360,7 +495,7 @@ class LocalBackend:
                          ("encode", body_stop, end)]
                 video_codec = "mpeg2video" if codec == "mpeg2-smart" else "hevc"
             jobs.append({
-                **segment, "output": str(destination.resolve()), "codec": codec,
+                **segment, **extra_job_fields, "output": str(destination.resolve()), "codec": codec,
                 "video_codec": video_codec, "video_stream": self.index.video["index"],
                 "video_ranges": [
                     {"action": action, **self.index.span(first, stop)}
@@ -368,7 +503,8 @@ class LocalBackend:
                 ],
                 "audio_tracks": [
                     {"source_stream": track["index"], "source_codec": track["codec_name"],
-                     "codec": audio_codec, "action": "encode"}
+                     "codec": track["codec_name"] if codec == "stream-copy" else audio_codec,
+                     "action": "copy" if codec == "stream-copy" else "encode"}
                     for track in audio_tracks
                 ],
             })
@@ -383,6 +519,8 @@ class LocalBackend:
         progress: Callable[[dict], None] | None = None, vision_backend: str = "auto", events: Progress | None = None,
         performance_references: Path | None = None, unit: str = "segment",
         audio_backend: str = "auto", ocr_backend: str = "auto", merge_references: bool = False,
+        program_preset: str = "auto", generate_collages: bool = False,
+        collage_grid: str = "4x4", collage_theme: str = "studio-dark",
     ) -> dict:
         if unit not in ("segment", "chapter"):
             raise MediaError(f"Unsupported export unit: {unit}")
@@ -390,6 +528,7 @@ class LocalBackend:
             ocr_command=ocr_command, speech_model=speech_model, vision_backend=vision_backend, events=events,
             performance_references=performance_references,
             audio_backend=audio_backend, ocr_backend=ocr_backend, merge_references=merge_references,
+            program_preset=program_preset,
         )
         requested_ids = set(clip_ids or [])
         candidates = detections["candidates"]
@@ -429,7 +568,10 @@ class LocalBackend:
         started = perf_counter()
         emit(events, "export", "started", total_jobs=len(jobs), unresolved_candidates=unresolved,
              naming_issues=naming_issues)
-        outputs = self._export_jobs(jobs, audio_codec=audio_codec, progress=progress, failures=failures, events=events)
+        outputs = self._export_jobs(
+            jobs, audio_codec=audio_codec, progress=progress, failures=failures, events=events,
+            generate_collages=generate_collages, collage_grid=collage_grid, collage_theme=collage_theme,
+        )
         export_seconds = round(perf_counter() - started, 3)
         emit(events, "export", "finished", elapsed_seconds=export_seconds, outputs=len(outputs), failures=len(failures))
         return {
@@ -455,18 +597,25 @@ class LocalBackend:
         filename_template: str | None = None, release_tag: str | None = None,
         date: str | None = None,
         progress: Callable[[dict], None] | None = None,
+        generate_collages: bool = False, collage_grid: str = "4x4", collage_theme: str = "studio-dark",
     ) -> dict:
         plan = self.plan(
             timeline, directory, kinds=kinds, clip_ids=clip_ids, codec=codec,
             unit=unit, audio_streams=audio_streams, audio_codec=audio_codec,
             filename_template=filename_template, release_tag=release_tag, date=date,
         )
-        return {"schema": "autocut.exports.v1",
-                "outputs": self._export_jobs(plan["jobs"], audio_codec=audio_codec, progress=progress)}
+        return {
+            "schema": "autocut.exports.v1",
+            "outputs": self._export_jobs(
+                plan["jobs"], audio_codec=audio_codec, progress=progress,
+                generate_collages=generate_collages, collage_grid=collage_grid, collage_theme=collage_theme,
+            ),
+        }
 
     def _export_jobs(
         self, jobs: list[dict], *, audio_codec: str, progress: Callable[[dict], None] | None,
         failures: list[dict] | None = None, events: Progress | None = None,
+        generate_collages: bool = False, collage_grid: str = "4x4", collage_theme: str = "studio-dark",
     ) -> list[dict]:
         outputs = []
         for number, segment in enumerate(jobs, 1):
@@ -475,10 +624,15 @@ class LocalBackend:
             if progress:
                 progress(segment)
             try:
+                has_meta = any(
+                    segment.get(k) for k in ("artist", "title", "award", "event", "notes", "roles", "custom_metadata")
+                )
                 item = self.cut(
                     segment["start_frame"], segment["end_frame"], Path(segment["output"]), codec=segment["codec"],
                     audio_streams=[track["source_stream"] for track in segment["audio_tracks"]],
                     audio_codec=audio_codec,
+                    metadata=segment if has_meta else None,
+                    chapters=segment.get("chapters"),
                 )
             except (MediaError, OSError, subprocess.CalledProcessError) as exc:
                 if failures is None:
@@ -489,10 +643,28 @@ class LocalBackend:
                 })
                 emit(events, "export_clip", "failed", clip_id=segment["id"], job=number, error=str(exc))
                 continue
-            outputs.append({"id": segment["id"], "kind": segment["kind"], **item})
+            record = {"id": segment["id"], "kind": segment["kind"], **item}
+            if generate_collages:
+                cols, rows = parse_grid(collage_grid)
+                collage_path = Path(segment["output"]).with_suffix(".collage.jpg")
+                try:
+                    collage_info = generate_collage(
+                        Path(segment["output"]),
+                        collage_path,
+                        CollageOptions(
+                            cols=cols, rows=rows, theme=collage_theme,
+                            title=segment.get("filename_label") or segment.get("title"),
+                            artist=segment.get("artist"),
+                        ),
+                    )
+                    record["collage"] = collage_info["output"]
+                except Exception as exc:
+                    record["collage_error"] = str(exc)
+            outputs.append(record)
             if segment.get("source_ends_during_clip") and segment["end_frame"] == len(self.index.pts):
                 outputs[-1]["source_ends_during_clip"] = True
             emit(events, "export_clip", "finished", clip_id=segment["id"], job=number,
                  decoded_frames=item.get("decoded_frames"),
+                 collage=record.get("collage"),
                  source_ends_during_clip=outputs[-1].get("source_ends_during_clip", False), **details)
         return outputs

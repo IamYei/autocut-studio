@@ -1,0 +1,224 @@
+from __future__ import annotations
+
+import errno
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from PIL import Image
+
+from autocut.collage import CollageOptions, generate_collage, parse_grid
+from autocut.media import ffmpeg, ffprobe, publish_file
+from autocut.metadata_export import (
+    build_ffmetadata,
+    export_cmx3600_edl,
+    export_mkv_chapters_xml,
+    export_timeline_csv,
+    parse_setlist_csv,
+    reconcile_setlist,
+)
+from autocut.scene_model import SCENE_MODEL_PATH, FastSceneClassifier
+from autocut.service import LocalBackend
+
+
+def make_synthetic_show(path: Path, *, duration: float = 8.0, fps: int = 24) -> None:
+    """Create a synthetic H.264 + AAC MKV with music/quiet structure and embedded frame clock."""
+    ffmpeg(
+        "-f", "lavfi", "-i", f"testsrc2=size=640x360:rate={fps}:duration={duration}",
+        "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={duration}",
+        "-c:v", "libx264", "-g", str(fps), "-pix_fmt", "yuv420p", "-preset", "ultrafast",
+        "-c:a", "aac", "-b:a", "96k", "-y", str(path),
+    )
+
+
+class StudioExtensionsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.TemporaryDirectory(prefix="autocut-ext-test-")
+        cls.root = Path(cls._tmp.name)
+        cls.source = cls.root / "261204 MAMA Awards 1080p.mkv"
+        make_synthetic_show(cls.source, duration=6.0, fps=24)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._tmp.cleanup()
+
+    def test_waveform_filmstrip_and_frame_at(self) -> None:
+        work = self.root / "work-media"
+        backend = LocalBackend(self.source, work)
+        wf = backend.waveform(bins=64)
+        self.assertEqual(wf["schema"], "autocut.waveform.v1")
+        self.assertGreater(wf["bins"], 0)
+        self.assertLessEqual(max(wf["peaks"]), 1.0)
+
+        strip = backend.filmstrip(count=6, width=160)
+        self.assertEqual(strip["schema"], "autocut.filmstrip.v1")
+        self.assertEqual(len(strip["tiles"]), 6)
+        for tile in strip["tiles"]:
+            self.assertTrue(Path(tile["path"]).is_file())
+
+        q = backend.frame_at(2.5)
+        self.assertEqual(q["schema"], "autocut.frame-query.v1")
+        self.assertEqual(q["frame"], 60)
+
+    def test_collage_generator_themes_and_cjk_title(self) -> None:
+        out_dark = self.root / "collage-dark.jpg"
+        info = generate_collage(
+            self.source,
+            out_dark,
+            CollageOptions(
+                cols=3, rows=2, tile_width=320, theme="studio-dark",
+                title="에스파 (aespa) - Supernova / 超级新星",
+                artist="aespa",
+            ),
+        )
+        self.assertEqual(info["schema"], "autocut.collage.v1")
+        self.assertEqual(info["tiles"], 6)
+        self.assertTrue(out_dark.is_file())
+        with Image.open(out_dark) as img:
+            self.assertEqual(img.size, (info["width"], info["height"]))
+
+        out_light = self.root / "collage-light.png"
+        info2 = generate_collage(
+            self.source, out_light,
+            CollageOptions(cols=2, rows=2, tile_width=240, theme="studio-light", show_header=False),
+        )
+        self.assertTrue(out_light.is_file())
+        self.assertEqual(info2["grid"], "2x2")
+        self.assertEqual(parse_grid("4×3"), (4, 3))
+
+    def test_stream_copy_metadata_chapters_and_auto_collage(self) -> None:
+        work = self.root / "work-export"
+        backend = LocalBackend(self.source, work)
+        frame_count = len(backend.index.pts)
+        segments = [
+            {"id": "intro-01", "kind": "unclassified", "start_frame": 0, "end_frame": 24},
+            {
+                "id": "stage-01",
+                "kind": "stage",
+                "artist": "IVE (아이브)",
+                "title": "HEYA (해야)",
+                "event": "2026 MAMA Awards",
+                "award": "Song of the Year",
+                "notes": "Main medley cut",
+                "roles": [{"name": "IVE", "role": "performer"}],
+                "custom_metadata": {"BROADCAST_FEED": "4K-MAIN"},
+                "start_frame": 24,
+                "end_frame": frame_count,
+                "chapters": [
+                    {"id": "ch-01", "kind": "song", "title": "Intro", "start_frame": 24, "end_frame": 72},
+                    {"id": "ch-02", "kind": "song", "title": "HEYA", "start_frame": 72, "end_frame": frame_count},
+                ],
+            },
+        ]
+        reviewed = backend.review(segments, broadcast_prefix="261204 Mnet MAMA")
+        out_dir = self.root / "exports-exact"
+        plan = backend.plan(reviewed, out_dir, kinds=["stage"], codec="h264", audio_codec="aac")
+        self.assertEqual(len(plan["jobs"]), 1)
+
+        exported = backend.export(
+            reviewed, out_dir, kinds=["stage"], codec="h264", audio_codec="aac",
+            generate_collages=True, collage_grid="2x2", collage_theme="cinema",
+        )
+        self.assertEqual(len(exported["outputs"]), 1)
+        out_item = exported["outputs"][0]
+        self.assertTrue(Path(out_item["output"]).is_file())
+        self.assertTrue(Path(out_item["collage"]).is_file())
+
+        # Verify MKV container metadata & chapters embedded cleanly
+        probed = ffprobe("-show_format", "-show_chapters", out_item["output"])
+        tags = {k.upper(): v for k, v in probed.get("format", {}).get("tags", {}).items()}
+        self.assertEqual(tags.get("ARTIST"), "IVE (아이브)")
+        self.assertEqual(tags.get("TITLE"), "HEYA (해야)")
+        self.assertEqual(tags.get("BROADCAST_FEED"), "4K-MAIN")
+        self.assertEqual(len(probed.get("chapters", [])), 2)
+
+        # Verify stream-copy preflight and export
+        copy_dir = self.root / "exports-copy"
+        copy_plan = backend.plan(reviewed, copy_dir, kinds=["stage"], codec="stream-copy")
+        self.assertEqual(copy_plan["jobs"][0]["video_ranges"][0]["action"], "copy")
+        self.assertIn("start_offset_frames", copy_plan["jobs"][0])
+        copy_out = backend.export(reviewed, copy_dir, kinds=["stage"], codec="stream-copy")
+        self.assertTrue(Path(copy_out["outputs"][0]["output"]).is_file())
+
+    def test_universal_detector_presets_and_sidecar_exports(self) -> None:
+        work = self.root / "work-univ"
+        backend = LocalBackend(self.source, work)
+        det = backend.analyze(program_preset="generic", vision_backend="cpu", audio_backend="yamnet", ocr_backend="portable")
+        self.assertEqual(det["detector"], "universal:generic")
+        self.assertIn("stage", det["supported_kinds"])
+        self.assertTrue((work / "detections.json").is_file())
+
+        draft = backend.draft()
+        reviewed = backend.review(draft["segments"])
+        csv_path = backend.export_metadata(reviewed, self.root / "timeline.csv", fmt="csv")["output"]
+        xml_path = backend.export_metadata(reviewed, self.root / "chapters.xml", fmt="chapters-xml")["output"]
+        edl_path = backend.export_metadata(reviewed, self.root / "timeline.edl", fmt="edl")["output"]
+        self.assertTrue(Path(csv_path).is_file())
+        self.assertTrue(Path(xml_path).is_file())
+        self.assertTrue(Path(edl_path).is_file())
+
+        # Dataset export for Internal Edition model training
+        ds = backend.export_dataset(reviewed, self.root / "dataset-out", samples_per_segment=2)
+        self.assertEqual(ds["schema"], "autocut.training-dataset.v1")
+        self.assertTrue((self.root / "dataset-out" / "dataset.json").is_file())
+
+    def test_setlist_reconciliation(self) -> None:
+        csv_file = self.root / "setlist.csv"
+        csv_file.write_text(
+            "order,artist,title,kind,notes\n"
+            "1,aespa,Supernova,stage,Opening\n"
+            "2,IVE,HEYA,stage,Main\n"
+            "3,NewJeans,How Sweet,stage,Missing\n",
+            encoding="utf-8",
+        )
+        rows = parse_setlist_csv(csv_file)
+        self.assertEqual(len(rows), 3)
+        segments = [
+            {"id": "stage-01", "kind": "stage", "artist": "aespa (에스파)", "title": "Supernova", "start_frame": 0, "end_frame": 100},
+            {"id": "stage-02", "kind": "stage", "artist": "IVE", "title": "HEYA", "start_frame": 100, "end_frame": 200},
+            {"id": "stage-03", "kind": "stage", "artist": "Unknown", "title": "Bonus Stage", "start_frame": 200, "end_frame": 300},
+        ]
+        report = reconcile_setlist(rows, segments)
+        self.assertEqual(report["matched_count"], 2)
+        self.assertEqual(report["missing_count"], 1)
+        self.assertEqual(report["extra_count"], 1)
+        self.assertEqual(report["missing"][0]["artist"], "NewJeans")
+
+    def test_publish_file_exfat_fallback(self) -> None:
+        src = self.root / "src.bin"
+        dst = self.root / "dst.bin"
+        src.write_bytes(b"autocut-payload-test")
+        with mock.patch("os.link", side_effect=OSError(errno.ENOTSUP, "Operation not supported")):
+            publish_file(src, dst)
+        self.assertEqual(dst.read_bytes(), b"autocut-payload-test")
+
+    def test_cli_presets_command(self) -> None:
+        out = subprocess.check_output(
+            ["/opt/miniconda3/bin/python3", "-m", "autocut", "presets"],
+            cwd=str(Path(__file__).resolve().parents[1]),
+            text=True,
+        )
+        data = json.loads(out)
+        self.assertEqual(data["schema"], "autocut.presets.v1")
+        self.assertIn("stream-copy", data["codecs"])
+        self.assertIn("award-show", data["program_presets"])
+        self.assertIn("studio-dark", data["collage_themes"])
+
+    def test_scene_classifier_onnx_inference_if_present(self) -> None:
+        if not SCENE_MODEL_PATH.is_file():
+            self.skipTest("scene-classifier.onnx not trained yet")
+        sample_img = self.root / "dummy_frame.png"
+        Image.new("RGB", (320, 180), (40, 80, 160)).save(sample_img)
+        clf = FastSceneClassifier("cpu")
+        preds = clf.predict_images([sample_img])
+        self.assertEqual(len(preds), 1)
+        self.assertIn(preds[0]["label"], clf.info["labels"])
+        self.assertAlmostEqual(sum(preds[0]["scores"].values()), 1.0, places=3)
+
+
+if __name__ == "__main__":
+    unittest.main()

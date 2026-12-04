@@ -8,20 +8,26 @@ from pathlib import Path
 from time import perf_counter
 
 from .audio import AUDIO_BACKENDS
+from .collage import THEMES as COLLAGE_THEMES
 from .media import AUDIO_CODECS, MediaError, prepare_toolchain
 from .naming import MNET_TEMPLATE
 from .ocr import BACKENDS as OCR_BACKENDS
 from .progress import Progress, emit
 from .service import CODECS, LocalBackend
+from .universal import PROGRAM_PRESETS
 from .vision import BACKENDS
 
 
 def parser() -> argparse.ArgumentParser:
     command = argparse.ArgumentParser(prog="python3 -m autocut")
-    command.add_argument("--work", type=Path, required=True, help="Per-source index and analysis folder")
+    command.add_argument("--work", type=Path, help="Per-source index and analysis folder")
     command.add_argument("--video-stream", type=int, help="Global stream index from FFprobe")
     actions = command.add_subparsers(dest="action", required=True)
-    for name in ("inspect", "analyze", "draft", "preview", "review", "cut", "plan", "export", "auto", "reference"):
+    actions.add_parser("presets", help="List supported program presets, codecs, and collage themes")
+    for name in (
+        "inspect", "analyze", "draft", "preview", "review", "cut", "plan", "export", "auto", "reference",
+        "waveform", "filmstrip", "frame-at", "collage", "export-metadata", "reconcile-setlist", "export-dataset",
+    ):
         actions.add_parser(name).add_argument("source", type=Path)
     reference = actions.choices["reference"]
     reference.add_argument("manifest", type=Path)
@@ -34,7 +40,9 @@ def parser() -> argparse.ArgumentParser:
         ocr.add_argument("--ocr-backend", choices=OCR_BACKENDS, default="auto", help="Title and winner OCR engine")
         action.add_argument("--speech-model", type=Path, help="Local multilingual whisper.cpp model for award speech")
         action.add_argument("--vision-backend", choices=BACKENDS, default="auto")
-        action.add_argument("--audio-backend", choices=AUDIO_BACKENDS, default="auto", help="Inkigayo audio classifier")
+        action.add_argument("--audio-backend", choices=AUDIO_BACKENDS, default="auto", help="Audio classifier backend")
+        action.add_argument("--program-preset", choices=tuple(PROGRAM_PRESETS), default="auto",
+                            help="Explicit programme archetype or broadcaster profile")
         action.add_argument("--progress-jsonl", type=Path, help="Write live events to a new JSON Lines file")
         action.add_argument("--performance-references", type=Path, help="Align known performances from a local JSON manifest")
         action.add_argument("--merge-references", action="store_true", help="Run programme recognition alongside audio references")
@@ -45,6 +53,34 @@ def parser() -> argparse.ArgumentParser:
     preview.add_argument("frame", type=int, help="Zero-based source display frame")
     preview.add_argument("--width", type=int, default=960, help="Maximum preview width in pixels")
     preview.add_argument("--keep-fields", action="store_true", help="Keep interlaced fields in the preview")
+    waveform = actions.choices["waveform"]
+    waveform.add_argument("--bins", type=int, default=1200)
+    filmstrip = actions.choices["filmstrip"]
+    filmstrip.add_argument("--count", type=int, default=24)
+    filmstrip.add_argument("--width", type=int, default=240)
+    frame_at = actions.choices["frame-at"]
+    frame_at.add_argument("seconds", type=float)
+    collage = actions.choices["collage"]
+    collage.add_argument("destination", type=Path)
+    collage.add_argument("--grid", default="4x4")
+    collage.add_argument("--tile-width", type=int, default=480)
+    collage.add_argument("--theme", choices=tuple(COLLAGE_THEMES), default="studio-dark")
+    collage.add_argument("--title")
+    collage.add_argument("--artist")
+    collage.add_argument("--subtitle")
+    collage.add_argument("--no-timestamps", action="store_true")
+    collage.add_argument("--no-header", action="store_true")
+    exp_meta = actions.choices["export-metadata"]
+    exp_meta.add_argument("manifest", type=Path)
+    exp_meta.add_argument("destination", type=Path)
+    exp_meta.add_argument("--format", choices=("csv", "chapters-xml", "edl"), default="csv")
+    reconcile = actions.choices["reconcile-setlist"]
+    reconcile.add_argument("manifest", type=Path)
+    reconcile.add_argument("setlist", type=Path)
+    dataset = actions.choices["export-dataset"]
+    dataset.add_argument("manifest", type=Path)
+    dataset.add_argument("directory", type=Path)
+    dataset.add_argument("--samples-per-segment", type=int, default=5)
     cut = actions.choices["cut"]
     cut.add_argument("destination", type=Path)
     cut.add_argument("--start-frame", required=True, type=int)
@@ -64,6 +100,10 @@ def parser() -> argparse.ArgumentParser:
         naming.add_argument("--mnet-plus-name", action="store_true", help="Use the Mnet Plus WEB-DL naming template")
         action.add_argument("--date", help="Override the release date (YYMMDD)")
         action.add_argument("--release-tag", default="buguibgi" if name == "auto" else None)
+        if name in ("export", "auto"):
+            action.add_argument("--collage", action="store_true", help="Auto-generate thumbnail collage per exported clip")
+            action.add_argument("--collage-grid", default="4x4")
+            action.add_argument("--collage-theme", choices=tuple(COLLAGE_THEMES), default="studio-dark")
     for name in ("cut", "plan", "export", "auto"):
         action = actions.choices[name]
         action.add_argument("--audio-codec", choices=AUDIO_CODECS, default="flac")
@@ -79,17 +119,56 @@ def report_progress(segment: dict) -> None:
 
 
 def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
+    if args.action == "presets":
+        return {
+            "schema": "autocut.presets.v1",
+            "program_presets": PROGRAM_PRESETS,
+            "codecs": list(CODECS),
+            "audio_codecs": list(AUDIO_CODECS),
+            "collage_themes": sorted(COLLAGE_THEMES),
+            "vision_backends": list(BACKENDS),
+            "audio_backends": list(AUDIO_BACKENDS),
+            "ocr_backends": list(OCR_BACKENDS),
+        }
+    if args.work is None:
+        raise MediaError("--work is required for media commands.")
     prepare_toolchain()
     emit(events, "index", "started")
     backend = LocalBackend(args.source, args.work, video_stream=args.video_stream)
     emit(events, "index", "finished", frame_count=len(backend.index.pts), duration_seconds=backend.index.duration)
     if args.action == "inspect":
         return backend.inspect()
+    if args.action == "waveform":
+        return backend.waveform(bins=args.bins)
+    if args.action == "filmstrip":
+        return backend.filmstrip(count=args.count, width=args.width)
+    if args.action == "frame-at":
+        return backend.frame_at(args.seconds)
+    if args.action == "collage":
+        return backend.collage(
+            args.destination, grid=args.grid, tile_width=args.tile_width, theme=args.theme,
+            title=args.title, artist=args.artist, subtitle=args.subtitle,
+            show_timestamps=not args.no_timestamps, show_header=not args.no_header,
+        )
+    if args.action == "export-metadata":
+        return backend.export_metadata(
+            json.loads(args.manifest.read_text(encoding="utf-8")), args.destination, fmt=args.format,
+        )
+    if args.action == "reconcile-setlist":
+        return backend.reconcile_setlist(
+            json.loads(args.manifest.read_text(encoding="utf-8")), args.setlist,
+        )
+    if args.action == "export-dataset":
+        return backend.export_dataset(
+            json.loads(args.manifest.read_text(encoding="utf-8")), args.directory,
+            samples_per_segment=args.samples_per_segment,
+        )
     if args.action == "analyze":
         return backend.analyze(ocr_command=args.ocr_command, speech_model=args.speech_model,
                                vision_backend=args.vision_backend, events=events,
                                performance_references=args.performance_references, audio_backend=args.audio_backend,
-                               ocr_backend=args.ocr_backend, merge_references=args.merge_references)
+                               ocr_backend=args.ocr_backend, merge_references=args.merge_references,
+                               program_preset=args.program_preset)
     if args.action == "draft":
         return backend.draft(manual=args.manual)
     if args.action == "preview":
@@ -119,6 +198,8 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
             speech_model=args.speech_model, progress=report_progress, vision_backend=args.vision_backend, events=events,
             performance_references=args.performance_references, unit=args.unit,
             audio_backend=args.audio_backend, ocr_backend=args.ocr_backend, merge_references=args.merge_references,
+            program_preset=args.program_preset, generate_collages=args.collage,
+            collage_grid=args.collage_grid, collage_theme=args.collage_theme,
         )
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if args.action == "plan":
@@ -127,7 +208,8 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
         )
     return backend.export(
         manifest, args.directory, **options, clip_ids=args.clip, codec=args.codec, unit=args.unit,
-        progress=report_progress,
+        progress=report_progress, generate_collages=args.collage,
+        collage_grid=args.collage_grid, collage_theme=args.collage_theme,
     )
 
 

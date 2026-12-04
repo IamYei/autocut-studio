@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import bisect
+import errno
 import hashlib
 import json
 import os
@@ -8,12 +9,36 @@ import re
 import shutil
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 from unicodedata import normalize
 
 AUDIO_CODECS = ("flac", "aac")
+
+
+def publish_file(source: Path, destination: Path) -> None:
+    """Publish a validated temporary artifact to destination without clobbering existing files.
+
+    Uses a hard link on filesystems that support it (APFS/NTFS/ext4) and falls back
+    cleanly to an atomic exclusive copy on filesystems without hard-link support (e.g. exFAT).
+    """
+    if destination.exists():
+        raise MediaError(f"Output already exists: {destination}")
+    try:
+        os.link(source, destination)
+        return
+    except OSError as exc:
+        if exc.errno not in {errno.EXDEV, errno.EPERM, errno.EACCES, errno.ENOTSUP, errno.EOPNOTSUPP}:
+            raise
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    try:
+        with os.fdopen(fd, "wb") as dst, source.open("rb") as src:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
 
 
 class MediaError(RuntimeError):
@@ -423,6 +448,7 @@ def validate_export(
 def export_exact(
     source: Path, index: FrameIndex, start: int, end: int, destination: Path,
     *, codec: str = "ffv1", audio_streams: list[int] | None = None, audio_codec: str = "flac",
+    metadata: dict | None = None, chapters: list[dict] | None = None,
 ) -> dict:
     report = index.span(start, end)
     if source_identity(source) != index.media:
@@ -464,12 +490,24 @@ def export_exact(
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".autocut-export-", dir=destination.parent) as directory:
         temporary = Path(directory) / "export.mkv"
+        meta_inputs: list[str] = []
+        meta_maps: list[str] = ["-map_metadata", "-1"]
+        if metadata or chapters:
+            from .metadata_export import build_ffmetadata
+
+            meta_path = Path(directory) / "ffmetadata.txt"
+            seg_stub = {**(metadata or {}), **report}
+            meta_path.write_text(
+                build_ffmetadata(seg_stub, chapters=chapters), encoding="utf-8",
+            )
+            meta_inputs = ["-i", str(meta_path)]
+            meta_maps = ["-map_metadata", "1", "-map_chapters", "1"]
         ffmpeg(
-            *input_options, *bounded_input(source, index, start, end),
+            *input_options, *bounded_input(source, index, start, end), *meta_inputs,
             "-filter_complex_threads", "2", "-filter_complex", ";".join(filters + audio_plan),
             *maps, *audio_maps, *encode, *(audio_options if audio_maps else []),
             "-threads:v", "4", "-fps_mode:v", "passthrough",
-            "-enc_time_base:v", "filter", "-map_metadata", "-1", "-avoid_negative_ts", "disabled", str(temporary),
+            "-enc_time_base:v", "filter", *meta_maps, "-avoid_negative_ts", "disabled", str(temporary),
         )
         details = validate_export(
             temporary, index, start, end, len(audio_streams), audio_codec,
@@ -477,8 +515,140 @@ def export_exact(
         )
         if source_identity(source) != index.media:
             raise MediaError("Source changed during export.")
-        os.link(temporary, destination)
+        publish_file(temporary, destination)
     return {
         **report, **details, "output": str(destination.resolve()), "mode": f"exact-{codec}",
         "audio_source_streams": audio_streams,
+    }
+
+
+def preview_stream_copy_range(index: FrameIndex, start: int, end: int) -> dict:
+    """Compute actual keyframe-aligned boundaries and frame/second offsets for stream copy."""
+    if not index.keyframes:
+        raise MediaError("Stream copy requires indexed keyframes.")
+    left_pos = bisect.bisect_right(index.keyframes, start) - 1
+    actual_start = index.keyframes[max(0, left_pos)]
+    right_pos = bisect.bisect_left(index.keyframes, end)
+    actual_end = index.keyframes[right_pos] if right_pos < len(index.keyframes) else len(index.pts)
+    if actual_end <= actual_start:
+        actual_end = len(index.pts)
+    return {
+        "requested_start_frame": start,
+        "requested_end_frame": end,
+        "actual_start_frame": actual_start,
+        "actual_end_frame": actual_end,
+        "start_offset_frames": actual_start - start,
+        "end_offset_frames": actual_end - end,
+        "start_offset_seconds": round(index.seconds(actual_start) - index.seconds(start), 6),
+        "end_offset_seconds": round(index.seconds(actual_end) - index.seconds(end), 6),
+        **index.span(actual_start, actual_end),
+    }
+
+
+def export_stream_copy(
+    source: Path, index: FrameIndex, start: int, end: int, destination: Path,
+    *, audio_streams: list[int] | None = None, metadata: dict | None = None,
+    chapters: list[dict] | None = None,
+) -> dict:
+    """Fast lossless keyframe-aligned stream copy without video/audio re-encoding."""
+    if source_identity(source) != index.media:
+        raise MediaError("Source does not match the frame index.")
+    if destination.exists() or destination.suffix.lower() != ".mkv":
+        raise MediaError("The export requires an unused .mkv path.")
+    aligned = preview_stream_copy_range(index, start, end)
+    actual_start = aligned["actual_start_frame"]
+    actual_end = aligned["actual_end_frame"]
+    audio_ids = [track["index"] for track in select_audio_tracks(index, audio_streams)]
+
+    start_sec = index.seconds(actual_start)
+    duration_sec = max(0.01, index.seconds(actual_end) - start_sec)
+    maps = ["-map", f"0:{index.video['index']}"]
+    for stream_id in audio_ids:
+        maps.extend(("-map", f"0:{stream_id}"))
+
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".autocut-copy-", dir=destination.parent) as directory:
+        temporary = Path(directory) / "copy.mkv"
+        meta_inputs: list[str] = []
+        meta_maps: list[str] = ["-map_metadata", "-1"]
+        if metadata or chapters:
+            from .metadata_export import build_ffmetadata
+
+            meta_path = Path(directory) / "ffmetadata.txt"
+            seg_stub = {**(metadata or {}), **aligned}
+            meta_path.write_text(build_ffmetadata(seg_stub, chapters=chapters), encoding="utf-8")
+            meta_inputs = ["-i", str(meta_path)]
+            meta_maps = ["-map_metadata", "1", "-map_chapters", "1"]
+        ffmpeg(
+            "-ss", f"{start_sec:.6f}", "-i", str(source), *meta_inputs,
+            "-t", f"{duration_sec:.6f}", *maps, "-c", "copy", *meta_maps,
+            "-avoid_negative_ts", "make_zero", str(temporary),
+        )
+        probed = ffprobe("-show_streams", "-show_format", str(temporary))
+        video = next((s for s in probed.get("streams", []) if s.get("codec_type") == "video"), None)
+        if video is None:
+            raise MediaError("Stream copy produced a file with no readable video stream.")
+        if source_identity(source) != index.media:
+            raise MediaError("Source changed during export.")
+        publish_file(temporary, destination)
+    return {
+        **aligned,
+        "output": str(destination.resolve()),
+        "mode": "stream-copy",
+        "video_codec": video.get("codec_name"),
+        "audio_codecs": [
+            s.get("codec_name") for s in probed.get("streams", []) if s.get("codec_type") == "audio"
+        ],
+        "decoded_frames": actual_end - actual_start,
+        "audio_source_streams": audio_ids,
+    }
+
+
+def extract_filmstrip(
+    source: Path, index: FrameIndex, workspace: Path, *, count: int = 24, width: int = 240,
+) -> dict:
+    """Extract evenly spaced JPEG thumbnails across the source for timeline scrubbing."""
+    if source_identity(source) != index.media:
+        raise MediaError("Source changed since indexing.")
+    count = max(1, min(120, int(count)))
+    width = max(64, min(640, int(width)))
+    frame_count = len(index.pts)
+    if count == 1 or frame_count <= 1:
+        frames = [0]
+    else:
+        step = (frame_count - 1) / (count - 1)
+        frames = sorted({min(frame_count - 1, max(0, int(round(i * step)))) for i in range(count)})
+
+    strip_dir = workspace / f"filmstrip-{width}"
+    strip_dir.mkdir(parents=True, exist_ok=True)
+    interlaced = index.video.get("field_order") in {"tt", "bb", "tb", "bt"}
+
+    def build_one(frame: int) -> dict:
+        out_path = strip_dir / f"f-{frame:08d}.jpg"
+        if not out_path.is_file():
+            filters = []
+            if interlaced:
+                filters.append("yadif=mode=send_frame")
+            filters.append(f"scale=w='min({width},iw)':h=-2")
+            sec = index.seconds(frame)
+            ffmpeg(
+                "-ss", f"{max(0.0, sec):.3f}", "-i", str(source),
+                "-map", f"0:{index.video['index']}", "-frames:v", "1", "-an", "-sn",
+                "-vf", ",".join(filters), "-q:v", "4", "-y", str(out_path),
+            )
+        return {
+            "frame": frame,
+            "seconds": round(index.seconds(frame), 3),
+            "path": str(out_path.resolve()),
+        }
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        tiles = list(pool.map(build_one, frames))
+
+    return {
+        "schema": "autocut.filmstrip.v1",
+        "source_fingerprint": fingerprint(source),
+        "frame_count": frame_count,
+        "duration": index.duration,
+        "tiles": tiles,
     }

@@ -10,8 +10,9 @@ from .media import MediaError
 
 BROADCAST_TEMPLATE = "{broadcast_prefix} {title} {res}.{codec}{audio_suffix}{tag_suffix}"
 MNET_TEMPLATE = "{date}.Mnet Plus.{title}.WEB-DL.{res}.{codec}{tag_suffix}"
+AWARD_TEMPLATE = "{date} {event} {title} {res}.{codec}{audio_suffix}{tag_suffix}"
 VIDEO_LABELS = {"mpeg2-smart": "MPEG2", "ffv1": "FFV1", "h264": "H264",
-                "hevc-videotoolbox": "HEVC", "hevc-smart": "HEVC"}
+                "hevc-videotoolbox": "HEVC", "hevc-smart": "HEVC", "stream-copy": "COPY"}
 INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 DEVICE = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)", re.I)
 
@@ -56,6 +57,9 @@ def render_filename(
         "artist": artist, "kind": kind, "id": identifier, "res": f"{video['height']}{scan}",
         "codec": VIDEO_LABELS[codec], "audio": audio, "audio_suffix": f".{audio}" if audio else "",
         "tag": release_tag or "", "tag_suffix": f"-{release_tag}" if release_tag else "",
+        "event": str(segment.get("event") or ""),
+        "award": str(segment.get("award") or ""),
+        "episode": str(segment.get("episode") or ""),
     }
     selected_template = template
     if selected_template is None:

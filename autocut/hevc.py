@@ -11,7 +11,7 @@ from pathlib import Path
 import av
 
 from .media import FrameIndex, MediaError, audio_encoder, audio_filters, bounded_input, ffmpeg
-from .media import select_audio_tracks, source_identity, validate_export
+from .media import publish_file, select_audio_tracks, source_identity, validate_export
 
 
 PARAMETER_SETS = {32, 33, 34}
@@ -199,7 +199,7 @@ def export_smart(
         details = validate_export(result, index, start, end, len(tracks), audio_codec, hardware=True)
         if source_identity(source) != index.media:
             raise MediaError("Source changed during export.")
-        os.link(result, destination)
+        publish_file(result, destination)
     return {
         **index.span(start, end), **details, "output": str(destination.resolve()), "mode": "hevc-smart",
         "audio_source_streams": tracks, "copied_start_frame": first, "copied_end_frame": stop,

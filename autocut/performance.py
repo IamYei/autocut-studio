@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .media import FrameIndex, MediaError, audio_filters, bounded_input, ffmpeg, source_identity, write_json
+from .media import FrameIndex, MediaError, audio_filters, bounded_input, ffmpeg, publish_file, source_identity, write_json
 from .progress import Progress, emit
 
 RATE = 8000
@@ -53,7 +53,7 @@ def save_reference(source: Path, index: FrameIndex, segment: dict, directory: Pa
                 raise MediaError("Source changed while saving the reference.")
             if abs(len(read_audio(audio)) / RATE - duration) > .1:
                 raise MediaError("Source audio does not cover the reviewed performance.")
-            os.link(audio, directory / spec["audio"])
+            publish_file(audio, directory / spec["audio"])
             write_json(directory / "references.json", [spec])
     except BaseException:
         (directory / spec["audio"]).unlink(missing_ok=True)
