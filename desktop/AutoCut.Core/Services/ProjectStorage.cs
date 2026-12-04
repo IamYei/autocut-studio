@@ -23,8 +23,7 @@ public static class ProjectStorage
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
-        TypeInfoResolver = AutoCutJsonContext.Default,
-        Converters = { new JsonStringEnumConverter() }
+        TypeInfoResolver = AutoCutJsonContext.Default
     };
 
     public static void Save(ProjectDocument project, string filePath)

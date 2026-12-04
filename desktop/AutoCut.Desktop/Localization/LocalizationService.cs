@@ -14,8 +14,6 @@ public sealed record LanguageOption(string Code, string NativeName);
 /// </summary>
 public sealed class LocalizationService : INotifyPropertyChanged
 {
-    public static LocalizationService Instance { get; } = new();
-
     public static IReadOnlyList<LanguageOption> SupportedLanguages { get; } =
     [
         new("zh-CN", "简体中文"),
@@ -23,6 +21,8 @@ public sealed class LocalizationService : INotifyPropertyChanged
         new("ko-KR", "한국어"),
         new("ja-JP", "日本語")
     ];
+
+    public static LocalizationService Instance { get; } = new();
 
     private readonly Dictionary<string, Dictionary<string, string>> _catalogs = new(StringComparer.OrdinalIgnoreCase);
     private string _currentLanguage = "zh-CN";
