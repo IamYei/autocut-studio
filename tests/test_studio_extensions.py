@@ -374,37 +374,31 @@ class StudioExtensionsTests(unittest.TestCase):
         edits_bom.write_text(json.dumps(edits, ensure_ascii=False), encoding="utf-8-sig")
         self.assertTrue(edits_bom.read_bytes().startswith(b"\xef\xbb\xbf"))
 
-        review_proc = subprocess.run(
-            [sys.executable, "-m", "autocut", "--work", str(work), "review", str(self.source), str(edits_bom)],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        reviewed = json.loads(review_proc.stdout)
+        # Match the desktop sidecar's UTF-8 process streams on every platform.
+        cli = [sys.executable, "-X", "utf8", "-m", "autocut", "--work", str(work)]
+
+        def run_cli(action: str, *args: str) -> str:
+            result = subprocess.run(
+                [*cli, action, str(self.source), *args], capture_output=True, encoding="utf-8",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout
+
+        review_json = run_cli("review", str(edits_bom))
+        reviewed = json.loads(review_json)
         self.assertEqual(len(reviewed["segments"]), 1)
 
         reviewed_bom = self.root / "reviewed-bom.json"
-        reviewed_bom.write_text(review_proc.stdout, encoding="utf-8-sig")
+        reviewed_bom.write_text(review_json, encoding="utf-8-sig")
         self.assertTrue(reviewed_bom.read_bytes().startswith(b"\xef\xbb\xbf"))
 
         out_dir = self.root / "out-bom"
-        plan_proc = subprocess.run(
-            [sys.executable, "-m", "autocut", "--work", str(work), "plan", str(self.source), str(reviewed_bom), str(out_dir), "--kind", "stage"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        plan_data = json.loads(plan_proc.stdout)
+        export_args = (str(reviewed_bom), str(out_dir), "--kind", "stage")
+        plan_data = json.loads(run_cli("plan", *export_args))
         self.assertEqual(len(plan_data["jobs"]), 1)
         name = "stage-01 테스트 가수 - Test Song.mkv"
         self.assertEqual(Path(plan_data["jobs"][0]["output"]).name, name)
-        export_proc = subprocess.run(
-            [sys.executable, "-m", "autocut", "--work", str(work), "export", str(self.source), str(reviewed_bom), str(out_dir), "--kind", "stage"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        output, = json.loads(export_proc.stdout)["outputs"]
+        output, = json.loads(run_cli("export", *export_args))["outputs"]
         self.assertEqual(output["decoded_frames"], frame_count)
         self.assertTrue((out_dir / name).is_file())
 
