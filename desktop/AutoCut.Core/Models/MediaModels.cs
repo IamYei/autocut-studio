@@ -636,6 +636,9 @@ public sealed class SetlistEntry
 
     [JsonPropertyName("matchedSegmentId")]
     public string? MatchedSegmentId { get; set; }
+
+    [JsonPropertyName("matchStatus")]
+    public string MatchStatus { get; set; } = "pending";
 }
 
 public sealed class FilmstripTile

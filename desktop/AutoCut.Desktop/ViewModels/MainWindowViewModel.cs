@@ -796,12 +796,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             {
                 FilmstripTiles.Add(t);
                 Bitmap? bmp = null;
-                if (!string.IsNullOrWhiteSpace(t.ImageBase64))
+                if (!string.IsNullOrWhiteSpace(t.Path) && File.Exists(t.Path))
                 {
                     try
                     {
-                        using var ms = new MemoryStream(Convert.FromBase64String(t.ImageBase64));
-                        bmp = new Bitmap(ms);
+                        bmp = new Bitmap(t.Path);
                     }
                     catch { }
                 }
