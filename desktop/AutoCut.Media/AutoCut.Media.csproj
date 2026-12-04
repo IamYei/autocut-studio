@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>AutoCut.Media</RootNamespace>
+    <AssemblyName>AutoCut.Media</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AutoCut.Core\AutoCut.Core.csproj" />
+  </ItemGroup>
+</Project>

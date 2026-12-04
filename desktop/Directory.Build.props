@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>12.0</LangVersion>
+    <Version>1.0.0</Version>
+    <Authors>AutoCut Studio</Authors>
+    <Company>AutoCut Studio</Company>
+    <Product>AutoCut Studio</Product>
+    <Copyright>Copyright (c) 2026 AutoCut Contributors (MIT License)</Copyright>
+
+    <!-- Dual Edition build flag: External (Public Release) or Internal (Studio Dev) -->
+    <AutoCutEdition Condition="'$(AutoCutEdition)' == ''">External</AutoCutEdition>
+    <DefineConstants Condition="'$(AutoCutEdition)' == 'Internal'">$(DefineConstants);AUTOCUT_INTERNAL</DefineConstants>
+    <DefineConstants Condition="'$(AutoCutEdition)' != 'Internal'">$(DefineConstants);AUTOCUT_EXTERNAL</DefineConstants>
+  </PropertyGroup>
+</Project>

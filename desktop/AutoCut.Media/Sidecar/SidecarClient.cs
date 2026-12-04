@@ -1,0 +1,531 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using AutoCut.Core.Models;
+using AutoCut.Core.Services;
+
+namespace AutoCut.Media.Sidecar;
+
+public sealed class SidecarOptions
+{
+    public string PythonExecutable { get; set; } = ResolveDefaultPython();
+    public string RepositoryRoot { get; set; } = ResolveRepoRoot();
+
+    private static string ResolveDefaultPython()
+    {
+        if (OperatingSystem.IsMacOS() && File.Exists("/opt/miniconda3/bin/python3"))
+            return "/opt/miniconda3/bin/python3";
+        return OperatingSystem.IsWindows() ? "python" : "python3";
+    }
+
+    private static string ResolveRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "autocut")) &&
+                File.Exists(Path.Combine(dir.FullName, "autocut", "__main__.py")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        return Environment.CurrentDirectory;
+    }
+}
+
+public sealed record SidecarProcessResult(int ExitCode, string StdOut, string StdErr);
+
+/// <summary>
+/// Thin, process-safe bridge to the local Python autocut sidecar.
+/// Uses argv arrays (safe for spaces and CJK/Hangul paths), streams JSONL
+/// live progress without double-counting, and cancels stale frame preview requests.
+/// </summary>
+public sealed class SidecarClient
+{
+    private readonly SidecarOptions _options;
+    private long _previewGeneration;
+
+    public SidecarClient(SidecarOptions? options = null)
+    {
+        _options = options ?? new SidecarOptions();
+    }
+
+    public SidecarOptions Options => _options;
+
+    public async Task<JsonDocument> GetPresetsAsync(CancellationToken ct = default)
+    {
+        var res = await RunAutocutAsync(["presets"], null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<JsonDocument> InspectAsync(string sourcePath, string workDir, int? videoStream = null, CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.Add("inspect");
+        args.Add(sourcePath);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<JsonDocument> AnalyzeAsync(
+        string sourcePath,
+        string workDir,
+        string programPreset = "auto",
+        string visionBackend = "auto",
+        string audioBackend = "auto",
+        string ocrBackend = "auto",
+        string? speechModel = null,
+        string? performanceReferences = null,
+        bool mergeReferences = false,
+        Action<ProgressEvent>? onProgress = null,
+        int? videoStream = null,
+        CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(workDir);
+        var progressPath = Path.Combine(workDir, $"progress-analyze-{DateTime.UtcNow:yyyyMMddHHmmssfff}.jsonl");
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.AddRange([
+            "analyze", sourcePath,
+            "--program-preset", programPreset,
+            "--vision-backend", visionBackend,
+            "--audio-backend", audioBackend,
+            "--ocr-backend", ocrBackend,
+            "--progress-jsonl", progressPath
+        ]);
+        if (!string.IsNullOrWhiteSpace(speechModel))
+            args.AddRange(["--speech-model", speechModel]);
+        if (!string.IsNullOrWhiteSpace(performanceReferences))
+            args.AddRange(["--performance-references", performanceReferences]);
+        if (mergeReferences)
+            args.Add("--merge-references");
+
+        var res = await RunAutocutAsync(args, progressPath, onProgress, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<JsonDocument> DraftAsync(string sourcePath, string workDir, bool manual = false, int? videoStream = null, CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.Add("draft");
+        args.Add(sourcePath);
+        if (manual)
+            args.Add("--manual");
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<(byte[] PngBytes, int Frame, double Seconds)?> PreviewFrameAsync(
+        string sourcePath,
+        string workDir,
+        int frame,
+        int width = 960,
+        bool deinterlace = true,
+        int? videoStream = null,
+        CancellationToken ct = default)
+    {
+        var myGen = Interlocked.Increment(ref _previewGeneration);
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.AddRange(["preview", sourcePath, frame.ToString(CultureInfo.InvariantCulture), "--width", width.ToString(CultureInfo.InvariantCulture)]);
+        if (!deinterlace)
+            args.Add("--keep-fields");
+
+        var res = await RunAutocutAsync(args, null, null, ct);
+        if (Volatile.Read(ref _previewGeneration) != myGen)
+            return null; // Superseded by a newer scrub request
+
+        using var doc = ParseJsonOrThrow(res);
+        var root = doc.RootElement;
+        var b64 = root.GetProperty("image_base64").GetString() ?? "";
+        var outFrame = root.GetProperty("frame").GetInt32();
+        var secs = root.GetProperty("seconds").GetDouble();
+        return (Convert.FromBase64String(b64), outFrame, secs);
+    }
+
+    public async Task<double[]> WaveformAsync(string sourcePath, string workDir, int bins = 1200, int? videoStream = null, CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.AddRange(["waveform", sourcePath, "--bins", bins.ToString(CultureInfo.InvariantCulture)]);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        using var doc = ParseJsonOrThrow(res);
+        return doc.RootElement.GetProperty("peaks").EnumerateArray().Select(x => x.GetDouble()).ToArray();
+    }
+
+    public async Task<List<FilmstripTile>> FilmstripAsync(string sourcePath, string workDir, int count = 24, int width = 240, int? videoStream = null, CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.AddRange(["filmstrip", sourcePath, "--count", count.ToString(CultureInfo.InvariantCulture), "--width", width.ToString(CultureInfo.InvariantCulture)]);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        using var doc = ParseJsonOrThrow(res);
+        return JsonSerializer.Deserialize<List<FilmstripTile>>(
+            doc.RootElement.GetProperty("tiles").GetRawText(), ProjectStorage.JsonOptions) ?? new();
+    }
+
+    public async Task<int> FrameAtSecondsAsync(string sourcePath, string workDir, double seconds, int? videoStream = null, CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.AddRange(["frame-at", sourcePath, seconds.ToString("F6", CultureInfo.InvariantCulture)]);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        using var doc = ParseJsonOrThrow(res);
+        return doc.RootElement.GetProperty("frame").GetInt32();
+    }
+
+    public async Task<string> ReviewAndSaveAsync(
+        string sourcePath,
+        string workDir,
+        IReadOnlyList<SegmentItem> segments,
+        string? broadcastPrefix = null,
+        int? videoStream = null,
+        CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(workDir);
+        var editsPath = Path.Combine(workDir, "edits-latest.json");
+        var reviewedPath = Path.Combine(workDir, "reviewed-latest.json");
+        await File.WriteAllTextAsync(editsPath, JsonSerializer.Serialize(segments, ProjectStorage.JsonOptions), Encoding.UTF8, ct);
+
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.AddRange(["review", sourcePath, editsPath]);
+        if (!string.IsNullOrWhiteSpace(broadcastPrefix))
+            args.AddRange(["--broadcast-prefix", broadcastPrefix]);
+
+        var res = await RunAutocutAsync(args, null, null, ct);
+        using var _ = ParseJsonOrThrow(res);
+        await File.WriteAllTextAsync(reviewedPath, res.StdOut, Encoding.UTF8, ct);
+        return reviewedPath;
+    }
+
+    public async Task<List<ExportPlanJob>> PlanAsync(
+        string sourcePath,
+        string workDir,
+        string reviewedManifestPath,
+        string outputDir,
+        IEnumerable<string> kinds,
+        IEnumerable<string>? clipIds,
+        string codec,
+        string audioCodec,
+        IReadOnlyList<int>? audioStreams,
+        bool noAudio,
+        string unit = "segment",
+        string? filenameTemplate = null,
+        string? dateOverride = null,
+        string? releaseTag = null,
+        int? videoStream = null,
+        CancellationToken ct = default)
+    {
+        var args = BuildExportArgs("plan", sourcePath, workDir, reviewedManifestPath, outputDir, kinds, clipIds,
+            codec, audioCodec, audioStreams, noAudio, unit, filenameTemplate, dateOverride, releaseTag,
+            false, "4x4", "studio-dark", videoStream);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        using var doc = ParseJsonOrThrow(res);
+        return JsonSerializer.Deserialize<List<ExportPlanJob>>(
+            doc.RootElement.GetProperty("jobs").GetRawText(), ProjectStorage.JsonOptions) ?? new();
+    }
+
+    public async Task<JsonDocument> ExportClipAsync(
+        string sourcePath,
+        string workDir,
+        string reviewedManifestPath,
+        string outputDir,
+        string kind,
+        string clipId,
+        string codec,
+        string audioCodec,
+        IReadOnlyList<int>? audioStreams,
+        bool noAudio,
+        string unit = "segment",
+        string? filenameTemplate = null,
+        string? dateOverride = null,
+        string? releaseTag = null,
+        bool generateCollage = false,
+        string collageGrid = "4x4",
+        string collageTheme = "studio-dark",
+        int? videoStream = null,
+        CancellationToken ct = default)
+    {
+        var args = BuildExportArgs("export", sourcePath, workDir, reviewedManifestPath, outputDir, [kind], [clipId],
+            codec, audioCodec, audioStreams, noAudio, unit, filenameTemplate, dateOverride, releaseTag,
+            generateCollage, collageGrid, collageTheme, videoStream);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<JsonDocument> AutoExportAsync(
+        string sourcePath,
+        string workDir,
+        string outputDir,
+        IEnumerable<string> kinds,
+        string programPreset,
+        string codec,
+        string audioCodec,
+        string? filenameTemplate = null,
+        string? releaseTag = null,
+        bool generateCollages = true,
+        string collageGrid = "4x4",
+        string collageTheme = "studio-dark",
+        Action<ProgressEvent>? onProgress = null,
+        int? videoStream = null,
+        CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(workDir);
+        var progressPath = Path.Combine(workDir, $"progress-auto-{DateTime.UtcNow:yyyyMMddHHmmssfff}.jsonl");
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.AddRange(["auto", sourcePath, outputDir, "--program-preset", programPreset, "--codec", codec, "--audio-codec", audioCodec, "--progress-jsonl", progressPath]);
+        foreach (var k in kinds)
+            args.AddRange(["--kind", k]);
+        if (!string.IsNullOrWhiteSpace(filenameTemplate))
+            args.AddRange(["--filename-template", filenameTemplate]);
+        if (!string.IsNullOrWhiteSpace(releaseTag))
+            args.AddRange(["--release-tag", releaseTag]);
+        if (generateCollages)
+            args.AddRange(["--collage", "--collage-grid", collageGrid, "--collage-theme", collageTheme]);
+
+        var res = await RunAutocutAsync(args, progressPath, onProgress, ct);
+        // auto may return exit code 1 while still producing valid JSON with failed_jobs + succeeded outputs
+        if (!string.IsNullOrWhiteSpace(res.StdOut) && res.StdOut.TrimStart().StartsWith('{'))
+            return JsonDocument.Parse(res.StdOut);
+        throw new InvalidOperationException(string.IsNullOrWhiteSpace(res.StdErr) ? $"auto exited with {res.ExitCode}" : res.StdErr);
+    }
+
+    public async Task<JsonDocument> GenerateCollageAsync(
+        string sourcePath,
+        string workDir,
+        string outputImagePath,
+        CollageSettings settings,
+        string? title = null,
+        string? artist = null,
+        string? subtitle = null,
+        CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, null);
+        args.AddRange([
+            "collage", sourcePath, outputImagePath,
+            "--grid", settings.Grid,
+            "--tile-width", settings.TileWidth.ToString(CultureInfo.InvariantCulture),
+            "--theme", settings.Theme
+        ]);
+        if (!string.IsNullOrWhiteSpace(title)) args.AddRange(["--title", title]);
+        if (!string.IsNullOrWhiteSpace(artist)) args.AddRange(["--artist", artist]);
+        if (!string.IsNullOrWhiteSpace(subtitle)) args.AddRange(["--subtitle", subtitle]);
+        if (!settings.ShowTimestamps) args.Add("--no-timestamps");
+        if (!settings.ShowHeader) args.Add("--no-header");
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<JsonDocument> ExportMetadataSidecarAsync(
+        string sourcePath, string workDir, string reviewedManifestPath, string destinationPath, string format, CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, null);
+        args.AddRange(["export-metadata", sourcePath, reviewedManifestPath, destinationPath, "--format", format]);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<JsonDocument> ReconcileSetlistAsync(
+        string sourcePath, string workDir, string reviewedManifestPath, string setlistCsvPath, CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, null);
+        args.AddRange(["reconcile-setlist", sourcePath, reviewedManifestPath, setlistCsvPath]);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<JsonDocument> SaveAudioReferenceAsync(
+        string sourcePath, string workDir, string reviewedManifestPath, string clipId, string targetDir, CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, null);
+        args.AddRange(["reference", sourcePath, reviewedManifestPath, targetDir, "--clip", clipId]);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<JsonDocument> ExportTrainingDatasetAsync(
+        string sourcePath, string workDir, string reviewedManifestPath, string targetDir, int samplesPerSegment = 5, CancellationToken ct = default)
+    {
+        var args = BuildGlobalArgs(workDir, null);
+        args.AddRange(["export-dataset", sourcePath, reviewedManifestPath, targetDir, "--samples-per-segment", samplesPerSegment.ToString(CultureInfo.InvariantCulture)]);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<JsonDocument> RunFaceCliAsync(IEnumerable<string> cliArgs, CancellationToken ct = default)
+    {
+        var args = new List<string> { "-m", "autocut.faces" };
+        args.AddRange(cliArgs);
+        var res = await RunPythonRawAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    private static List<string> BuildGlobalArgs(string workDir, int? videoStream)
+    {
+        var list = new List<string> { "--work", workDir };
+        if (videoStream.HasValue)
+            list.AddRange(["--video-stream", videoStream.Value.ToString(CultureInfo.InvariantCulture)]);
+        return list;
+    }
+
+    private static List<string> BuildExportArgs(
+        string verb, string sourcePath, string workDir, string reviewedManifestPath, string outputDir,
+        IEnumerable<string> kinds, IEnumerable<string>? clipIds, string codec, string audioCodec,
+        IReadOnlyList<int>? audioStreams, bool noAudio, string unit, string? filenameTemplate,
+        string? dateOverride, string? releaseTag, bool generateCollage, string collageGrid, string collageTheme,
+        int? videoStream)
+    {
+        var args = BuildGlobalArgs(workDir, videoStream);
+        args.AddRange([verb, sourcePath, reviewedManifestPath, outputDir, "--unit", unit, "--codec", codec, "--audio-codec", audioCodec]);
+        foreach (var k in kinds)
+            args.AddRange(["--kind", k]);
+        if (clipIds is not null)
+        {
+            foreach (var c in clipIds)
+                args.AddRange(["--clip", c]);
+        }
+        if (noAudio)
+        {
+            args.Add("--no-audio");
+        }
+        else if (audioStreams is { Count: > 0 })
+        {
+            foreach (var s in audioStreams)
+                args.AddRange(["--audio-stream", s.ToString(CultureInfo.InvariantCulture)]);
+        }
+        if (!string.IsNullOrWhiteSpace(filenameTemplate))
+            args.AddRange(["--filename-template", filenameTemplate]);
+        if (!string.IsNullOrWhiteSpace(dateOverride))
+            args.AddRange(["--date", dateOverride]);
+        if (!string.IsNullOrWhiteSpace(releaseTag))
+            args.AddRange(["--release-tag", releaseTag]);
+        if (verb == "export" && generateCollage)
+            args.AddRange(["--collage", "--collage-grid", collageGrid, "--collage-theme", collageTheme]);
+        return args;
+    }
+
+    private Task<SidecarProcessResult> RunAutocutAsync(
+        IEnumerable<string> autocutArgs,
+        string? progressJsonlPath,
+        Action<ProgressEvent>? onProgress,
+        CancellationToken ct)
+    {
+        var args = new List<string> { "-m", "autocut" };
+        args.AddRange(autocutArgs);
+        return RunPythonRawAsync(args, progressJsonlPath, onProgress, ct);
+    }
+
+    private async Task<SidecarProcessResult> RunPythonRawAsync(
+        IReadOnlyList<string> pythonArgs,
+        string? progressJsonlPath,
+        Action<ProgressEvent>? onProgress,
+        CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = _options.PythonExecutable,
+            WorkingDirectory = _options.RepositoryRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        psi.Environment["PYTHONUTF8"] = "1";
+        foreach (var arg in pythonArgs)
+            psi.ArgumentList.Add(arg);
+
+        using var process = new Process { StartInfo = psi };
+        process.Start();
+
+        using var tailCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task? tailTask = null;
+        if (!string.IsNullOrWhiteSpace(progressJsonlPath) && onProgress is not null)
+            tailTask = TailJsonlAsync(progressJsonlPath, onProgress, tailCts.Token);
+
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
+        var stderrTask = process.StandardError.ReadToEndAsync(ct);
+
+        try
+        {
+            await process.WaitForExitAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+            throw;
+        }
+        finally
+        {
+            tailCts.Cancel();
+            if (tailTask is not null)
+            {
+                try { await tailTask; } catch { }
+            }
+        }
+
+        // Drain any remaining lines written right before process exit
+        if (!string.IsNullOrWhiteSpace(progressJsonlPath) && onProgress is not null && File.Exists(progressJsonlPath))
+            await DrainJsonlTailAsync(progressJsonlPath, onProgress);
+
+        return new SidecarProcessResult(process.ExitCode, await stdoutTask, await stderrTask);
+    }
+
+    private long _lastTailPosition;
+    private string? _lastTailPath;
+
+    private async Task TailJsonlAsync(string path, Action<ProgressEvent> onProgress, CancellationToken ct)
+    {
+        _lastTailPath = path;
+        _lastTailPosition = 0;
+        while (!ct.IsCancellationRequested)
+        {
+            await DrainJsonlTailAsync(path, onProgress);
+            try { await Task.Delay(120, ct); } catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private async Task DrainJsonlTailAsync(string path, Action<ProgressEvent> onProgress)
+    {
+        if (!File.Exists(path))
+            return;
+        if (_lastTailPath != path)
+        {
+            _lastTailPath = path;
+            _lastTailPosition = 0;
+        }
+
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            fs.Seek(_lastTailPosition, SeekOrigin.Begin);
+            using var reader = new StreamReader(fs, Encoding.UTF8);
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+                _lastTailPosition = fs.Position;
+                try
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    var root = doc.RootElement;
+                    onProgress(new ProgressEvent
+                    {
+                        Phase = root.TryGetProperty("phase", out var p) ? p.GetString() ?? "" : "",
+                        Status = root.TryGetProperty("status", out var s) ? s.GetString() ?? "" : "",
+                        RunSeconds = root.TryGetProperty("run_seconds", out var r) && r.TryGetDouble(out var sec) ? sec : 0,
+                        RawJson = line
+                    });
+                }
+                catch { /* ignore malformed partial line */ }
+            }
+        }
+        catch { /* file locked briefly */ }
+    }
+
+    private static JsonDocument ParseJsonOrThrow(SidecarProcessResult result)
+    {
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException(
+                string.IsNullOrWhiteSpace(result.StdErr)
+                    ? $"Sidecar command exited with code {result.ExitCode}."
+                    : result.StdErr.Trim());
+        return JsonDocument.Parse(result.StdOut);
+    }
+}

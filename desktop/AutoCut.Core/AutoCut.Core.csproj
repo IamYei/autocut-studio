@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>AutoCut.Core</RootNamespace>
+    <AssemblyName>AutoCut.Core</AssemblyName>
+  </PropertyGroup>
+</Project>
