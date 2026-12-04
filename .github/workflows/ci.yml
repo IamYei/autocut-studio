@@ -58,14 +58,18 @@ jobs:
       - name: Run .NET Core & Media Unit Tests (${{ matrix.edition }})
         run: dotnet test desktop/AutoCut.sln -c Release -p:AutoCutEdition=${{ matrix.edition }}
 
-      - name: Publish Self-Contained App (${{ matrix.edition }} / ${{ matrix.target.rid }})
+      - name: Install NativeAOT prerequisites (Linux)
+        if: matrix.target.os == 'ubuntu-latest'
+        shell: bash
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Publish NativeAOT App (${{ matrix.edition }} / ${{ matrix.target.rid }})
         run: >
           dotnet publish desktop/AutoCut.Desktop/AutoCut.Desktop.csproj
           -c Release
           -r ${{ matrix.target.rid }}
-          --self-contained true
+          -p:PublishAot=true
           -p:AutoCutEdition=${{ matrix.edition }}
-          -p:PublishSingleFile=false
           -o dist/publish
 
       - name: Package macOS .app bundle (.zip)

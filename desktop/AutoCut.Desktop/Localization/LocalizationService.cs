@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Reflection;
 using System.Text.Json;
+using AutoCut.Core.Services;
 
 namespace AutoCut.Desktop.Localization;
 
@@ -74,7 +75,7 @@ public sealed class LocalizationService : INotifyPropertyChanged
             using var stream = asm.GetManifestResourceStream(resourceName);
             if (stream is null)
                 continue;
-            var dict = JsonSerializer.Deserialize<Dictionary<string, string>>(stream);
+            var dict = JsonSerializer.Deserialize(stream, AutoCutJsonContext.Default.DictionaryStringString);
             if (dict is not null)
                 _catalogs[lang.Code] = dict;
         }

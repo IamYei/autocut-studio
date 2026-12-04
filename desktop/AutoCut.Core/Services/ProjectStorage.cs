@@ -4,12 +4,26 @@ using AutoCut.Core.Models;
 
 namespace AutoCut.Core.Services;
 
+[JsonSourceGenerationOptions(
+    WriteIndented = true,
+    PropertyNameCaseInsensitive = true,
+    UseStringEnumConverter = true)]
+[JsonSerializable(typeof(ProjectDocument))]
+[JsonSerializable(typeof(List<SegmentItem>))]
+[JsonSerializable(typeof(IReadOnlyList<SegmentItem>))]
+[JsonSerializable(typeof(List<DetectionCandidate>))]
+[JsonSerializable(typeof(List<FilmstripTile>))]
+[JsonSerializable(typeof(List<ExportPlanJob>))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+public sealed partial class AutoCutJsonContext : JsonSerializerContext;
+
 public static class ProjectStorage
 {
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
         PropertyNameCaseInsensitive = true,
+        TypeInfoResolver = AutoCutJsonContext.Default,
         Converters = { new JsonStringEnumConverter() }
     };
 
@@ -20,7 +34,6 @@ public static class ProjectStorage
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
 
-        // Keep previous backup snapshot for crash recovery
         if (File.Exists(filePath))
         {
             var backup = filePath + ".bak";
@@ -28,7 +41,7 @@ public static class ProjectStorage
         }
 
         var temp = filePath + ".tmp";
-        var json = JsonSerializer.Serialize(project, JsonOptions);
+        var json = JsonSerializer.Serialize(project, AutoCutJsonContext.Default.ProjectDocument);
         File.WriteAllText(temp, json);
         File.Move(temp, filePath, overwrite: true);
     }
@@ -39,7 +52,7 @@ public static class ProjectStorage
             throw new FileNotFoundException("Project file not found.", filePath);
 
         var json = File.ReadAllText(filePath);
-        var doc = JsonSerializer.Deserialize<ProjectDocument>(json, JsonOptions)
+        var doc = JsonSerializer.Deserialize(json, AutoCutJsonContext.Default.ProjectDocument)
                   ?? throw new InvalidDataException("Invalid .autocutproj document.");
         if (doc.SchemaVersion <= 0)
             doc.SchemaVersion = 1;

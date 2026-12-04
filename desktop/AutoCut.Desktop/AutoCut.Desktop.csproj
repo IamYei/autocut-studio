@@ -4,8 +4,10 @@
     <RootNamespace>AutoCut.Desktop</RootNamespace>
     <AssemblyName Condition="'$(AutoCutEdition)' == 'Internal'">AutoCutStudio.Internal</AssemblyName>
     <AssemblyName Condition="'$(AutoCutEdition)' != 'Internal'">AutoCutStudio</AssemblyName>
-    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <StripSymbols>true</StripSymbols>
   </PropertyGroup>
 
   <ItemGroup>
