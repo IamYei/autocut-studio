@@ -360,8 +360,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var frameCount = root.GetProperty("frame_count").GetInt32();
         var prefix = root.TryGetProperty("broadcast_prefix", out var bp) ? bp.GetString() ?? "" : "";
         var fps = fieldOrder == "tt" ? 29.97 : 30.0;
-        var segments = JsonSerializer.Deserialize<List<SegmentItem>>(
-            root.GetProperty("segments").GetRawText(), ProjectStorage.JsonOptions) ?? new();
+        var segments = JsonSerializer.Deserialize(
+            root.GetProperty("segments").GetRawText(), AutoCutJsonContext.Default.ListSegmentItem) ?? new();
 
         foreach (var seg in segments)
         {
@@ -521,10 +521,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 ct: _analysisCts.Token);
 
             using var draftDoc = await _sidecar.DraftAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, false, ActiveSource.VideoStreamIndex, _analysisCts.Token);
-            var segments = JsonSerializer.Deserialize<List<SegmentItem>>(
-                draftDoc.RootElement.GetProperty("segments").GetRawText(), ProjectStorage.JsonOptions) ?? new();
-            var unresolved = JsonSerializer.Deserialize<List<DetectionCandidate>>(
-                draftDoc.RootElement.GetProperty("unresolved_candidates").GetRawText(), ProjectStorage.JsonOptions) ?? new();
+            var segments = JsonSerializer.Deserialize(
+                draftDoc.RootElement.GetProperty("segments").GetRawText(), AutoCutJsonContext.Default.ListSegmentItem) ?? new();
+            var unresolved = JsonSerializer.Deserialize(
+                draftDoc.RootElement.GetProperty("unresolved_candidates").GetRawText(), AutoCutJsonContext.Default.ListDetectionCandidate) ?? new();
 
             _undoRedo.Record(ActiveSource.Segments);
             ActiveSource.Segments = segments;

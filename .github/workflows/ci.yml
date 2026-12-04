@@ -58,10 +58,10 @@ jobs:
       - name: Run .NET Core & Media Unit Tests (${{ matrix.edition }})
         run: dotnet test desktop/AutoCut.sln -c Release -p:AutoCutEdition=${{ matrix.edition }}
 
-      - name: Install NativeAOT prerequisites (Linux)
+      - name: Install NativeAOT & Smoke-Test prerequisites (Linux)
         if: matrix.target.os == 'ubuntu-latest'
         shell: bash
-        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev xvfb libx11-6 libice6 libsm6 libfontconfig1
 
       - name: Publish NativeAOT App (${{ matrix.edition }} / ${{ matrix.target.rid }})
         run: >
@@ -71,6 +71,31 @@ jobs:
           -p:PublishAot=true
           -p:AutoCutEdition=${{ matrix.edition }}
           -o dist/publish
+
+      - name: Runtime Launch Smoke Test (macOS)
+        if: matrix.target.os == 'macos-latest'
+        shell: bash
+        run: |
+          EXEC_NAME=$([ "${{ matrix.edition }}" = "Internal" ] && echo "AutoCutStudio.Internal" || echo "AutoCutStudio")
+          chmod +x "dist/publish/$EXEC_NAME"
+          "dist/publish/$EXEC_NAME" --smoke-test
+
+      - name: Runtime Launch Smoke Test (Windows)
+        if: matrix.target.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $exec = if ("${{ matrix.edition }}" -eq "Internal") { "AutoCutStudio.Internal.exe" } else { "AutoCutStudio.exe" }
+          $p = Start-Process -FilePath "dist/publish/$exec" -ArgumentList "--smoke-test" -NoNewWindow -Wait -PassThru
+          if (Test-Path "$env:TEMP\autocut-studio-crash.log") { Get-Content "$env:TEMP\autocut-studio-crash.log" }
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+
+      - name: Runtime Launch Smoke Test (Linux Xvfb)
+        if: matrix.target.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          EXEC_NAME=$([ "${{ matrix.edition }}" = "Internal" ] && echo "AutoCutStudio.Internal" || echo "AutoCutStudio")
+          chmod +x "dist/publish/$EXEC_NAME"
+          xvfb-run -a "dist/publish/$EXEC_NAME" --smoke-test
 
       - name: Package macOS .app bundle (.zip)
         if: matrix.target.os == 'macos-latest'

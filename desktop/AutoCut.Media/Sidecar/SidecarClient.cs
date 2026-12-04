@@ -161,8 +161,8 @@ public sealed class SidecarClient
         args.AddRange(["filmstrip", sourcePath, "--count", count.ToString(CultureInfo.InvariantCulture), "--width", width.ToString(CultureInfo.InvariantCulture)]);
         var res = await RunAutocutAsync(args, null, null, ct);
         using var doc = ParseJsonOrThrow(res);
-        return JsonSerializer.Deserialize<List<FilmstripTile>>(
-            doc.RootElement.GetProperty("tiles").GetRawText(), ProjectStorage.JsonOptions) ?? new();
+        return JsonSerializer.Deserialize(
+            doc.RootElement.GetProperty("tiles").GetRawText(), AutoCutJsonContext.Default.ListFilmstripTile) ?? new();
     }
 
     public async Task<int> FrameAtSecondsAsync(string sourcePath, string workDir, double seconds, int? videoStream = null, CancellationToken ct = default)
@@ -185,7 +185,7 @@ public sealed class SidecarClient
         Directory.CreateDirectory(workDir);
         var editsPath = Path.Combine(workDir, "edits-latest.json");
         var reviewedPath = Path.Combine(workDir, "reviewed-latest.json");
-        await File.WriteAllTextAsync(editsPath, JsonSerializer.Serialize(segments, ProjectStorage.JsonOptions), Encoding.UTF8, ct);
+        await File.WriteAllTextAsync(editsPath, JsonSerializer.Serialize(segments.ToList(), AutoCutJsonContext.Default.ListSegmentItem), Encoding.UTF8, ct);
 
         var args = BuildGlobalArgs(workDir, videoStream);
         args.AddRange(["review", sourcePath, editsPath]);
@@ -221,8 +221,8 @@ public sealed class SidecarClient
             false, "4x4", "studio-dark", videoStream);
         var res = await RunAutocutAsync(args, null, null, ct);
         using var doc = ParseJsonOrThrow(res);
-        return JsonSerializer.Deserialize<List<ExportPlanJob>>(
-            doc.RootElement.GetProperty("jobs").GetRawText(), ProjectStorage.JsonOptions) ?? new();
+        return JsonSerializer.Deserialize(
+            doc.RootElement.GetProperty("jobs").GetRawText(), AutoCutJsonContext.Default.ListExportPlanJob) ?? new();
     }
 
     public async Task<JsonDocument> ExportClipAsync(
