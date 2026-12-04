@@ -1,0 +1,25 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Crisp 24x24 vector icons (no emojis anywhere in the UI) -->
+  <StreamGeometry x:Key="IconPlay">M8 5v14l11-7z</StreamGeometry>
+  <StreamGeometry x:Key="IconPause">M6 5h4v14H6zm8 0h4v14h-4z</StreamGeometry>
+  <StreamGeometry x:Key="IconStepBack">M6 6h2v12H6zm3.5 6l8.5 6V6z</StreamGeometry>
+  <StreamGeometry x:Key="IconStepForward">M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z</StreamGeometry>
+  <StreamGeometry x:Key="IconSplit">M11 3h2v18h-2zM4 8l4 4-4 4V8zm16 0v8l-4-4 4-4z</StreamGeometry>
+  <StreamGeometry x:Key="IconMerge">M4 12l4-4v3h8V8l4 4-4 4v-3H8v3l-4-4z</StreamGeometry>
+  <StreamGeometry x:Key="IconMarkIn">M5 4h2v16H5zm4 8l6-5v10l-6-5z</StreamGeometry>
+  <StreamGeometry x:Key="IconMarkOut">M17 4h2v16h-2zM15 12l-6 5V7l6 5z</StreamGeometry>
+  <StreamGeometry x:Key="IconChapter">M4 6h16v2H4zm0 5h12v2H4zm0 5h8v2H4zm13-1l4 3-4 3v-6z</StreamGeometry>
+  <StreamGeometry x:Key="IconLoop">M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z</StreamGeometry>
+  <StreamGeometry x:Key="IconUndo">M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z</StreamGeometry>
+  <StreamGeometry x:Key="IconRedo">M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z</StreamGeometry>
+  <StreamGeometry x:Key="IconSparkle">M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z</StreamGeometry>
+  <StreamGeometry x:Key="IconFolder">M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z</StreamGeometry>
+  <StreamGeometry x:Key="IconSave">M17 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z</StreamGeometry>
+  <StreamGeometry x:Key="IconCollage">M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z</StreamGeometry>
+  <StreamGeometry x:Key="IconFilm">M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z</StreamGeometry>
+  <StreamGeometry x:Key="IconShield">M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z</StreamGeometry>
+  <StreamGeometry x:Key="IconKeyboard">M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z</StreamGeometry>
+  <StreamGeometry x:Key="IconCheck">M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z</StreamGeometry>
+  <StreamGeometry x:Key="IconCpu">M9 3v2H7a2 2 0 0 0-2 2v2H3v2h2v2H3v2h2v2a2 2 0 0 0 2 2h2v2h2v-2h2v2h2v-2h2a2 2 0 0 0 2-2v-2h2v-2h-2v-2h2V9h-2V7a2 2 0 0 0-2-2h-2V3h-2v2h-2V3H9zm0 6h6v6H9V9z</StreamGeometry>
+</ResourceDictionary>

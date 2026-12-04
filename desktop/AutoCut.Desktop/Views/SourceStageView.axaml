@@ -1,0 +1,140 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AutoCut.Desktop.ViewModels"
+             xmlns:models="using:AutoCut.Core.Models"
+             x:Class="AutoCut.Desktop.Views.SourceStageView"
+             x:DataType="vm:MainWindowViewModel">
+
+  <Grid ColumnDefinitions="*,380" Margin="18" ColumnSpacing="16">
+    <!-- LEFT MAIN AREA: Hero Dropzone + Multi-Source Event Table + Quick One-Click Bar -->
+    <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" RowSpacing="14">
+      <!-- Hero Onboarding & Quick Import Card -->
+      <Border Grid.Row="0" Classes="StudioCard" Padding="24">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+          <StackPanel Spacing="8">
+            <TextBlock Text="{Binding Loc[Source.HeroTitle]}" FontSize="20" FontWeight="Bold" LetterSpacing="-0.3" />
+            <TextBlock Text="{Binding Loc[Source.HeroSubtitle]}" Classes="MutedCaption" FontSize="13" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,10,0,0">
+              <Button Classes="PrimaryCta" Click="OnImportMediaClick">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <PathIcon Data="{StaticResource IconFolder}" Width="15" Height="15" />
+                  <TextBlock Text="{Binding Loc[Source.AddFile]}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="StudioTool" Command="{Binding LoadDemoProjectCommand}"
+                      Content="{Binding Loc[Source.LoadDemo]}" />
+              <Button Classes="StudioTool" Click="OnImportSetlistClick"
+                      Content="{Binding Loc[Source.ImportSetlist]}" />
+            </StackPanel>
+          </StackPanel>
+
+          <!-- Program Archetype & Event Metadata Quick Bar -->
+          <Border Grid.Column="1" Background="{DynamicResource BgElevatedBrush}" CornerRadius="10" Padding="14" Width="300">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{Binding Loc[Source.ProgramPreset]}" Classes="MutedCaption" FontWeight="SemiBold" />
+              <ComboBox ItemsSource="{Binding ProgramPresets}" SelectedItem="{Binding SelectedProgramPreset}" HorizontalAlignment="Stretch" />
+              <Grid ColumnDefinitions="*,96" ColumnSpacing="8">
+                <TextBox Grid.Column="0" Text="{Binding EventName}" Watermark="Event / Show Name" />
+                <TextBox Grid.Column="1" Text="{Binding BroadcastDate}" Watermark="YYMMDD" />
+              </Grid>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- Action Strip: One-Click Auto Cut & Collage / Analyze / Manual Cut -->
+      <Border Grid.Row="1" Classes="StudioCard" Padding="14">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Button Classes="PrimaryCta" Command="{Binding OneClickAutoCutCommand}" IsEnabled="{Binding HasSources}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{StaticResource IconSparkle}" Width="15" Height="15" />
+                <TextBlock Text="{Binding Loc[Source.QuickAutoCut]}" />
+              </StackPanel>
+            </Button>
+            <Button Classes="StudioTool" Command="{Binding AnalyzeActiveSourceCommand}" IsEnabled="{Binding HasSources}"
+                    Content="{Binding Loc[Source.AnalyzeOnly]}" />
+            <Button Classes="StudioTool" Command="{Binding SwitchStageCommand}" CommandParameter="Cut"
+                    IsEnabled="{Binding HasSources}" Content="{Binding Loc[Source.ManualCut]}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+            <CheckBox IsChecked="{Binding AutoGenerateCollage}" Content="{Binding Loc[OutputSetup.CollageStudio]}" />
+            <ComboBox ItemsSource="{Binding CollageGrids}" SelectedItem="{Binding CollageGrid}" Width="76" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Multi-Source Event Feeds List -->
+      <Border Grid.Row="2" Classes="StudioCard">
+        <Grid RowDefinitions="Auto,*">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+            <TextBlock Text="{Binding Loc[Source.SourcesList]}" Classes="SectionTitle" />
+            <TextBlock Text="{Binding Sources.Count, StringFormat='{}{0} sources'}" Classes="MutedCaption" />
+          </Grid>
+          <ListBox Grid.Row="1" ItemsSource="{Binding Sources}" SelectedItem="{Binding ActiveSource}"
+                   Background="Transparent" BorderThickness="0">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="models:EventSource">
+                <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,6"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                    <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13.5" />
+                      <Border CornerRadius="4" Padding="6,1" Background="{DynamicResource BgSurfaceBrush}">
+                        <TextBlock Text="{Binding PartLabel}" FontSize="11" Foreground="{DynamicResource AccentVioletBrush}" />
+                      </Border>
+                    </StackPanel>
+                    <Border Grid.Row="0" Grid.Column="1" CornerRadius="4" Padding="7,2" Background="{DynamicResource BgSurfaceBrush}">
+                      <TextBlock Text="{Binding AnalysisStatus}" FontSize="11" Classes="MonoTimecode"
+                                 Foreground="{DynamicResource AccentEmeraldBrush}" />
+                    </Border>
+                    <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="14" Margin="0,6,0,0">
+                      <TextBlock Text="{Binding ResolutionLabel}" Classes="MonoTimecode" FontSize="11.5" Foreground="{DynamicResource AccentCyanBrush}" />
+                      <TextBlock Text="{Binding VideoCodecName}" Classes="MonoTimecode" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                      <TextBlock Text="{Binding FrameCount, StringFormat='{}{0:N0} frames'}" Classes="MonoTimecode" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                      <TextBlock Text="{Binding Segments.Count, StringFormat='{}{0} segments'}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- RIGHT SIDEBAR: Live Recognition Monitor + Setlist Reconciliation -->
+    <Grid Grid.Column="1" RowDefinitions="*,Auto" RowSpacing="14">
+      <Border Grid.Row="0" Classes="StudioCard">
+        <Grid RowDefinitions="Auto,*">
+          <TextBlock Grid.Row="0" Text="{Binding Loc[Source.LiveMonitor]}" Classes="SectionTitle" Margin="0,0,0,10" />
+          <ListBox Grid.Row="1" ItemsSource="{Binding ProgressLog}" Background="Transparent" BorderThickness="0">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="models:ProgressEvent">
+                <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="8" Margin="0,0,0,4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel>
+                      <TextBlock Text="{Binding Phase}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource AccentCyanBrush}" />
+                      <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{Binding RunSeconds, StringFormat='{}{0:F1}s'}"
+                               Classes="MonoTimecode" FontSize="11" VerticalAlignment="Center"
+                               Foreground="{DynamicResource AccentSecondaryBrush}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Border>
+
+      <Border Grid.Row="1" Classes="StudioCard" MinHeight="150">
+        <StackPanel Spacing="8">
+          <TextBlock Text="{Binding Loc[Source.SetlistPanel]}" Classes="SectionTitle" />
+          <TextBlock Text="{Binding SetlistSummary}" Classes="MutedCaption" TextWrapping="Wrap" />
+          <Button Classes="StudioTool" Click="OnImportSetlistClick" Content="{Binding Loc[Source.ImportSetlist]}" HorizontalAlignment="Left" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

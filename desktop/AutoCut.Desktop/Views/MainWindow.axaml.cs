@@ -1,0 +1,159 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using AutoCut.Desktop.ViewModels;
+
+namespace AutoCut.Desktop.Views;
+
+public partial class MainWindow : Window
+{
+    public MainWindow()
+    {
+        InitializeComponent();
+        AddHandler(DragDrop.DropEvent, OnWindowDrop);
+        KeyDown += OnWindowKeyDown;
+    }
+
+    private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
+
+    private async void OnWindowDrop(object? sender, DragEventArgs e)
+    {
+        if (Vm is null) return;
+        var files = e.Data.GetFiles();
+        if (files is null) return;
+        foreach (var item in files)
+        {
+            var local = item.TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(local)) continue;
+            if (local.EndsWith(".autocutproj", StringComparison.OrdinalIgnoreCase))
+                Vm.OpenProjectFrom(local);
+            else if (local.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+                await Vm.ImportSetlistCsvAsync(local);
+            else
+                await Vm.ImportMediaFileAsync(local);
+        }
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Vm is null) return;
+        if (e.Key == Key.Escape)
+        {
+            Vm.ShowShortcutsOverlay = false;
+            Vm.ShowLicensesOverlay = false;
+            return;
+        }
+
+        // Suppress transport/cut shortcuts while user edits metadata text fields
+        if (FocusManager?.GetFocusedElement() is TextBox)
+            return;
+
+        var ctrlOrCmd = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+        if (ctrlOrCmd && e.Key == Key.Z)
+        {
+            if (shift) Vm.RedoCommand.Execute(null);
+            else Vm.UndoCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Space:
+                Vm.TogglePlayPauseCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Left:
+                Vm.StepFrameCommand.Execute(shift ? "-30" : "-1");
+                e.Handled = true;
+                break;
+            case Key.Right:
+                Vm.StepFrameCommand.Execute(shift ? "30" : "1");
+                e.Handled = true;
+                break;
+            case Key.I:
+                Vm.SetInPointCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.O:
+                Vm.SetOutPointCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.S when !ctrlOrCmd:
+                Vm.SplitAtPlayheadCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.M:
+                Vm.MergeWithNextCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.C when !ctrlOrCmd:
+                Vm.AddChapterToSelectedCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.L:
+                Vm.ToggleLoopCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.OemOpenBrackets:
+                Vm.JumpPrevNeedsReviewCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.OemCloseBrackets:
+                Vm.JumpNextNeedsReviewCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.D1:
+                Vm.SwitchStageCommand.Execute("Source");
+                e.Handled = true;
+                break;
+            case Key.D2:
+                Vm.SwitchStageCommand.Execute("Cut");
+                e.Handled = true;
+                break;
+            case Key.D3:
+                Vm.SwitchStageCommand.Execute("OutputSetup");
+                e.Handled = true;
+                break;
+            case Key.D4:
+                Vm.SwitchStageCommand.Execute("Output");
+                e.Handled = true;
+                break;
+            case Key.OemQuestion when shift:
+                Vm.ToggleShortcutsCommand.Execute(null);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private async void OnOpenProjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null) return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open AutoCut Project",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("AutoCut Project") { Patterns = ["*.autocutproj"] }]
+        });
+        var path = files.FirstOrDefault()?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(path))
+            Vm.OpenProjectFrom(path);
+    }
+
+    private async void OnSaveProjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null) return;
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save AutoCut Project",
+            DefaultExtension = "autocutproj",
+            SuggestedFileName = $"{Vm.EventName}.autocutproj"
+        });
+        var path = file?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(path))
+            Vm.SaveProjectTo(path);
+    }
+}

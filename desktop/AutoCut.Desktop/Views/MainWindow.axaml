@@ -1,0 +1,180 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:AutoCut.Desktop.ViewModels"
+        xmlns:views="using:AutoCut.Desktop.Views"
+        xmlns:loc="using:AutoCut.Desktop.Localization"
+        xmlns:services="using:AutoCut.Core.Services"
+        x:Class="AutoCut.Desktop.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="{Binding Edition.AppDisplayName}"
+        Width="1480" Height="920"
+        MinWidth="1120" MinHeight="720"
+        DragDrop.AllowDrop="True">
+
+  <Grid RowDefinitions="56,*,30">
+    <!-- TOP STUDIO CHROME: Brand + 4-Stage Navigation + Edition + Language + Utility Actions -->
+    <Border Grid.Row="0" Background="{DynamicResource BgSurfaceBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
+            Padding="16,0">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <!-- Brand & Edition Pill -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource AccentPrimaryBrush}">
+            <PathIcon Data="{StaticResource IconFilm}" Width="15" Height="15" Foreground="White" />
+          </Border>
+          <StackPanel VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="AutoCut" FontSize="15" FontWeight="Bold" LetterSpacing="-0.3" />
+              <Border CornerRadius="4" Padding="6,1" Background="{DynamicResource BgElevatedBrush}"
+                      BorderBrush="{DynamicResource AccentPrimaryBrush}" BorderThickness="1">
+                <TextBlock Text="{Binding Edition.BadgeText}" FontSize="10" FontWeight="Bold"
+                           Foreground="{DynamicResource AccentPrimaryBrush}" />
+              </Border>
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Center TMPGEnc-inspired 4-Stage Navigation Pills -->
+        <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="{DynamicResource BgElevatedBrush}" CornerRadius="10" Padding="4"
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <Button Classes="StageTab" Classes.Active="{Binding IsSourceStage}"
+                    Command="{Binding SwitchStageCommand}" CommandParameter="Source"
+                    Content="{Binding Loc[Stage.Source]}" />
+            <Button Classes="StageTab" Classes.Active="{Binding IsCutStage}"
+                    Command="{Binding SwitchStageCommand}" CommandParameter="Cut"
+                    Content="{Binding Loc[Stage.Cut]}" />
+            <Button Classes="StageTab" Classes.Active="{Binding IsOutputSetupStage}"
+                    Command="{Binding SwitchStageCommand}" CommandParameter="OutputSetup"
+                    Content="{Binding Loc[Stage.OutputSetup]}" />
+            <Button Classes="StageTab" Classes.Active="{Binding IsOutputStage}"
+                    Command="{Binding SwitchStageCommand}" CommandParameter="Output"
+                    Content="{Binding Loc[Stage.Output]}" />
+          </StackPanel>
+        </Border>
+
+        <!-- Right Controls: Project I/O, Language, Theme, Shortcuts, Licenses -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="StudioTool" Click="OnOpenProjectClick" ToolTip.Tip="{Binding Loc[TopBar.OpenProject]}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />
+              <TextBlock Text="{Binding Loc[TopBar.OpenProject]}" FontSize="12" />
+            </StackPanel>
+          </Button>
+          <Button Classes="StudioTool" Click="OnSaveProjectClick" ToolTip.Tip="{Binding Loc[TopBar.SaveProject]}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{StaticResource IconSave}" Width="14" Height="14" />
+              <TextBlock Text="{Binding Loc[TopBar.SaveProject]}" FontSize="12" />
+            </StackPanel>
+          </Button>
+          <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}"
+                    Width="104" FontSize="12">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="loc:LanguageOption">
+                <TextBlock Text="{Binding NativeName}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Classes="StudioTool" Command="{Binding ToggleThemeCommand}"
+                  Content="{Binding Loc[TopBar.Theme]}" FontSize="12" />
+          <Button Classes="StudioTool" Command="{Binding ToggleShortcutsCommand}"
+                  ToolTip.Tip="{Binding Loc[TopBar.Shortcuts]}">
+            <PathIcon Data="{StaticResource IconKeyboard}" Width="15" Height="15" />
+          </Button>
+          <Button Classes="StudioTool" Command="{Binding ToggleLicensesCommand}"
+                  ToolTip.Tip="{Binding Loc[TopBar.Licenses]}">
+            <PathIcon Data="{StaticResource IconShield}" Width="15" Height="15" />
+          </Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- MAIN WORKSPACE STAGE CONTENT -->
+    <Grid Grid.Row="1">
+      <views:SourceStageView IsVisible="{Binding IsSourceStage}" />
+      <views:CutStageView IsVisible="{Binding IsCutStage}" />
+      <views:OutputSetupStageView IsVisible="{Binding IsOutputSetupStage}" />
+      <views:OutputQueueStageView IsVisible="{Binding IsOutputStage}" />
+
+      <!-- MODAL OVERLAY: KEYBOARD SHORTCUTS -->
+      <Border IsVisible="{Binding ShowShortcutsOverlay}" Background="#A0000000" ZIndex="50">
+        <Border Classes="StudioCard" Width="560" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24">
+          <StackPanel Spacing="14">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="{Binding Loc[TopBar.Shortcuts]}" FontSize="17" FontWeight="Bold" />
+              <Button Classes="StudioTool" Command="{Binding ToggleShortcutsCommand}" Content="Esc" />
+            </Grid>
+            <UniformGrid Columns="2" Rows="6" VerticalAlignment="Top">
+              <TextBlock Text="Space  —  Play / Pause" Margin="0,4" Classes="MonoTimecode" />
+              <TextBlock Text="← / →  —  Step -1 / +1 Frame" Margin="0,4" Classes="MonoTimecode" />
+              <TextBlock Text="I / O  —  Set In / Out Point" Margin="0,4" Classes="MonoTimecode" />
+              <TextBlock Text="S / M  —  Split / Merge Next" Margin="0,4" Classes="MonoTimecode" />
+              <TextBlock Text="C / L  —  Add Chapter / Loop" Margin="0,4" Classes="MonoTimecode" />
+              <TextBlock Text="[ / ]  —  Prev / Next Review" Margin="0,4" Classes="MonoTimecode" />
+              <TextBlock Text="Ctrl/Cmd+Z  —  Undo" Margin="0,4" Classes="MonoTimecode" />
+              <TextBlock Text="Ctrl/Cmd+Shift+Z  —  Redo" Margin="0,4" Classes="MonoTimecode" />
+              <TextBlock Text="1 / 2 / 3 / 4  —  Switch Stage" Margin="0,4" Classes="MonoTimecode" />
+              <TextBlock Text="?  —  Toggle Shortcuts" Margin="0,4" Classes="MonoTimecode" />
+            </UniformGrid>
+          </StackPanel>
+        </Border>
+      </Border>
+
+      <!-- MODAL OVERLAY: ABOUT & OPEN SOURCE LICENSES -->
+      <Border IsVisible="{Binding ShowLicensesOverlay}" Background="#A0000000" ZIndex="60">
+        <Border Classes="StudioCard" Width="680" MaxHeight="620" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24">
+          <Grid RowDefinitions="Auto,Auto,*,Auto">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+              <StackPanel Spacing="2">
+                <TextBlock Text="{Binding Edition.AppDisplayName}" FontSize="18" FontWeight="Bold" />
+                <TextBlock Text="v1.0.0 · Cross-Platform Avalonia + Hardware Decode + Python AI Sidecar" Classes="MutedCaption" />
+              </StackPanel>
+              <Button Classes="StudioTool" Command="{Binding ToggleLicensesCommand}" Content="Close" />
+            </Grid>
+            <TextBlock Grid.Row="1" Margin="0,12,0,8" TextWrapping="Wrap" Classes="MutedCaption"
+                       Text="AutoCut Studio is licensed under the MIT License. Bundled and dynamically loaded third-party runtimes and AI models retain their respective licenses below (see THIRD_PARTY_LICENSES.md)." />
+            <ScrollViewer Grid.Row="2">
+              <ItemsControl ItemsSource="{Binding Licenses}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="services:LicenseEntry">
+                    <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10" Margin="0,0,0,6">
+                      <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Component}" FontWeight="SemiBold" />
+                        <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="4" Padding="6,2">
+                          <TextBlock Text="{Binding License}" FontSize="11" Foreground="{DynamicResource AccentCyanBrush}" Classes="MonoTimecode" />
+                        </Border>
+                        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Notes}" Classes="MutedCaption" TextWrapping="Wrap" Margin="0,4,0,0" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <TextBlock Grid.Row="3" Margin="0,10,0,0" Classes="MutedCaption"
+                       Text="Clean-room codebase · Zero GPL code contamination · Offline local processing." />
+          </Grid>
+        </Border>
+      </Border>
+    </Grid>
+
+    <!-- BOTTOM TELEMETRY & HARDWARE STATUS BAR -->
+    <Border Grid.Row="2" Background="{DynamicResource BgSurfaceBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
+            Padding="14,0">
+      <Grid ColumnDefinitions="*,Auto,Auto">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="72" Height="6" />
+          <TextBlock Text="{Binding StatusBanner}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <TextBlock Grid.Column="1" Text="{Binding ActiveTaskPhase}" Classes="MonoTimecode" FontSize="11"
+                   Foreground="{DynamicResource AccentSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,16,0" />
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <PathIcon Data="{StaticResource IconCpu}" Width="13" Height="13" Foreground="{DynamicResource AccentEmeraldBrush}" />
+          <TextBlock Text="{Binding PlayerCapabilities.HardwareApi}" FontSize="11"
+                     Foreground="{DynamicResource TextSecondaryBrush}" Classes="MonoTimecode" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

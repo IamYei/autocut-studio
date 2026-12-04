@@ -1,0 +1,1292 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AutoCut.Core.Edition;
+using AutoCut.Core.Models;
+using AutoCut.Core.Services;
+using AutoCut.Desktop.Localization;
+using AutoCut.Media.Player;
+using AutoCut.Media.Queue;
+using AutoCut.Media.Sidecar;
+
+namespace AutoCut.Desktop.ViewModels;
+
+public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
+{
+    private readonly SidecarClient _sidecar;
+    private readonly ExportQueueService _queueService;
+    private readonly LibMpvPlayer _player;
+    private readonly UndoRedoManager<List<SegmentItem>> _undoRedo;
+    private CancellationTokenSource? _analysisCts;
+    private string? _projectFilePath;
+
+    // Navigation & Shell state
+    [ObservableProperty] private WorkspaceStage _currentStage = WorkspaceStage.Source;
+    [ObservableProperty] private bool _isDarkTheme = true;
+    [ObservableProperty] private LanguageOption _selectedLanguage;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private string _statusBanner = "Ready";
+    [ObservableProperty] private string _activeTaskPhase = "";
+    [ObservableProperty] private bool _showShortcutsOverlay;
+    [ObservableProperty] private bool _showLicensesOverlay;
+
+    // Project & Multi-Source Event state
+    [ObservableProperty] private ProjectDocument _project = new();
+    [ObservableProperty] private EventSource? _activeSource;
+    [ObservableProperty] private string _selectedProgramPreset = "auto";
+    [ObservableProperty] private string _eventName = "Untitled K-Pop Broadcast";
+    [ObservableProperty] private string _broadcastDate = DateTime.Now.ToString("yyMMdd");
+
+    // Cut Stage Playback & Timeline state
+    [ObservableProperty] private int _currentFrame;
+    [ObservableProperty] private double _currentSeconds;
+    [ObservableProperty] private double _zoomLevel = 1.0;
+    [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private bool _isLooping;
+    [ObservableProperty] private bool _deinterlacePreview = true;
+    [ObservableProperty] private SegmentRowViewModel? _selectedSegment;
+    [ObservableProperty] private string _segmentFilterKind = "all";
+    [ObservableProperty] private string _segmentSearchQuery = "";
+    [ObservableProperty] private Bitmap? _currentFrameBitmap;
+    [ObservableProperty] private Bitmap? _cutLastKeptBitmap;
+    [ObservableProperty] private Bitmap? _cutFirstExcludedBitmap;
+    [ObservableProperty] private double[]? _waveformPeaks;
+    [ObservableProperty] private IReadOnlyList<double> _evidenceTicksSeconds = Array.Empty<double>();
+    [ObservableProperty] private int _selectedInspectorTab;
+    [ObservableProperty] private string _newRoleName = "";
+    [ObservableProperty] private string _newRoleType = "performer";
+    [ObservableProperty] private string _newChapterTitle = "";
+    [ObservableProperty] private string _newChapterKind = "song";
+
+    // Output Setup & Naming Studio state
+    [ObservableProperty] private string _outputDirectory = "";
+    [ObservableProperty] private string _selectedVideoCodec = "hevc-smart";
+    [ObservableProperty] private string _selectedAudioCodec = "aac";
+    [ObservableProperty] private string _exportUnit = "segment";
+    [ObservableProperty] private bool _excludeTruncatedEncore = true;
+    [ObservableProperty] private NamingPreset? _selectedNamingPreset;
+    [ObservableProperty] private string _filenameTemplate = "";
+    [ObservableProperty] private string _releaseTag = "";
+    [ObservableProperty] private bool _autoGenerateCollage = true;
+    [ObservableProperty] private string _collageGrid = "4x4";
+    [ObservableProperty] private string _collageTheme = "studio-dark";
+    [ObservableProperty] private int _collageTileWidth = 420;
+    [ObservableProperty] private string _preflightSummary = "";
+    [ObservableProperty] private IReadOnlyList<VideoRangeSpan> _activeRenderRanges = Array.Empty<VideoRangeSpan>();
+    [ObservableProperty] private int _totalSelectedExportCount;
+    [ObservableProperty] private int _hiddenSelectedExportCount;
+
+    // Extras: Setlist, Face Library, Internal Dev Tools
+    [ObservableProperty] private string _setlistSummary = "";
+    [ObservableProperty] private string _faceLibraryPath = "";
+    [ObservableProperty] private string _faceModelsDir = "";
+    [ObservableProperty] private string _internalDatasetOutputDir = "";
+    [ObservableProperty] private string _lastCollagePath = "";
+
+    public ObservableCollection<EventSource> Sources { get; } = new();
+    public ObservableCollection<SegmentRowViewModel> AllSegments { get; } = new();
+    public ObservableCollection<SegmentRowViewModel> FilteredSegments { get; } = new();
+    public ObservableCollection<FilmstripTile> FilmstripTiles { get; } = new();
+    public ObservableCollection<ProgressEvent> ProgressLog { get; } = new();
+    public ObservableCollection<SetlistEntry> SetlistEntries { get; } = new();
+    public ObservableCollection<NamingPreset> NamingPresets { get; } = new();
+    public ObservableCollection<FilenamePreviewItem> FilenamePreviews { get; } = new();
+    public ObservableCollection<ExportPlanJob> PlannedJobs { get; } = new();
+    public ObservableCollection<ExportQueueItem> ExportQueue { get; } = new();
+    public ObservableCollection<FaceScanMatch> FaceMatches { get; } = new();
+
+    public IReadOnlyList<LanguageOption> Languages => LocalizationService.SupportedLanguages;
+    public IReadOnlyList<LicenseEntry> Licenses => LicenseCatalog.All;
+
+    public IReadOnlyList<string> ProgramPresets { get; } =
+        ["auto", "weekly-music", "inkigayo", "music-bank", "gayo-festival", "award-show", "concert-festival", "generic"];
+
+    public IReadOnlyList<string> SegmentKinds { get; } =
+        ["stage", "encore", "mc", "interview", "award", "vcr", "intro", "chart", "promo", "ad", "red_carpet", "other", "unclassified"];
+
+    public IReadOnlyList<string> ChapterKinds { get; } =
+        ["song", "intro", "interlude", "nomination", "reveal", "speech", "outro"];
+
+    public IReadOnlyList<string> ParticipantRoleTypes { get; } =
+        ["performer", "winner", "presenter", "mc", "cameo", "mentioned"];
+
+    public IReadOnlyList<string> VideoCodecs { get; } =
+        ["hevc-smart", "mpeg2-smart", "stream-copy", "hevc-videotoolbox", "h264", "ffv1"];
+
+    public IReadOnlyList<string> AudioCodecs { get; } = ["aac", "flac"];
+    public IReadOnlyList<string> CollageGrids { get; } = ["3x3", "4x3", "4x4", "5x4", "5x5"];
+    public IReadOnlyList<string> CollageThemes { get; } = ["studio-dark", "studio-light", "cinema"];
+    public IReadOnlyList<string> NamingTokens => NamingEngine.SupportedTokens;
+
+    public PlayerCapabilities PlayerCapabilities => _player.Capabilities;
+    public LibMpvPlayer Player => _player;
+
+    public bool IsSourceStage => CurrentStage == WorkspaceStage.Source;
+    public bool IsCutStage => CurrentStage == WorkspaceStage.Cut;
+    public bool IsOutputSetupStage => CurrentStage == WorkspaceStage.OutputSetup;
+    public bool IsOutputStage => CurrentStage == WorkspaceStage.Output;
+    public bool HasSources => Sources.Count > 0;
+    public bool CanUndo => _undoRedo.CanUndo;
+    public bool CanRedo => _undoRedo.CanRedo;
+
+    public string CurrentTimecodeText =>
+        TimeSpan.FromSeconds(Math.Max(0, CurrentSeconds)).ToString(@"hh\:mm\:ss\.fff");
+
+    public string CurrentFrameSummary => ActiveSource is null
+        ? "#0 / 0"
+        : $"#{CurrentFrame:N0} / {ActiveSource.FrameCount:N0}";
+
+    public IReadOnlyList<SegmentItem> TimelineSegments =>
+        ActiveSource?.Segments ?? (IReadOnlyList<SegmentItem>)Array.Empty<SegmentItem>();
+
+    public MainWindowViewModel()
+    {
+        _sidecar = new SidecarClient();
+        _queueService = new ExportQueueService(_sidecar);
+        _player = new LibMpvPlayer();
+        _undoRedo = new UndoRedoManager<List<SegmentItem>>(list => list.Select(s => s.DeepClone()).ToList());
+
+        _selectedLanguage = LocalizationService.SupportedLanguages[0];
+        _releaseTag = Edition.DefaultReleaseTag;
+        _outputDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "AutoCut Exports");
+
+        foreach (var preset in NamingEngine.GetPresets(Edition))
+            NamingPresets.Add(preset);
+        _selectedNamingPreset = NamingPresets.FirstOrDefault();
+        _filenameTemplate = _selectedNamingPreset?.Template ?? "";
+
+        _player.PositionChanged += pos =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                CurrentSeconds = pos;
+                if (ActiveSource is { DurationSeconds: > 0, FrameCount: > 0 })
+                {
+                    CurrentFrame = Math.Clamp(
+                        (int)Math.Round(pos / ActiveSource.DurationSeconds * ActiveSource.FrameCount),
+                        0, ActiveSource.FrameCount - 1);
+                }
+            });
+        };
+        _player.PlaybackStateChanged += playing =>
+            Dispatcher.UIThread.Post(() => IsPlaying = playing);
+
+        _queueService.ItemUpdated += item =>
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                var idx = ExportQueue.IndexOf(item);
+                if (idx >= 0)
+                {
+                    ExportQueue[idx] = item;
+                }
+                if (!string.IsNullOrWhiteSpace(item.CollagePath))
+                    LastCollagePath = item.CollagePath;
+                StatusBanner = $"Queue: {item.DisplayName} -> {item.Status}";
+            });
+        };
+    }
+
+    partial void OnCurrentStageChanged(WorkspaceStage value)
+    {
+        OnPropertyChanged(nameof(IsSourceStage));
+        OnPropertyChanged(nameof(IsCutStage));
+        OnPropertyChanged(nameof(IsOutputSetupStage));
+        OnPropertyChanged(nameof(IsOutputStage));
+        if (value == WorkspaceStage.OutputSetup)
+            RefreshFilenamePreviews();
+    }
+
+    partial void OnSelectedLanguageChanged(LanguageOption value)
+    {
+        LocalizationService.Instance.CurrentLanguage = value.Code;
+    }
+
+    partial void OnSelectedNamingPresetChanged(NamingPreset? value)
+    {
+        if (value is not null)
+        {
+            FilenameTemplate = value.Template;
+            RefreshFilenamePreviews();
+        }
+    }
+
+    partial void OnFilenameTemplateChanged(string value) => RefreshFilenamePreviews();
+    partial void OnReleaseTagChanged(string value) => RefreshFilenamePreviews();
+    partial void OnSelectedVideoCodecChanged(string value) => RefreshFilenamePreviews();
+    partial void OnSelectedAudioCodecChanged(string value) => RefreshFilenamePreviews();
+    partial void OnBroadcastDateChanged(string value) => RefreshFilenamePreviews();
+    partial void OnOutputDirectoryChanged(string value) => RefreshFilenamePreviews();
+    partial void OnSegmentFilterKindChanged(string value) => ApplySegmentFilter();
+    partial void OnSegmentSearchQueryChanged(string value) => ApplySegmentFilter();
+
+    partial void OnDeinterlacePreviewChanged(bool value)
+    {
+        _player.Deinterlace = value;
+        _ = RefreshExactFramePreviewAsync(CurrentFrame);
+    }
+
+    partial void OnCurrentFrameChanged(int value)
+    {
+        OnPropertyChanged(nameof(CurrentFrameSummary));
+        if (ActiveSource is not null)
+        {
+            ActiveSource.ViewState.CurrentFrame = value;
+            CurrentSeconds = TimelineOperations.FrameToSeconds(value, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
+        }
+        OnPropertyChanged(nameof(CurrentTimecodeText));
+    }
+
+    partial void OnActiveSourceChanged(EventSource? value)
+    {
+        RebuildSegmentViewModels();
+        if (value is not null)
+        {
+            CurrentFrame = value.ViewState.CurrentFrame;
+            ZoomLevel = value.ViewState.ZoomLevel;
+            if (File.Exists(value.FilePath))
+                _player.LoadFile(value.FilePath);
+        }
+        OnPropertyChanged(nameof(TimelineSegments));
+        OnPropertyChanged(nameof(CurrentFrameSummary));
+        RefreshFilenamePreviews();
+    }
+
+    partial void OnSelectedSegmentChanged(SegmentRowViewModel? value)
+    {
+        if (ActiveSource is not null)
+            ActiveSource.ViewState.SelectedSegmentId = value?.Id;
+        if (value is not null)
+        {
+            JumpToFrame(value.StartFrame);
+            if (IsLooping)
+                _player.SetLoopRange(value.StartSeconds, value.EndSeconds);
+        }
+    }
+
+    [RelayCommand]
+    private void SwitchStage(string stageName)
+    {
+        if (Enum.TryParse<WorkspaceStage>(stageName, true, out var stage))
+            CurrentStage = stage;
+    }
+
+    [RelayCommand]
+    private void ToggleTheme()
+    {
+        IsDarkTheme = !IsDarkTheme;
+        if (Application.Current is not null)
+            Application.Current.RequestedThemeVariant = IsDarkTheme ? ThemeVariant.Dark : ThemeVariant.Light;
+    }
+
+    [RelayCommand]
+    private void ToggleShortcuts() => ShowShortcutsOverlay = !ShowShortcutsOverlay;
+
+    [RelayCommand]
+    private void ToggleLicenses() => ShowLicensesOverlay = !ShowLicensesOverlay;
+
+    /// <summary>
+    /// Loads bundled sample reviewed timelines (Music Bank 1315 & MAMA Hearts2Hearts)
+    /// so new users immediately experience the full 4-stage workflow, metadata studio,
+    /// chapters, naming templates, and render analyzer.
+    /// </summary>
+    [RelayCommand]
+    private void LoadDemoProject()
+    {
+        var repoRoot = _sidecar.Options.RepositoryRoot;
+        var mbPath = Path.Combine(repoRoot, "samples", "music-bank-1315.json");
+        var mamaPath = Path.Combine(repoRoot, "samples", "mama-2026-hearts2hearts.json");
+
+        Sources.Clear();
+        Project.Sources.Clear();
+
+        if (File.Exists(mbPath))
+            LoadSampleManifestIntoSources(mbPath, "KBS2 Music Bank Ep.1315 (Demo)", "Part 1 · Weekly Show", "1080i", "mpeg2video", "tt");
+        if (File.Exists(mamaPath))
+            LoadSampleManifestIntoSources(mamaPath, "2026 MAMA Awards · Hearts2Hearts Medley (Demo)", "Award Stage · Chapters", "1080p", "h264", "progressive");
+
+        if (Sources.Count == 0)
+        {
+            var fallback = new EventSource
+            {
+                DisplayName = "Demo Broadcast 1080p.mkv",
+                FrameCount = 108000,
+                DurationSeconds = 3600,
+                ResolutionLabel = "1080p",
+                VideoCodecName = "hevc",
+                BroadcastPrefix = "261204 SBS 인기가요",
+                AnalysisStatus = "demo",
+                Segments =
+                [
+                    new SegmentItem { Id = "mc-01", Kind = "mc", Title = "Opening MC", StartFrame = 0, EndFrame = 5400, StartSeconds = 0, EndSeconds = 180, State = "confirmed" },
+                    new SegmentItem { Id = "stage-01", Kind = "stage", Artist = "aespa", Title = "Supernova", StartFrame = 5400, EndFrame = 12600, StartSeconds = 180, EndSeconds = 420, State = "needs_review" },
+                    new SegmentItem { Id = "stage-02", Kind = "stage", Artist = "IVE", Title = "HEYA", StartFrame = 12600, EndFrame = 19800, StartSeconds = 420, EndSeconds = 660, State = "confirmed" },
+                    new SegmentItem { Id = "award-01", Kind = "award", Artist = "NCT DREAM", Title = "1위 수상", StartFrame = 19800, EndFrame = 25200, StartSeconds = 660, EndSeconds = 840, State = "needs_review" },
+                    new SegmentItem { Id = "encore-01", Kind = "encore", Artist = "NCT DREAM", Title = "Boogie Woogie (Encore)", StartFrame = 25200, EndFrame = 108000, StartSeconds = 840, EndSeconds = 3600, SourceEndsDuringClip = true, State = "needs_review" }
+                ]
+            };
+            Sources.Add(fallback);
+            Project.Sources.Add(fallback);
+        }
+
+        // Synthesize realistic demo waveform and smart-render preview spans
+        var rng = new Random(42);
+        WaveformPeaks = Enumerable.Range(0, 600).Select(i => 0.18 + 0.72 * Math.Abs(Math.Sin(i * 0.08)) * (0.5 + 0.5 * rng.NextDouble())).ToArray();
+        ActiveRenderRanges =
+        [
+            new VideoRangeSpan { Action = "encode", StartFrame = 0, EndFrame = 48 },
+            new VideoRangeSpan { Action = "copy", StartFrame = 48, EndFrame = 5048 },
+            new VideoRangeSpan { Action = "encode", StartFrame = 5048, EndFrame = 5097 }
+        ];
+
+        ActiveSource = Sources[0];
+        OnPropertyChanged(nameof(HasSources));
+        SelectAllStages();
+        CurrentStage = WorkspaceStage.Cut;
+        StatusBanner = "Loaded demo broadcast & MAMA medley project — ready to review, edit metadata, and test naming/render plans.";
+    }
+
+    private void LoadSampleManifestIntoSources(string manifestPath, string displayName, string partLabel, string res, string codec, string fieldOrder)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        var root = doc.RootElement;
+        var frameCount = root.GetProperty("frame_count").GetInt32();
+        var prefix = root.TryGetProperty("broadcast_prefix", out var bp) ? bp.GetString() ?? "" : "";
+        var fps = fieldOrder == "tt" ? 29.97 : 30.0;
+        var segments = JsonSerializer.Deserialize<List<SegmentItem>>(
+            root.GetProperty("segments").GetRawText(), ProjectStorage.JsonOptions) ?? new();
+
+        foreach (var seg in segments)
+        {
+            if (seg.EndSeconds <= 0 && seg.EndFrame > 0)
+            {
+                seg.StartSeconds = Math.Round(seg.StartFrame / fps, 3);
+                seg.EndSeconds = Math.Round(seg.EndFrame / fps, 3);
+            }
+            seg.State = "confirmed";
+        }
+
+        var src = new EventSource
+        {
+            DisplayName = displayName,
+            FilePath = manifestPath,
+            PartLabel = partLabel,
+            BroadcastPrefix = prefix,
+            FrameCount = frameCount,
+            DurationSeconds = Math.Round(frameCount / fps, 2),
+            ResolutionLabel = res,
+            VideoCodecName = codec,
+            FieldOrder = fieldOrder,
+            AnalysisStatus = "reviewed-sample",
+            Segments = segments,
+            AudioStreams = [new AudioStreamInfo { Index = 1, CodecName = "aac", Channels = 2, SampleRate = "48000", Language = "kor", Enabled = true }]
+        };
+        Sources.Add(src);
+        Project.Sources.Add(src);
+    }
+
+    public async Task ImportMediaFileAsync(string filePath)
+    {
+        if (!File.Exists(filePath))
+            return;
+
+        IsBusy = true;
+        StatusBanner = $"Inspecting {Path.GetFileName(filePath)}...";
+        try
+        {
+            var workDir = Path.Combine(
+                _sidecar.Options.RepositoryRoot, ".autocut-work",
+                $"ui-{SanitizeId(Path.GetFileNameWithoutExtension(filePath))}-{DateTime.UtcNow:HHmmss}");
+            Directory.CreateDirectory(workDir);
+
+            using var doc = await _sidecar.InspectAsync(filePath, workDir);
+            var root = doc.RootElement;
+            var video = root.GetProperty("video");
+            var height = video.TryGetProperty("height", out var hEl) ? hEl.GetInt32() : 1080;
+            var fieldOrder = video.TryGetProperty("field_order", out var foEl) ? foEl.GetString() ?? "progressive" : "progressive";
+            var scan = fieldOrder is "tt" or "bb" or "tb" or "bt" ? "i" : "p";
+
+            var audioList = new List<AudioStreamInfo>();
+            if (root.TryGetProperty("audio", out var audioArr))
+            {
+                foreach (var a in audioArr.EnumerateArray())
+                {
+                    audioList.Add(new AudioStreamInfo
+                    {
+                        Index = a.GetProperty("index").GetInt32(),
+                        CodecName = a.TryGetProperty("codec_name", out var cn) ? cn.GetString() ?? "" : "",
+                        Channels = a.TryGetProperty("channels", out var ch) ? ch.GetInt32() : 2,
+                        SampleRate = a.TryGetProperty("sample_rate", out var sr) ? sr.GetString() ?? "" : "",
+                        Enabled = true
+                    });
+                }
+            }
+
+            var frameCount = root.GetProperty("frame_count").GetInt32();
+            var duration = root.GetProperty("duration").GetDouble();
+            var src = new EventSource
+            {
+                FilePath = filePath,
+                DisplayName = Path.GetFileName(filePath),
+                WorkspaceDir = workDir,
+                SourceFingerprint = root.GetProperty("source_fingerprint").GetString() ?? "",
+                SourceSize = new FileInfo(filePath).Length,
+                FrameCount = frameCount,
+                DurationSeconds = duration,
+                FirstPts = root.GetProperty("first_pts").GetInt64(),
+                EndPts = root.GetProperty("end_pts").GetInt64(),
+                VideoTimeBase = root.GetProperty("time_base").GetString() ?? "1/90000",
+                VideoStreamIndex = video.GetProperty("index").GetInt32(),
+                VideoCodecName = video.TryGetProperty("codec_name", out var vc) ? vc.GetString() ?? "" : "",
+                FieldOrder = fieldOrder,
+                ResolutionLabel = $"{height}{scan}",
+                AudioStreams = audioList,
+                SelectedAudioStreams = audioList.Select(a => a.Index).ToList(),
+                AnalysisStatus = "indexed",
+                Segments = TimelineOperations.CreateManualTimeline(frameCount, duration)
+            };
+
+            Sources.Add(src);
+            Project.Sources.Add(src);
+            ActiveSource = src;
+            OnPropertyChanged(nameof(HasSources));
+            StatusBanner = $"Loaded {src.DisplayName} ({src.ResolutionLabel} {src.VideoCodecName.ToUpperInvariant()}, {src.FrameCount:N0} frames)";
+
+            // Kick off background waveform + filmstrip + initial exact frame preview
+            _ = LoadSourceVisualsAsync(src);
+        }
+        catch (Exception ex)
+        {
+            StatusBanner = $"Import failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task LoadSourceVisualsAsync(EventSource src)
+    {
+        try
+        {
+            var wfTask = _sidecar.WaveformAsync(src.FilePath, src.WorkspaceDir, 900, src.VideoStreamIndex);
+            var stripTask = _sidecar.FilmstripAsync(src.FilePath, src.WorkspaceDir, 16, 200, src.VideoStreamIndex);
+            var previewTask = RefreshExactFramePreviewAsync(0);
+            await Task.WhenAll(wfTask, stripTask, previewTask);
+
+            WaveformPeaks = await wfTask;
+            var tiles = await stripTask;
+            FilmstripTiles.Clear();
+            foreach (var t in tiles)
+                FilmstripTiles.Add(t);
+        }
+        catch { /* Non-fatal background visual enrichment */ }
+    }
+
+    [RelayCommand]
+    private async Task AnalyzeActiveSourceAsync()
+    {
+        if (ActiveSource is null || !File.Exists(ActiveSource.FilePath))
+            return;
+
+        _analysisCts?.Cancel();
+        _analysisCts = new CancellationTokenSource();
+        IsBusy = true;
+        ActiveSource.AnalysisStatus = "analyzing";
+        ProgressLog.Clear();
+        var evidenceTicks = new List<double>();
+        StatusBanner = $"Analyzing {ActiveSource.DisplayName} ({SelectedProgramPreset})...";
+
+        try
+        {
+            using var det = await _sidecar.AnalyzeAsync(
+                ActiveSource.FilePath,
+                ActiveSource.WorkspaceDir,
+                programPreset: SelectedProgramPreset,
+                onProgress: ev => Dispatcher.UIThread.Post(() =>
+                {
+                    ProgressLog.Add(ev);
+                    ActiveTaskPhase = $"{ev.Phase} · {ev.Status} ({ev.RunSeconds:F1}s)";
+                    TryCollectEvidenceTicks(ev.RawJson, evidenceTicks);
+                    EvidenceTicksSeconds = evidenceTicks.ToArray();
+                }),
+                videoStream: ActiveSource.VideoStreamIndex,
+                ct: _analysisCts.Token);
+
+            using var draftDoc = await _sidecar.DraftAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, false, ActiveSource.VideoStreamIndex, _analysisCts.Token);
+            var segments = JsonSerializer.Deserialize<List<SegmentItem>>(
+                draftDoc.RootElement.GetProperty("segments").GetRawText(), ProjectStorage.JsonOptions) ?? new();
+            var unresolved = JsonSerializer.Deserialize<List<DetectionCandidate>>(
+                draftDoc.RootElement.GetProperty("unresolved_candidates").GetRawText(), ProjectStorage.JsonOptions) ?? new();
+
+            _undoRedo.Record(ActiveSource.Segments);
+            ActiveSource.Segments = segments;
+            ActiveSource.UnresolvedCandidates = unresolved;
+            ActiveSource.AnalysisStatus = "analyzed";
+            RebuildSegmentViewModels();
+            SelectAllStages();
+            StatusBanner = $"Analysis complete: {segments.Count(s => s.Kind == "stage")} stages, {segments.Count(s => s.Kind == "mc")} MCs, {unresolved.Count} unresolved.";
+        }
+        catch (OperationCanceledException)
+        {
+            ActiveSource.AnalysisStatus = "cancelled";
+            StatusBanner = "Analysis cancelled.";
+        }
+        catch (Exception ex)
+        {
+            ActiveSource.AnalysisStatus = "failed";
+            StatusBanner = $"Analysis error: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+            ActiveTaskPhase = "";
+        }
+    }
+
+    [RelayCommand]
+    private async Task OneClickAutoCutAsync()
+    {
+        if (ActiveSource is null || !File.Exists(ActiveSource.FilePath))
+            return;
+
+        IsBusy = true;
+        CurrentStage = WorkspaceStage.Output;
+        ProgressLog.Clear();
+        Directory.CreateDirectory(OutputDirectory);
+        StatusBanner = $"Running One-Click Auto Cut & Collage on {ActiveSource.DisplayName}...";
+
+        try
+        {
+            using var result = await _sidecar.AutoExportAsync(
+                ActiveSource.FilePath,
+                ActiveSource.WorkspaceDir,
+                OutputDirectory,
+                kinds: ["stage", "award", "encore"],
+                programPreset: SelectedProgramPreset,
+                codec: SelectedVideoCodec,
+                audioCodec: SelectedAudioCodec,
+                filenameTemplate: string.IsNullOrWhiteSpace(FilenameTemplate) ? null : FilenameTemplate,
+                releaseTag: string.IsNullOrWhiteSpace(ReleaseTag) ? null : ReleaseTag,
+                generateCollages: AutoGenerateCollage,
+                collageGrid: CollageGrid,
+                collageTheme: CollageTheme,
+                onProgress: ev => Dispatcher.UIThread.Post(() =>
+                {
+                    ProgressLog.Add(ev);
+                    ActiveTaskPhase = $"{ev.Phase} · {ev.Status} ({ev.RunSeconds:F1}s)";
+                }),
+                videoStream: ActiveSource.VideoStreamIndex);
+
+            var root = result.RootElement;
+            var okCount = 0;
+            if (root.TryGetProperty("outputs", out var outputs))
+            {
+                foreach (var o in outputs.EnumerateArray())
+                {
+                    okCount++;
+                    ExportQueue.Add(new ExportQueueItem
+                    {
+                        SourceId = ActiveSource.Id,
+                        SourcePath = ActiveSource.FilePath,
+                        ClipId = o.GetProperty("id").GetString() ?? "",
+                        Kind = o.GetProperty("kind").GetString() ?? "",
+                        DisplayName = Path.GetFileName(o.GetProperty("output").GetString() ?? ""),
+                        OutputPath = o.GetProperty("output").GetString() ?? "",
+                        CollagePath = o.TryGetProperty("collage", out var c) ? c.GetString() : null,
+                        DecodedFrames = o.TryGetProperty("decoded_frames", out var df) ? df.GetInt32() : null,
+                        Codec = SelectedVideoCodec,
+                        AudioCodec = SelectedAudioCodec,
+                        Status = ExportTaskStatus.Completed
+                    });
+                }
+            }
+            var failCount = root.TryGetProperty("failed_jobs", out var fj) ? fj.GetArrayLength() : 0;
+            var unresolvedCount = root.TryGetProperty("unresolved_candidates", out var uc) ? uc.GetArrayLength() : 0;
+            StatusBanner = $"One-Click finished: {okCount} exported, {failCount} failed, {unresolvedCount} to review.";
+        }
+        catch (Exception ex)
+        {
+            StatusBanner = $"Auto cut error: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+            ActiveTaskPhase = "";
+        }
+    }
+
+    // --- Playback & Frame-Exact Editing Commands ---
+    [RelayCommand] private void TogglePlayPause() => _player.TogglePlayPause();
+
+    [RelayCommand]
+    private void StepFrame(string deltaStr)
+    {
+        if (ActiveSource is null || !int.TryParse(deltaStr, out var delta))
+            return;
+        _player.Pause();
+        JumpToFrame(Math.Clamp(CurrentFrame + delta, 0, Math.Max(0, ActiveSource.FrameCount - 1)));
+    }
+
+    public void JumpToFrame(int frame)
+    {
+        if (ActiveSource is null)
+            return;
+        var clamped = Math.Clamp(frame, 0, Math.Max(0, ActiveSource.FrameCount - 1));
+        CurrentFrame = clamped;
+        var sec = TimelineOperations.FrameToSeconds(clamped, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
+        _player.SeekSeconds(sec);
+        _ = RefreshExactFramePreviewAsync(clamped);
+    }
+
+    public async Task RefreshExactFramePreviewAsync(int frame)
+    {
+        if (ActiveSource is null || !File.Exists(ActiveSource.FilePath) || string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
+            return;
+        try
+        {
+            var res = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, frame, 960, DeinterlacePreview, ActiveSource.VideoStreamIndex);
+            if (res is null)
+                return;
+            using var ms = new MemoryStream(res.Value.PngBytes);
+            CurrentFrameBitmap = new Bitmap(ms);
+        }
+        catch { /* ignore preview errors on sample manifests without local video */ }
+    }
+
+    [RelayCommand]
+    private async Task VerifyCutBoundaryFramesAsync()
+    {
+        if (ActiveSource is null || SelectedSegment is null || !File.Exists(ActiveSource.FilePath) || string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
+            return;
+        var lastKept = Math.Max(0, SelectedSegment.EndFrame - 1);
+        var firstExcluded = Math.Min(ActiveSource.FrameCount - 1, SelectedSegment.EndFrame);
+        try
+        {
+            var kept = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, lastKept, 480, DeinterlacePreview, ActiveSource.VideoStreamIndex);
+            var excl = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, firstExcluded, 480, DeinterlacePreview, ActiveSource.VideoStreamIndex);
+            if (kept is not null)
+            {
+                using var ms = new MemoryStream(kept.Value.PngBytes);
+                CutLastKeptBitmap = new Bitmap(ms);
+            }
+            if (excl is not null)
+            {
+                using var ms = new MemoryStream(excl.Value.PngBytes);
+                CutFirstExcludedBitmap = new Bitmap(ms);
+            }
+            StatusBanner = $"A/B Cut Verify: Last Kept #{lastKept} vs First Excluded #{firstExcluded}";
+        }
+        catch (Exception ex)
+        {
+            StatusBanner = $"Boundary verify error: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void SetInPoint()
+    {
+        if (ActiveSource is null || SelectedSegment is null)
+            return;
+        ApplyTimelineEdit(segs => TimelineOperations.SetSegmentInPoint(segs, SelectedSegment.Id, CurrentFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds));
+    }
+
+    [RelayCommand]
+    private void SetOutPoint()
+    {
+        if (ActiveSource is null || SelectedSegment is null)
+            return;
+        ApplyTimelineEdit(segs => TimelineOperations.SetSegmentOutPoint(segs, SelectedSegment.Id, CurrentFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds));
+    }
+
+    [RelayCommand]
+    private void SplitAtPlayhead()
+    {
+        if (ActiveSource is null)
+            return;
+        ApplyTimelineEdit(segs => TimelineOperations.SplitAtFrame(segs, CurrentFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds));
+    }
+
+    [RelayCommand]
+    private void MergeWithNext()
+    {
+        if (ActiveSource is null || SelectedSegment is null)
+            return;
+        ApplyTimelineEdit(segs => TimelineOperations.MergeWithNext(segs, SelectedSegment.Id));
+    }
+
+    [RelayCommand]
+    private void AddChapterToSelected()
+    {
+        if (ActiveSource is null || SelectedSegment is null)
+            return;
+        var s = Math.Clamp(CurrentFrame, SelectedSegment.StartFrame, Math.Max(SelectedSegment.StartFrame, SelectedSegment.EndFrame - 2));
+        var e = SelectedSegment.EndFrame;
+        ApplyTimelineEdit(segs => TimelineOperations.AddChapter(
+            segs, SelectedSegment.Id, s, e, NewChapterKind,
+            string.IsNullOrWhiteSpace(NewChapterTitle) ? $"{NewChapterKind}-{SelectedSegment.Chapters.Count + 1:D2}" : NewChapterTitle.Trim(),
+            ActiveSource.FrameCount, ActiveSource.DurationSeconds));
+        NewChapterTitle = "";
+    }
+
+    [RelayCommand]
+    private void AddParticipantRole()
+    {
+        if (SelectedSegment is null || string.IsNullOrWhiteSpace(NewRoleName))
+            return;
+        SelectedSegment.Roles.Add(new ParticipantRole { Name = NewRoleName.Trim(), Role = NewRoleType });
+        SelectedSegment.SyncBackToModel();
+        NewRoleName = "";
+    }
+
+    [RelayCommand]
+    private void ConfirmSelectedSegment()
+    {
+        if (SelectedSegment is null)
+            return;
+        SelectedSegment.State = "confirmed";
+        if (!SelectedSegment.Model.ManualLockedFields.Contains("all"))
+            SelectedSegment.Model.ManualLockedFields.Add("all");
+        SelectedSegment.SyncBackToModel();
+        StatusBanner = $"Confirmed & locked manual edits for {SelectedSegment.DisplayTitle}.";
+    }
+
+    [RelayCommand]
+    private void ToggleLoop()
+    {
+        IsLooping = !IsLooping;
+        if (IsLooping && SelectedSegment is not null)
+            _player.SetLoopRange(SelectedSegment.StartSeconds, SelectedSegment.EndSeconds);
+        else
+            _player.SetLoopRange(null, null);
+    }
+
+    [RelayCommand]
+    private void JumpNextNeedsReview()
+    {
+        var list = AllSegments.Where(s => !s.IsConfirmed && s.Kind != "unclassified").ToList();
+        if (list.Count == 0) return;
+        var next = list.FirstOrDefault(s => s.StartFrame > CurrentFrame) ?? list[0];
+        SelectedSegment = next;
+    }
+
+    [RelayCommand]
+    private void JumpPrevNeedsReview()
+    {
+        var list = AllSegments.Where(s => !s.IsConfirmed && s.Kind != "unclassified").ToList();
+        if (list.Count == 0) return;
+        var prev = list.LastOrDefault(s => s.StartFrame < CurrentFrame) ?? list[^1];
+        SelectedSegment = prev;
+    }
+
+    [RelayCommand]
+    private void Undo()
+    {
+        if (ActiveSource is null) return;
+        var prev = _undoRedo.Undo(ActiveSource.Segments);
+        if (prev is null) return;
+        ActiveSource.Segments = prev;
+        RebuildSegmentViewModels();
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+    }
+
+    [RelayCommand]
+    private void Redo()
+    {
+        if (ActiveSource is null) return;
+        var next = _undoRedo.Redo(ActiveSource.Segments);
+        if (next is null) return;
+        ActiveSource.Segments = next;
+        RebuildSegmentViewModels();
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+    }
+
+    // --- Selection, Output Setup, Render Analyzer & Queue ---
+    [RelayCommand]
+    private void SelectAllStages()
+    {
+        if (ActiveSource is null) return;
+        var ids = TimelineOperations.SelectAllStagesIds(ActiveSource.Segments, true, ExcludeTruncatedEncore).ToHashSet();
+        foreach (var row in AllSegments)
+            row.IsSelectedForExport = ids.Contains(row.Id);
+        SyncSelectionCounts();
+        RefreshFilenamePreviews();
+    }
+
+    [RelayCommand]
+    private void SelectAllMc()
+    {
+        foreach (var row in AllSegments)
+            row.IsSelectedForExport = string.Equals(row.Kind, "mc", StringComparison.OrdinalIgnoreCase);
+        SyncSelectionCounts();
+        RefreshFilenamePreviews();
+    }
+
+    [RelayCommand]
+    private void InsertNamingToken(string token)
+    {
+        FilenameTemplate = string.IsNullOrEmpty(FilenameTemplate) ? token : $"{FilenameTemplate} {token}";
+    }
+
+    [RelayCommand]
+    private async Task RunPreflightAsync()
+    {
+        if (ActiveSource is null) return;
+        var selected = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Model).ToList();
+        if (selected.Count == 0)
+        {
+            PreflightSummary = "Select at least one segment or chapter to preflight.";
+            return;
+        }
+
+        RefreshFilenamePreviews();
+        if (!File.Exists(ActiveSource.FilePath) || string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
+        {
+            PreflightSummary = $"Client preview ready for {selected.Count} items (link local media file for live FFmpeg preflight).";
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var reviewedPath = await _sidecar.ReviewAndSaveAsync(
+                ActiveSource.FilePath, ActiveSource.WorkspaceDir, ActiveSource.Segments,
+                ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
+            var kinds = selected.Select(s => s.Kind).Distinct().ToList();
+            var ids = selected.Select(s => s.Id).ToList();
+            var jobs = await _sidecar.PlanAsync(
+                ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, OutputDirectory,
+                kinds, ids, SelectedVideoCodec, SelectedAudioCodec,
+                ActiveSource.SelectedAudioStreams, ActiveSource.NoAudio, ExportUnit,
+                string.IsNullOrWhiteSpace(FilenameTemplate) ? null : FilenameTemplate,
+                string.IsNullOrWhiteSpace(BroadcastDate) ? null : BroadcastDate,
+                string.IsNullOrWhiteSpace(ReleaseTag) ? null : ReleaseTag,
+                ActiveSource.VideoStreamIndex);
+
+            PlannedJobs.Clear();
+            foreach (var job in jobs)
+                PlannedJobs.Add(job);
+            if (jobs.Count > 0)
+                ActiveRenderRanges = jobs[0].VideoRanges;
+            PreflightSummary = $"Preflight OK: {jobs.Count} jobs verified for {SelectedVideoCodec} + {SelectedAudioCodec}.";
+        }
+        catch (Exception ex)
+        {
+            PreflightSummary = $"Preflight failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task EnqueueAndStartExportAsync()
+    {
+        if (ActiveSource is null) return;
+        var selected = AllSegments.Where(s => s.IsSelectedForExport).ToList();
+        if (selected.Count == 0) return;
+
+        Directory.CreateDirectory(OutputDirectory);
+        foreach (var row in selected)
+        {
+            var (fname, _) = NamingEngine.Render(
+                ActiveSource, row.Model, SelectedVideoCodec, SelectedAudioCodec,
+                FilenameTemplate, BroadcastDate, ReleaseTag, EventName);
+            ExportQueue.Add(new ExportQueueItem
+            {
+                SourceId = ActiveSource.Id,
+                SourcePath = ActiveSource.FilePath,
+                SourceFingerprint = ActiveSource.SourceFingerprint,
+                WorkspaceDir = ActiveSource.WorkspaceDir,
+                ClipId = row.Id,
+                Kind = row.Kind,
+                Unit = ExportUnit,
+                DisplayName = row.DisplayTitle,
+                OutputPath = Path.Combine(OutputDirectory, fname),
+                Codec = SelectedVideoCodec,
+                AudioCodec = SelectedAudioCodec,
+                AudioStreams = new List<int>(ActiveSource.SelectedAudioStreams),
+                StartFrame = row.StartFrame,
+                EndFrame = row.EndFrame,
+                GenerateCollage = AutoGenerateCollage,
+                CollageGrid = CollageGrid,
+                CollageTheme = CollageTheme,
+                FilenameTemplate = string.IsNullOrWhiteSpace(FilenameTemplate) ? null : FilenameTemplate,
+                ReleaseTag = string.IsNullOrWhiteSpace(ReleaseTag) ? null : ReleaseTag,
+                DateOverride = string.IsNullOrWhiteSpace(BroadcastDate) ? null : BroadcastDate
+            });
+        }
+
+        Project.ExportQueue = ExportQueue.ToList();
+        CurrentStage = WorkspaceStage.Output;
+        await StartExportQueueAsync();
+    }
+
+    [RelayCommand]
+    private async Task StartExportQueueAsync()
+    {
+        await _queueService.RunPendingAsync(Project, ExportQueue.ToList(), AutoSaveProjectSafe);
+    }
+
+    [RelayCommand]
+    private void CancelExportQueue() => _queueService.CancelCurrentRun();
+
+    [RelayCommand]
+    private async Task RetryFailedJobsAsync()
+    {
+        var failed = ExportQueue.Where(j => j.Status == ExportTaskStatus.Failed).ToList();
+        foreach (var job in failed)
+            await _queueService.RetryItemAsync(Project, job, AutoSaveProjectSafe);
+    }
+
+    // --- Additional Studio Features: Collage, Metadata Sidecars, Setlist, Reference, Internal Trainer ---
+    [RelayCommand]
+    private async Task GenerateQuickCollageAsync()
+    {
+        if (ActiveSource is null || !File.Exists(ActiveSource.FilePath))
+            return;
+        IsBusy = true;
+        try
+        {
+            Directory.CreateDirectory(OutputDirectory);
+            var outPath = Path.Combine(OutputDirectory, $"{Path.GetFileNameWithoutExtension(ActiveSource.FilePath)}.collage.jpg");
+            var settings = new CollageSettings
+            {
+                Grid = CollageGrid,
+                Theme = CollageTheme,
+                TileWidth = CollageTileWidth,
+                ShowTimestamps = true,
+                ShowHeader = true
+            };
+            using var doc = await _sidecar.GenerateCollageAsync(
+                ActiveSource.FilePath, ActiveSource.WorkspaceDir, outPath, settings,
+                title: SelectedSegment?.Title ?? ActiveSource.DisplayName,
+                artist: SelectedSegment?.Artist,
+                subtitle: EventName);
+            LastCollagePath = doc.RootElement.GetProperty("output").GetString() ?? outPath;
+            StatusBanner = $"Collage generated: {Path.GetFileName(LastCollagePath)}";
+        }
+        catch (Exception ex)
+        {
+            StatusBanner = $"Collage failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportMetadataSidecarAsync(string format)
+    {
+        if (ActiveSource is null || !File.Exists(ActiveSource.FilePath) || string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
+            return;
+        try
+        {
+            Directory.CreateDirectory(OutputDirectory);
+            var reviewedPath = await _sidecar.ReviewAndSaveAsync(
+                ActiveSource.FilePath, ActiveSource.WorkspaceDir, ActiveSource.Segments,
+                ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
+            var ext = format switch { "chapters-xml" => ".chapters.xml", "edl" => ".edl", _ => ".csv" };
+            var dest = Path.Combine(OutputDirectory, $"{Path.GetFileNameWithoutExtension(ActiveSource.FilePath)}{ext}");
+            await _sidecar.ExportMetadataSidecarAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, dest, format);
+            StatusBanner = $"Exported {format.ToUpperInvariant()} -> {Path.GetFileName(dest)}";
+        }
+        catch (Exception ex)
+        {
+            StatusBanner = $"Metadata export error: {ex.Message}";
+        }
+    }
+
+    public async Task ImportSetlistCsvAsync(string csvPath)
+    {
+        if (ActiveSource is null || !File.Exists(csvPath))
+            return;
+        try
+        {
+            if (File.Exists(ActiveSource.FilePath) && !string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
+            {
+                var reviewedPath = await _sidecar.ReviewAndSaveAsync(
+                    ActiveSource.FilePath, ActiveSource.WorkspaceDir, ActiveSource.Segments,
+                    ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
+                using var doc = await _sidecar.ReconcileSetlistAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, csvPath);
+                var r = doc.RootElement;
+                SetlistSummary = $"Matched: {r.GetProperty("matched_count").GetInt32()} · Missing: {r.GetProperty("missing_count").GetInt32()} · Extra: {r.GetProperty("extra_count").GetInt32()}";
+                StatusBanner = $"Setlist reconciled — {SetlistSummary}";
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusBanner = $"Setlist import error: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task SaveSelectedAudioReferenceAsync()
+    {
+        if (ActiveSource is null || SelectedSegment is null || !File.Exists(ActiveSource.FilePath))
+            return;
+        try
+        {
+            var reviewedPath = await _sidecar.ReviewAndSaveAsync(
+                ActiveSource.FilePath, ActiveSource.WorkspaceDir, ActiveSource.Segments,
+                ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
+            var refDir = Path.Combine(OutputDirectory, $"ref-{SelectedSegment.Id}-{DateTime.UtcNow:HHmmss}");
+            await _sidecar.SaveAudioReferenceAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, SelectedSegment.Id, refDir);
+            StatusBanner = $"Saved reusable audio reference -> {refDir}";
+        }
+        catch (Exception ex)
+        {
+            StatusBanner = $"Reference save error: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task ExportInternalTrainingDatasetAsync()
+    {
+        if (!Edition.EnableModelTrainingTools || ActiveSource is null || !File.Exists(ActiveSource.FilePath))
+            return;
+        IsBusy = true;
+        try
+        {
+            var targetDir = string.IsNullOrWhiteSpace(InternalDatasetOutputDir)
+                ? Path.Combine(OutputDirectory, $"dataset-{DateTime.UtcNow:yyyyMMdd-HHmmss}")
+                : InternalDatasetOutputDir;
+            var reviewedPath = await _sidecar.ReviewAndSaveAsync(
+                ActiveSource.FilePath, ActiveSource.WorkspaceDir, ActiveSource.Segments,
+                ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
+            using var res = await _sidecar.ExportTrainingDatasetAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, targetDir);
+            var count = res.RootElement.GetProperty("samples").GetInt32();
+            StatusBanner = $"[INTERNAL] Exported {count} labeled frames to {targetDir}";
+        }
+        catch (Exception ex)
+        {
+            StatusBanner = $"Dataset export error: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public void SaveProjectTo(string path)
+    {
+        _projectFilePath = path;
+        Project.EventName = EventName;
+        Project.BroadcastDate = BroadcastDate;
+        Project.ProgramPreset = SelectedProgramPreset;
+        Project.OutputDirectory = OutputDirectory;
+        Project.FilenameTemplate = FilenameTemplate;
+        Project.ReleaseTag = ReleaseTag;
+        Project.VideoCodec = SelectedVideoCodec;
+        Project.AudioCodec = SelectedAudioCodec;
+        Project.ActiveSourceId = ActiveSource?.Id;
+        Project.Collage = new CollageSettings
+        {
+            AutoGenerateAfterExport = AutoGenerateCollage,
+            Grid = CollageGrid,
+            Theme = CollageTheme,
+            TileWidth = CollageTileWidth
+        };
+        Project.ExportQueue = ExportQueue.ToList();
+        ProjectStorage.Save(Project, path);
+        StatusBanner = $"Saved project -> {Path.GetFileName(path)}";
+    }
+
+    public void OpenProjectFrom(string path)
+    {
+        var loaded = ProjectStorage.Load(path);
+        _projectFilePath = path;
+        Project = loaded;
+        EventName = loaded.EventName;
+        BroadcastDate = loaded.BroadcastDate;
+        SelectedProgramPreset = loaded.ProgramPreset;
+        OutputDirectory = loaded.OutputDirectory;
+        FilenameTemplate = loaded.FilenameTemplate;
+        ReleaseTag = loaded.ReleaseTag;
+        SelectedVideoCodec = loaded.VideoCodec;
+        SelectedAudioCodec = loaded.AudioCodec;
+        AutoGenerateCollage = loaded.Collage.AutoGenerateAfterExport;
+        CollageGrid = loaded.Collage.Grid;
+        CollageTheme = loaded.Collage.Theme;
+        CollageTileWidth = loaded.Collage.TileWidth;
+
+        Sources.Clear();
+        foreach (var s in loaded.Sources)
+            Sources.Add(s);
+        ExportQueue.Clear();
+        foreach (var q in loaded.ExportQueue)
+            ExportQueue.Add(q);
+
+        ActiveSource = Sources.FirstOrDefault(s => s.Id == loaded.ActiveSourceId) ?? Sources.FirstOrDefault();
+        OnPropertyChanged(nameof(HasSources));
+        StatusBanner = $"Opened project: {Path.GetFileName(path)}";
+    }
+
+    public void SelectSegmentById(string id)
+    {
+        var found = AllSegments.FirstOrDefault(s => s.Id == id);
+        if (found is not null)
+            SelectedSegment = found;
+    }
+
+    private void ApplyTimelineEdit(Func<IReadOnlyList<SegmentItem>, List<SegmentItem>> mutator)
+    {
+        if (ActiveSource is null) return;
+        _undoRedo.Record(ActiveSource.Segments);
+        ActiveSource.Segments = mutator(ActiveSource.Segments);
+        RebuildSegmentViewModels();
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(TimelineSegments));
+        RefreshFilenamePreviews();
+        AutoSaveProjectSafe();
+    }
+
+    private void RebuildSegmentViewModels()
+    {
+        var selectedIds = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Id).ToHashSet();
+        var prevSelectedId = SelectedSegment?.Id;
+
+        AllSegments.Clear();
+        if (ActiveSource is not null)
+        {
+            foreach (var seg in ActiveSource.Segments)
+            {
+                var vm = new SegmentRowViewModel(seg, selectedIds.Contains(seg.Id));
+                vm.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName == nameof(SegmentRowViewModel.IsSelectedForExport))
+                    {
+                        SyncSelectionCounts();
+                        RefreshFilenamePreviews();
+                    }
+                    else if (args.PropertyName is nameof(SegmentRowViewModel.Artist) or nameof(SegmentRowViewModel.Title) or nameof(SegmentRowViewModel.FilenameLabel) or nameof(SegmentRowViewModel.Kind))
+                    {
+                        RefreshFilenamePreviews();
+                    }
+                };
+                AllSegments.Add(vm);
+            }
+        }
+        ApplySegmentFilter();
+        SelectedSegment = AllSegments.FirstOrDefault(s => s.Id == prevSelectedId) ?? AllSegments.FirstOrDefault();
+        SyncSelectionCounts();
+    }
+
+    private void ApplySegmentFilter()
+    {
+        FilteredSegments.Clear();
+        foreach (var row in AllSegments)
+        {
+            var kindOk = SegmentFilterKind == "all" ||
+                         string.Equals(row.Kind, SegmentFilterKind, StringComparison.OrdinalIgnoreCase);
+            var queryOk = string.IsNullOrWhiteSpace(SegmentSearchQuery) ||
+                          row.DisplayTitle.Contains(SegmentSearchQuery, StringComparison.OrdinalIgnoreCase) ||
+                          row.Id.Contains(SegmentSearchQuery, StringComparison.OrdinalIgnoreCase);
+            if (kindOk && queryOk)
+                FilteredSegments.Add(row);
+        }
+        SyncSelectionCounts();
+    }
+
+    private void SyncSelectionCounts()
+    {
+        var total = AllSegments.Count(s => s.IsSelectedForExport);
+        var visible = FilteredSegments.Count(s => s.IsSelectedForExport);
+        TotalSelectedExportCount = total;
+        HiddenSelectedExportCount = Math.Max(0, total - visible);
+        if (ActiveSource is not null)
+            ActiveSource.SelectedClipIds = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Id).ToList();
+    }
+
+    private void RefreshFilenamePreviews()
+    {
+        FilenamePreviews.Clear();
+        if (ActiveSource is null)
+            return;
+        var selected = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Model).ToList();
+        var previews = NamingEngine.PreviewBatch(
+            ActiveSource, selected, SelectedVideoCodec, SelectedAudioCodec,
+            FilenameTemplate, OutputDirectory, BroadcastDate, ReleaseTag, EventName);
+        foreach (var item in previews)
+            FilenamePreviews.Add(item);
+    }
+
+    private void AutoSaveProjectSafe()
+    {
+        if (!string.IsNullOrWhiteSpace(_projectFilePath))
+        {
+            try { SaveProjectTo(_projectFilePath); } catch { }
+        }
+    }
+
+    private static void TryCollectEvidenceTicks(string rawJson, List<double> ticks)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(rawJson);
+            if (doc.RootElement.TryGetProperty("hits", out var hits) && hits.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var h in hits.EnumerateArray())
+                {
+                    if (h.TryGetProperty("seconds", out var s) && s.TryGetDouble(out var sec))
+                        ticks.Add(sec);
+                }
+            }
+        }
+        catch { }
+    }
+
+    private static string SanitizeId(string text)
+    {
+        var chars = text.Where(c => char.IsLetterOrDigit(c) || c == '-' || c == '_').Take(24).ToArray();
+        return chars.Length > 0 ? new string(chars) : "source";
+    }
+
+    [RelayCommand]
+    private void OpenOutputDirectory()
+    {
+        if (string.IsNullOrWhiteSpace(OutputDirectory)) return;
+        Directory.CreateDirectory(OutputDirectory);
+        OpenPathInOs(OutputDirectory);
+    }
+
+    [RelayCommand]
+    private void OpenFilePath(string? path)
+    {
+        if (!string.IsNullOrWhiteSpace(path) && (File.Exists(path) || Directory.Exists(path)))
+            OpenPathInOs(path);
+    }
+
+    private static void OpenPathInOs(string path)
+    {
+        try
+        {
+            if (OperatingSystem.IsMacOS())
+                Process.Start("open", [path]);
+            else if (OperatingSystem.IsWindows())
+                Process.Start(new ProcessStartInfo("explorer", $"\"{path}\"") { UseShellExecute = true });
+            else
+                Process.Start("xdg-open", [path]);
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        _analysisCts?.Cancel();
+        _queueService.CancelCurrentRun();
+        _player.Dispose();
+    }
+}

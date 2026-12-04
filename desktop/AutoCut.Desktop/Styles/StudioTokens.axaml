@@ -1,0 +1,72 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Dark">
+      <Color x:Key="BgCanvasColor">#0B0D12</Color>
+      <Color x:Key="BgSurfaceColor">#121620</Color>
+      <Color x:Key="BgElevatedColor">#1A202E</Color>
+      <Color x:Key="BgHoverColor">#232B3D</Color>
+      <Color x:Key="BorderSubtleColor">#242C3D</Color>
+      <Color x:Key="BorderStrongColor">#354159</Color>
+      <Color x:Key="AccentPrimaryColor">#FF4D6D</Color>
+      <Color x:Key="AccentPrimaryHoverColor">#FF6B85</Color>
+      <Color x:Key="AccentSecondaryColor">#FFB020</Color>
+      <Color x:Key="AccentCyanColor">#38BDF8</Color>
+      <Color x:Key="AccentEmeraldColor">#22C55E</Color>
+      <Color x:Key="AccentVioletColor">#A78BFA</Color>
+      <Color x:Key="AccentDangerColor">#F43F5E</Color>
+      <Color x:Key="TextPrimaryColor">#F4F6FA</Color>
+      <Color x:Key="TextSecondaryColor">#9CA7BC</Color>
+      <Color x:Key="TextMutedColor">#69758C</Color>
+
+      <SolidColorBrush x:Key="BgCanvasBrush" Color="{StaticResource BgCanvasColor}" />
+      <SolidColorBrush x:Key="BgSurfaceBrush" Color="{StaticResource BgSurfaceColor}" />
+      <SolidColorBrush x:Key="BgElevatedBrush" Color="{StaticResource BgElevatedColor}" />
+      <SolidColorBrush x:Key="BgHoverBrush" Color="{StaticResource BgHoverColor}" />
+      <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderSubtleColor}" />
+      <SolidColorBrush x:Key="BorderStrongBrush" Color="{StaticResource BorderStrongColor}" />
+      <SolidColorBrush x:Key="AccentPrimaryBrush" Color="{StaticResource AccentPrimaryColor}" />
+      <SolidColorBrush x:Key="AccentPrimaryHoverBrush" Color="{StaticResource AccentPrimaryHoverColor}" />
+      <SolidColorBrush x:Key="AccentSecondaryBrush" Color="{StaticResource AccentSecondaryColor}" />
+      <SolidColorBrush x:Key="AccentCyanBrush" Color="{StaticResource AccentCyanColor}" />
+      <SolidColorBrush x:Key="AccentEmeraldBrush" Color="{StaticResource AccentEmeraldColor}" />
+      <SolidColorBrush x:Key="AccentVioletBrush" Color="{StaticResource AccentVioletColor}" />
+      <SolidColorBrush x:Key="AccentDangerBrush" Color="{StaticResource AccentDangerColor}" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
+      <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
+    </ResourceDictionary>
+
+    <ResourceDictionary x:Key="Light">
+      <Color x:Key="BgCanvasColor">#F5F7FB</Color>
+      <Color x:Key="BgSurfaceColor">#FFFFFF</Color>
+      <Color x:Key="BgElevatedColor">#EDF1F8</Color>
+      <Color x:Key="BgHoverColor">#E2E8F0</Color>
+      <Color x:Key="BorderSubtleColor">#DCE3EE</Color>
+      <Color x:Key="BorderStrongColor">#B8C4D8</Color>
+      <Color x:Key="AccentPrimaryColor">#E11D48</Color>
+      <Color x:Key="AccentPrimaryHoverColor">#BE123C</Color>
+      <Color x:Key="AccentSecondaryColor">#D97706</Color>
+      <Color x:Key="AccentCyanColor">#0284C7</Color>
+      <SolidColorBrush x:Key="BgCanvasBrush" Color="#F5F7FB" />
+      <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="BgElevatedBrush" Color="#EDF1F8" />
+      <SolidColorBrush x:Key="BgHoverBrush" Color="#E2E8F0" />
+      <SolidColorBrush x:Key="BorderSubtleBrush" Color="#DCE3EE" />
+      <SolidColorBrush x:Key="BorderStrongBrush" Color="#B8C4D8" />
+      <SolidColorBrush x:Key="AccentPrimaryBrush" Color="#E11D48" />
+      <SolidColorBrush x:Key="AccentPrimaryHoverBrush" Color="#BE123C" />
+      <SolidColorBrush x:Key="AccentSecondaryBrush" Color="#D97706" />
+      <SolidColorBrush x:Key="AccentCyanBrush" Color="#0284C7" />
+      <SolidColorBrush x:Key="AccentEmeraldBrush" Color="#16A34A" />
+      <SolidColorBrush x:Key="AccentVioletBrush" Color="#7C3AED" />
+      <SolidColorBrush x:Key="AccentDangerBrush" Color="#DC2626" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#475569" />
+      <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+
+  <FontFamily x:Key="StudioSansFont">Inter, PingFang SC, Apple SD Gothic Neo, Hiragino Sans, Microsoft YaHei UI, Malgun Gothic, Noto Sans CJK SC, sans-serif</FontFamily>
+  <FontFamily x:Key="StudioMonoFont">JetBrains Mono, SF Mono, Menlo, Consolas, monospace</FontFamily>
+</ResourceDictionary>
