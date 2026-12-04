@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Styling;
 using AutoCut.Core.Models;
 
 namespace AutoCut.Desktop.Controls;
@@ -37,22 +38,36 @@ public sealed class StageRibbonTimelineControl : Control
     public static readonly StyledProperty<IReadOnlyList<double>?> EvidenceTicksSecondsProperty =
         AvaloniaProperty.Register<StageRibbonTimelineControl, IReadOnlyList<double>?>(nameof(EvidenceTicksSeconds));
 
-    // Cached static brushes, pens, and single-family typefaces (avoids DirectWrite font-chain scan stalls!)
-    private static readonly SolidColorBrush BgBrush = new(Color.Parse("#0E1118"));
-    private static readonly SolidColorBrush RulerBgBrush = new(Color.Parse("#141925"));
-    private static readonly SolidColorBrush WaveBgBrush = new(Color.Parse("#111622"));
-    private static readonly SolidColorBrush RulerTextBrush = new(Color.Parse("#8A96AC"));
-    private static readonly SolidColorBrush WaveBrush = new(Color.Parse("#38BDF8"), 0.72);
-    private static readonly SolidColorBrush EvidenceBrush = new(Color.Parse("#FFB020"), 0.85);
-    private static readonly SolidColorBrush ChapterBrush = new(Color.Parse("#EDE9FE"), 0.85);
-    private static readonly SolidColorBrush PlayheadBrush = new(Color.Parse("#FFB020"));
-    private static readonly Pen GridPen = new(new SolidColorBrush(Color.Parse("#1E2534")), 1);
-    private static readonly Pen SelectedPen = new(Brushes.White, 1.6);
-    private static readonly Pen PlayheadPen = new(PlayheadBrush, 2);
+    // Cached static brushes for both Dark and Light themes (zero per-frame allocations)
+    private static readonly SolidColorBrush DarkBgBrush = new(Color.Parse("#0E1118"));
+    private static readonly SolidColorBrush DarkRulerBgBrush = new(Color.Parse("#131720"));
+    private static readonly SolidColorBrush DarkWaveBgBrush = new(Color.Parse("#10141D"));
+    private static readonly SolidColorBrush DarkRulerTextBrush = new(Color.Parse("#7F8CA3"));
+    private static readonly Pen DarkGridPen = new(new SolidColorBrush(Color.Parse("#1E2432")), 1);
+    private static readonly Pen DarkSelectedPen = new(Brushes.White, 1.5);
+
+    private static readonly SolidColorBrush LightBgBrush = new(Color.Parse("#F1F4F8"));
+    private static readonly SolidColorBrush LightRulerBgBrush = new(Color.Parse("#E6EBF3"));
+    private static readonly SolidColorBrush LightWaveBgBrush = new(Color.Parse("#F9FAFC"));
+    private static readonly SolidColorBrush LightRulerTextBrush = new(Color.Parse("#4B5563"));
+    private static readonly Pen LightGridPen = new(new SolidColorBrush(Color.Parse("#D4DCE8")), 1);
+    private static readonly Pen LightSelectedPen = new(new SolidColorBrush(Color.Parse("#111827")), 1.6);
+
+    private static readonly SolidColorBrush DarkWaveBrush = new(Color.Parse("#64748B"), 0.85);
+    private static readonly SolidColorBrush LightWaveBrush = new(Color.Parse("#475569"), 0.72);
+    private static readonly SolidColorBrush EvidenceBrush = new(Color.Parse("#E5A00D"), 0.90);
+    private static readonly SolidColorBrush ChapterBrush = new(Color.Parse("#E0F2FE"), 0.85);
+    private static readonly SolidColorBrush PlayheadBrush = new(Color.Parse("#EF4444"));
+    private static readonly Pen PlayheadPen = new(PlayheadBrush, 1.8);
     private static readonly Typeface MonoType = new(FontFamily.Default, FontStyle.Normal, FontWeight.Medium);
     private static readonly Typeface SansBoldType = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
 
     private bool _isDragging;
+
+    public StageRibbonTimelineControl()
+    {
+        ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+    }
 
     static StageRibbonTimelineControl()
     {
@@ -115,15 +130,15 @@ public sealed class StageRibbonTimelineControl : Control
 
     private static Color KindColor(string? kind) => (kind ?? "").ToLowerInvariant() switch
     {
-        "stage" => Color.Parse("#FF4D6D"),
-        "encore" => Color.Parse("#22C55E"),
-        "mc" => Color.Parse("#38BDF8"),
+        "stage" => Color.Parse("#2F81F7"),
+        "encore" => Color.Parse("#10B981"),
+        "mc" => Color.Parse("#0EA5E9"),
         "interview" => Color.Parse("#06B6D4"),
-        "award" => Color.Parse("#FFB020"),
-        "vcr" or "intro" => Color.Parse("#A78BFA"),
-        "ad" => Color.Parse("#9F1239"),
-        "red_carpet" => Color.Parse("#F97316"),
-        _ => Color.Parse("#334155")
+        "award" => Color.Parse("#E5A00D"),
+        "vcr" or "intro" => Color.Parse("#64748B"),
+        "ad" => Color.Parse("#DC2626"),
+        "red_carpet" => Color.Parse("#EA580C"),
+        _ => Color.Parse("#475569")
     };
 
     private static double SafeDuration(double seconds) =>
@@ -137,33 +152,42 @@ public sealed class StageRibbonTimelineControl : Control
         if (!double.IsFinite(w) || !double.IsFinite(h) || w <= 8 || h <= 8)
             return;
 
+        var isLight = ActualThemeVariant == ThemeVariant.Light;
+        var bgBrush = isLight ? LightBgBrush : DarkBgBrush;
+        var rulerBg = isLight ? LightRulerBgBrush : DarkRulerBgBrush;
+        var waveBg = isLight ? LightWaveBgBrush : DarkWaveBgBrush;
+        var rulerText = isLight ? LightRulerTextBrush : DarkRulerTextBrush;
+        var gridPen = isLight ? LightGridPen : DarkGridPen;
+        var waveBrush = isLight ? LightWaveBrush : DarkWaveBrush;
+        var selectedPen = isLight ? LightSelectedPen : DarkSelectedPen;
+
         var totalFrames = Math.Max(1, FrameCount);
         var safeDur = SafeDuration(DurationSeconds);
-        ctx.FillRectangle(BgBrush, new Rect(0, 0, w, h));
+        ctx.FillRectangle(bgBrush, new Rect(0, 0, w, h));
 
-        const double rulerH = 22;
-        var waveTop = rulerH + 4;
-        var waveH = Math.Max(16, (h - rulerH - 12) * 0.34);
-        var ribbonTop = waveTop + waveH + 6;
-        var ribbonH = Math.Max(20, h - ribbonTop - 8);
+        const double rulerH = 20;
+        var waveTop = rulerH + 3;
+        var waveH = Math.Max(16, (h - rulerH - 10) * 0.36);
+        var ribbonTop = waveTop + waveH + 5;
+        var ribbonH = Math.Max(20, h - ribbonTop - 6);
 
         // 1. Time Ruler
-        ctx.FillRectangle(RulerBgBrush, new Rect(0, 0, w, rulerH));
+        ctx.FillRectangle(rulerBg, new Rect(0, 0, w, rulerH));
         var ticks = Math.Clamp((int)(w / 120), 4, 18);
         for (var i = 0; i <= ticks; i++)
         {
             var ratio = (double)i / ticks;
             var x = ratio * w;
-            ctx.DrawLine(GridPen, new Point(x, 0), new Point(x, h));
+            ctx.DrawLine(gridPen, new Point(x, 0), new Point(x, h));
             var sec = ratio * safeDur;
             var label = TimeSpan.FromSeconds(sec).ToString(@"hh\:mm\:ss");
             var ft = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                MonoType, 10, RulerTextBrush);
-            ctx.DrawText(ft, new Point(Math.Max(2, Math.Min(x + 4, w - 58)), 4));
+                MonoType, 10, rulerText);
+            ctx.DrawText(ft, new Point(Math.Max(2, Math.Min(x + 4, w - 58)), 3));
         }
 
         // 2. Audio Waveform Lane
-        ctx.FillRectangle(WaveBgBrush, new Rect(0, waveTop, w, waveH));
+        ctx.FillRectangle(waveBg, new Rect(0, waveTop, w, waveH));
         var peaks = WaveformPeaks;
         if (peaks is { Length: > 0 })
         {
@@ -175,7 +199,7 @@ public sealed class StageRibbonTimelineControl : Control
                 var peak = double.IsFinite(peaks[i]) ? Math.Clamp(peaks[i], 0.0, 1.0) : 0.0;
                 var x = (double)i / peaks.Length * w;
                 var amp = peak * (waveH * 0.45);
-                ctx.FillRectangle(WaveBrush, new Rect(x, midY - amp, barW, Math.Max(1.0, amp * 2)));
+                ctx.FillRectangle(waveBrush, new Rect(x, midY - amp, barW, Math.Max(1.0, amp * 2)));
             }
         }
 
@@ -207,7 +231,7 @@ public sealed class StageRibbonTimelineControl : Control
                 ctx.FillRectangle(fill, rect, 4);
 
                 if (isSelected)
-                    ctx.DrawRectangle(null, SelectedPen, rect, 4, 4);
+                    ctx.DrawRectangle(null, selectedPen, rect, 4, 4);
 
                 if (seg.Chapters is { Count: > 0 })
                 {

@@ -13,7 +13,8 @@ import numpy as np
 from PIL import Image
 
 from .audio import quiet_db, read_envelope, transcribe_window
-from .media import FrameIndex, MediaError, bounded_input, ffmpeg, source_identity, write_json
+from .media import FrameIndex, MediaError, active_hardware_decoder_label, bounded_input, ffmpeg
+from .media import hardware_accel_input_args, source_identity, write_json
 from .ocr import OCR
 from .progress import Progress, emit
 from .program_scene import MIN_INLIERS, MusicBankStudioMatcher
@@ -44,41 +45,93 @@ def title_detail(image: Image.Image) -> np.ndarray:
     return pixels - smooth
 
 
-def prepare_proxy(source: Path, index: FrameIndex, work: Path) -> Path:
+def _run_proxy_ffmpeg(
+    args: list[str], total_seconds: float, progress: Progress | None, accel_label: str,
+    pct_start: float = 16.0, pct_end: float = 55.0,
+) -> None:
+    """Run proxy extraction with live FFmpeg -progress streaming so UI stays responsive."""
+    from time import monotonic
+
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-xerror", "-nostdin", *args]
+    if progress is None:
+        subprocess.run(cmd, check=True)
+        return
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-xerror", "-nostdin", "-progress", "pipe:1", *args]
+    last_emit = monotonic()
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+                raw = line.split("=", 1)[1].strip()
+                if raw.isdigit():
+                    sec = int(raw) / 1_000_000.0
+                    now = monotonic()
+                    if now - last_emit >= 0.45:
+                        last_emit = now
+                        ratio = min(1.0, max(0.0, sec / max(0.1, total_seconds)))
+                        pct = pct_start + (pct_end - pct_start) * ratio
+                        emit(progress, "proxy", "running", percent=round(pct, 1),
+                             processed_seconds=round(sec, 1), total_seconds=round(total_seconds, 1),
+                             accel=accel_label)
+        stderr = proc.stderr.read() if proc.stderr else ""
+        rc = proc.wait()
+        if rc != 0:
+            raise subprocess.CalledProcessError(rc, cmd, output="", stderr=stderr)
+
+
+def prepare_proxy(
+    source: Path, index: FrameIndex, work: Path, *, progress: Progress | None = None,
+    pct_start: float = 16.0, pct_end: float = 55.0,
+) -> Path:
     metadata, frames = work / "proxy.json", work / "frames"
     hardware = hardware_scene_scan(index)
-    settings = {"source": index.media, "video_stream": index.video["index"], "version": 1}
-    if hardware:
-        settings["version"] = 3
+    hw_input = hardware_accel_input_args(index.video)
+    accel_label = active_hardware_decoder_label(index.video)
+    settings = {"source": index.media, "video_stream": index.video["index"], "version": 4 if (hardware or hw_input) else 1}
     if metadata.exists() and json.loads(metadata.read_text(encoding="utf-8")) == settings:
         if (frames / "000000.jpg").is_file():
+            emit(progress, "proxy", "running", percent=round(pct_end, 1), accel=accel_label, cached=True)
             return frames
     frames.mkdir(parents=True, exist_ok=True)
     for file in frames.glob("*.jpg"):
         if re.fullmatch(r"[0-9]{6,}\.jpg", file.name):
             file.unlink()
     args = [
-        "-threads", "5", "-i", str(source), "-map", f"0:{index.video['index']}",
+        "-threads", "2", "-i", str(source), "-map", f"0:{index.video['index']}",
         "-vf", "setpts=PTS-STARTPTS,fps=1,scale=640:360", "-q:v", "4",
         "-threads:v", "2", "-start_number", "0", str(frames / "%06d.jpg"),
     ]
     if hardware:
         accelerated = [
-            "-skip_frame", "nokey", "-hwaccel", "videotoolbox", "-threads", "5",
+            "-skip_frame", "nokey", "-hwaccel", "videotoolbox", "-threads", "2",
             "-hwaccel_output_format", "videotoolbox_vld", "-i", str(source),
             "-map", f"0:{index.video['index']}",
             "-vf", f"setpts=PTS-STARTPTS,fps=1,{hardware_scale(index, 640, 360)}",
             "-q:v", "4", "-threads:v", "2", "-start_number", "0", str(frames / "%06d.jpg"),
         ]
         try:
-            ffmpeg(*accelerated)
+            _run_proxy_ffmpeg(accelerated, index.duration, progress, accel_label, pct_start, pct_end)
         except subprocess.CalledProcessError:
             for file in frames.glob("*.jpg"):
                 if re.fullmatch(r"[0-9]{6,}\.jpg", file.name):
                     file.unlink()
-            ffmpeg(*args)
+            _run_proxy_ffmpeg(args, index.duration, progress, "CPU", pct_start, pct_end)
+    elif hw_input:
+        # Use GPU hardware decode (VideoToolbox / D3D11VA / VA-API) with capped 2 threads to avoid pegging CPU.
+        accelerated = [
+            *hw_input, "-threads", "2", "-i", str(source), "-map", f"0:{index.video['index']}",
+            "-vf", "setpts=PTS-STARTPTS,fps=1,scale=640:360", "-q:v", "4",
+            "-threads:v", "2", "-start_number", "0", str(frames / "%06d.jpg"),
+        ]
+        try:
+            _run_proxy_ffmpeg(accelerated, index.duration, progress, accel_label, pct_start, pct_end)
+        except subprocess.CalledProcessError:
+            for file in frames.glob("*.jpg"):
+                if re.fullmatch(r"[0-9]{6,}\.jpg", file.name):
+                    file.unlink()
+            _run_proxy_ffmpeg(args, index.duration, progress, "CPU", pct_start, pct_end)
     else:
-        ffmpeg(*args)
+        _run_proxy_ffmpeg(args, index.duration, progress, "CPU", pct_start, pct_end)
     if source_identity(source) != index.media:
         raise MediaError("Source changed during the scan.")
     write_json(metadata, settings)
@@ -634,19 +687,19 @@ def analyze_music_bank(
     speech_model: Path | None = None, vision: StageCardModel | None = None, progress: Progress | None = None,
 ) -> dict:
     ocr = ocr or OCR(work)
-    emit(progress, "proxy", "started")
-    frames = prepare_proxy(source, index, work)
-    emit(progress, "proxy", "finished")
+    emit(progress, "proxy", "started", percent=16.0, accel=active_hardware_decoder_label(index.video))
+    frames = prepare_proxy(source, index, work, progress=progress, pct_start=16.0, pct_end=52.0)
+    emit(progress, "proxy", "finished", percent=52.0)
     cards, title_graphics, palettes = scan_graphics(frames, vision, progress)
-    emit(progress, "ocr", "started", scope="title")
+    emit(progress, "ocr", "started", scope="title", percent=66.0)
     reads, halves = read_song_card(frames, work, cards, ocr)
-    emit(progress, "ocr", "finished", scope="title", title_reads=len(reads), half_reads=len(halves))
-    emit(progress, "audio", "started")
+    emit(progress, "ocr", "finished", scope="title", title_reads=len(reads), half_reads=len(halves), percent=72.0)
+    emit(progress, "audio", "started", percent=73.0)
     envelope = read_envelope(source, index, work) if cards else np.array([])
-    emit(progress, "audio", "finished", windows=len(envelope))
+    emit(progress, "audio", "finished", windows=len(envelope), percent=78.0)
     studio = MusicBankStudioMatcher()
     candidates = []
-    emit(progress, "boundaries", "started", total_stages=len(cards))
+    emit(progress, "boundaries", "started", total_stages=len(cards), percent=79.0)
     for number, (start, stop) in enumerate(cards, 1):
         texts = Counter(
             " ".join(line["text"] for line in reads.get(sec, []))
@@ -706,8 +759,13 @@ def analyze_music_bank(
             "end_search_near_source_end": near_source_end,
         })
         emit(progress, "boundaries", "running", clip_id=candidates[-1]["id"],
+             percent=round(79.0 + 18.0 * (number / max(1, len(cards))), 1),
              start_search_seconds=[search_first, search_last], end_search_seconds=end_search,
-             stages_examined=number, total_stages=len(cards))
+             stages_examined=number, total_stages=len(cards),
+             partial_candidates=[{
+                 "id": c["id"], "kind": c["kind"], "title": c.get("title"), "artist": c.get("artist"),
+                 "suggested_start_frame": c["suggested_start_frame"], "suggested_end_frame": c["suggested_end_frame"],
+             } for c in candidates if c.get("suggested_start_frame") is not None and c.get("suggested_end_frame") is not None])
     for stage, following in zip(candidates, candidates[1:]):
         window = stage["end_search_seconds"]
         next_start = following["suggested_start_frame"]

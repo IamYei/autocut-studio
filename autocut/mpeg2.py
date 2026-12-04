@@ -147,13 +147,25 @@ def export_smart(
                 body_stop = scan_copy_range(media, index, start, body_start, body_limit, mux)
                 add_edge(body_stop, end, "tail")
 
-        filters, maps = audio_filters(index, start, end, streams)
-        audio = ["-filter_complex", ";".join(filters), *maps, *audio_options] if filters else []
-        ffmpeg(
-            *bounded_input(source, index, start, end),
-            "-i", str(video_path), "-map", "1:v:0", "-c:v", "copy",
-            *audio, "-avoid_negative_ts", "disabled", str(output_path),
-        )
+        if audio_codec == "copy" and streams:
+            start_sec = index.seconds(start)
+            dur_sec = max(0.01, index.seconds(end) - start_sec)
+            audio_maps = []
+            for s_idx in streams:
+                audio_maps.extend(("-map", f"0:{s_idx}"))
+            ffmpeg(
+                "-ss", f"{start_sec:.6f}", "-t", f"{dur_sec:.6f}", "-i", str(source),
+                "-i", str(video_path), "-map", "1:v:0", "-c:v", "copy",
+                *audio_maps, *audio_options, "-avoid_negative_ts", "make_zero", str(output_path),
+            )
+        else:
+            filters, maps = audio_filters(index, start, end, streams)
+            audio = ["-filter_complex", ";".join(filters), *maps, *audio_options] if filters else []
+            ffmpeg(
+                *bounded_input(source, index, start, end),
+                "-i", str(video_path), "-map", "1:v:0", "-c:v", "copy",
+                *audio, "-avoid_negative_ts", "disabled", str(output_path),
+            )
         details = validate_export(output_path, index, start, end, len(streams), audio_codec)
         if source_identity(source) != index.media:
             raise MediaError("Source changed during export.")

@@ -190,12 +190,24 @@ def export_smart(
             if order != end - start:
                 raise MediaError("HEVC assembly returned an unexpected picture count.")
 
-        filters, maps = audio_filters(index, start, end, tracks)
-        audio = ["-filter_complex", ";".join(filters), *maps, *audio_options] if filters else []
-        ffmpeg(
-            *bounded_input(source, index, start, end, preroll=2), "-i", str(video),
-            "-map", "1:v:0", "-c:v", "copy", *audio, "-avoid_negative_ts", "disabled", str(result),
-        )
+        if audio_codec == "copy" and tracks:
+            start_sec = index.seconds(start)
+            dur_sec = max(0.01, index.seconds(end) - start_sec)
+            audio_maps = []
+            for s_idx in tracks:
+                audio_maps.extend(("-map", f"0:{s_idx}"))
+            ffmpeg(
+                "-ss", f"{start_sec:.6f}", "-t", f"{dur_sec:.6f}", "-i", str(source),
+                "-i", str(video), "-map", "1:v:0", "-c:v", "copy",
+                *audio_maps, *audio_options, "-avoid_negative_ts", "make_zero", str(result),
+            )
+        else:
+            filters, maps = audio_filters(index, start, end, tracks)
+            audio = ["-filter_complex", ";".join(filters), *maps, *audio_options] if filters else []
+            ffmpeg(
+                *bounded_input(source, index, start, end, preroll=2), "-i", str(video),
+                "-map", "1:v:0", "-c:v", "copy", *audio, "-avoid_negative_ts", "disabled", str(result),
+            )
         details = validate_export(result, index, start, end, len(tracks), audio_codec, hardware=True)
         if source_identity(source) != index.media:
             raise MediaError("Source changed during export.")

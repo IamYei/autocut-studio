@@ -206,7 +206,20 @@ public static partial class NamingEngine
             ? (source.IsInterlaced ? "1080i" : "1080p")
             : source.ResolutionLabel;
         var codecLabel = CodecLabels.TryGetValue(codec, out var mapped) ? mapped : codec.ToUpperInvariant();
-        var audio = string.IsNullOrWhiteSpace(audioCodec) || source.NoAudio ? "" : audioCodec.ToUpperInvariant();
+        string audio;
+        if (string.IsNullOrWhiteSpace(audioCodec) || source.NoAudio)
+        {
+            audio = "";
+        }
+        else if (audioCodec.Equals("copy", StringComparison.OrdinalIgnoreCase))
+        {
+            var primary = source.AudioStreams.FirstOrDefault(a => a.Enabled) ?? source.AudioStreams.FirstOrDefault();
+            audio = !string.IsNullOrWhiteSpace(primary?.CodecName) ? primary.CodecName.ToUpperInvariant() : "COPY";
+        }
+        else
+        {
+            audio = audioCodec.ToUpperInvariant();
+        }
         var tag = releaseTag?.Trim() ?? "";
 
         var fields = new Dictionary<string, string>(StringComparer.Ordinal)

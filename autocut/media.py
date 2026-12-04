@@ -17,7 +17,33 @@ from fractions import Fraction
 from pathlib import Path
 from unicodedata import normalize
 
-AUDIO_CODECS = ("flac", "aac")
+AUDIO_CODECS = ("copy", "aac", "flac")
+
+
+def hardware_accel_input_args(video: dict | None = None) -> list[str]:
+    """Return platform-native hardware decode flags for FFmpeg (VideoToolbox / D3D11VA / VA-API)."""
+    codec = str((video or {}).get("codec_name") or "").lower()
+    if codec and codec not in {"h264", "hevc", "mpeg2video", "vp9", "av1", "prores", "mpeg4"}:
+        return []
+    if sys.platform == "darwin":
+        if codec in {"", "h264", "hevc", "mpeg2video", "prores", "vp9", "av1"}:
+            return ["-hwaccel", "videotoolbox"]
+        return []
+    if os.name == "nt":
+        return ["-hwaccel", "d3d11va"]
+    return ["-hwaccel", "auto"]
+
+
+def active_hardware_decoder_label(video: dict | None = None) -> str:
+    args = hardware_accel_input_args(video)
+    if len(args) >= 2:
+        name = args[1]
+        if name == "videotoolbox":
+            return "VideoToolbox (Metal)"
+        if name == "d3d11va":
+            return "D3D11VA (GPU)"
+        return "VA-API / Auto"
+    return "CPU"
 
 
 def publish_file(source: Path, destination: Path) -> None:
@@ -141,13 +167,32 @@ class FrameIndex:
         }
 
 
-def decode_packet_index(source: Path, video: dict) -> tuple[list[int], list[int], int]:
+def decode_packet_index(
+    source: Path, video: dict, *, relaxed: bool = False, progress=None,
+) -> tuple[list[int], list[int], int]:
     """Index one-frame-per-packet video without decoding compressed picture data."""
+    from time import monotonic
+
+    from .progress import emit
+
     args = [
         "ffprobe", "-v", "error", "-select_streams", str(video["index"]),
         "-show_packets", "-show_entries", "packet=pts,duration,flags",
         "-of", "compact=p=0:nk=0", str(source),
     ]
+    fps = _parse_fps(video)
+    est_dur = 0.0
+    for key in ("duration",):
+        try:
+            v = float(video.get(key) or 0)
+            if v > 0:
+                est_dur = v
+                break
+        except (TypeError, ValueError):
+            pass
+    est_frames = max(1, int(round(est_dur * fps))) if est_dur > 0 else 0
+    last_emit = monotonic()
+
     packets = []
     with subprocess.Popen(args, stdout=subprocess.PIPE, text=True) as process:
         try:
@@ -156,18 +201,29 @@ def decode_packet_index(source: Path, video: dict) -> tuple[list[int], list[int]
                 if not fields:
                     continue
                 if "pts" not in fields:
+                    if relaxed:
+                        continue
                     raise MediaError(
                         f"Video stream {video['index']} packet {len(packets)} has no presentation timestamp."
                     )
                 try:
                     pts = int(fields["pts"])
                 except (KeyError, ValueError) as exc:
+                    if relaxed:
+                        continue
                     raise MediaError(
                         f"Video stream {video['index']} packet {len(packets)} has no presentation timestamp."
                     ) from exc
                 duration = fields.get("duration", "")
                 packet_duration = int(duration) if duration.isdecimal() else 0
                 packets.append((pts, fields.get("flags", ""), packet_duration))
+                if progress is not None and len(packets) % 1500 == 0:
+                    now = monotonic()
+                    if now - last_emit >= 0.4:
+                        last_emit = now
+                        pct = min(14.0, 2.0 + 12.0 * (len(packets) / est_frames)) if est_frames > 0 else 6.0
+                        emit(progress, "index", "running", percent=round(pct, 1),
+                             processed_frames=len(packets), total_frames=est_frames)
         except BaseException:
             process.terminate()
             raise
@@ -176,12 +232,20 @@ def decode_packet_index(source: Path, video: dict) -> tuple[list[int], list[int]
     if not packets:
         raise MediaError("The selected video stream has no timestamped packets.")
     packets.sort(key=lambda packet: packet[0])
+    if relaxed:
+        deduped = []
+        last_pts = None
+        for pkt in packets:
+            if pkt[0] != last_pts:
+                deduped.append(pkt)
+                last_pts = pkt[0]
+        packets = deduped
     points = [packet[0] for packet in packets]
     if any(stop <= start for start, stop in zip(points, points[1:])):
         raise MediaError("Video packets contain repeated or non-monotonic presentation timestamps.")
     keyframes = [frame for frame, packet in enumerate(packets) if "K" in packet[1]]
     last_duration = packets[-1][2]
-    if any("D" in flags or "C" in flags for _, flags, _ in packets):
+    if not relaxed and any("D" in flags or "C" in flags for _, flags, _ in packets):
         raise MediaError("Video packet flags require decoder verification.")
     if not last_duration and len(points) > 1:
         last_duration = points[-1] - points[-2]
@@ -190,24 +254,38 @@ def decode_packet_index(source: Path, video: dict) -> tuple[list[int], list[int]
         if not rate:
             raise MediaError("The duration of the final frame is unavailable.")
         last_duration = max(1, round(1 / rate / Fraction(video["time_base"])))
-    reported_frames = video.get("nb_frames")
-    if reported_frames and reported_frames.isdecimal() and int(reported_frames) != len(points):
-        raise MediaError("Container packet count does not match its reported frame count.")
-    duration = video.get("duration_ts")
-    rate = Fraction(video.get("avg_frame_rate", "0/1"))
-    if duration is not None and str(duration).isdecimal() and rate:
-        expected_frames = round(int(duration) * float(Fraction(video["time_base"]) * rate))
-        if expected_frames and abs(expected_frames - len(points)) > max(2, len(points) * 0.001):
-            raise MediaError("Container packet count differs from its duration and frame rate.")
+    if not relaxed:
+        reported_frames = video.get("nb_frames")
+        if reported_frames and reported_frames.isdecimal() and int(reported_frames) != len(points):
+            raise MediaError("Container packet count does not match its reported frame count.")
+        duration = video.get("duration_ts")
+        rate = Fraction(video.get("avg_frame_rate", "0/1"))
+        if duration is not None and str(duration).isdecimal() and rate:
+            expected_frames = round(int(duration) * float(Fraction(video["time_base"]) * rate))
+            if expected_frames and abs(expected_frames - len(points)) > max(2, len(points) * 0.001):
+                raise MediaError("Container packet count differs from its duration and frame rate.")
     return points, keyframes, points[-1] + last_duration
 
 
-def decode_index(source: Path, video: dict) -> tuple[list[int], list[int], int]:
+def decode_index(source: Path, video: dict, *, progress=None) -> tuple[list[int], list[int], int]:
+    from time import monotonic
+
+    from .progress import emit
+
     args = [
-        "ffprobe", "-v", "error", "-threads", "5", "-select_streams", str(video["index"]),
+        "ffprobe", "-v", "error", "-threads", "2", "-select_streams", str(video["index"]),
         "-show_frames", "-show_entries", "frame=best_effort_timestamp,duration,key_frame",
         "-of", "compact=p=0:nk=0", str(source),
     ]
+    fps = _parse_fps(video)
+    est_dur = 0.0
+    try:
+        est_dur = float(video.get("duration") or 0)
+    except (TypeError, ValueError):
+        est_dur = 0.0
+    est_frames = max(1, int(round(est_dur * fps))) if est_dur > 0 else 0
+    last_emit = monotonic()
+
     points, keyframes = [], []
     last_duration = 0
     with subprocess.Popen(args, stdout=subprocess.PIPE, text=True) as process:
@@ -227,6 +305,13 @@ def decode_index(source: Path, video: dict) -> tuple[list[int], list[int], int]:
                 points.append(pts)
                 duration = fields.get("duration", "")
                 last_duration = int(duration) if duration.isdecimal() else 0
+                if progress is not None and len(points) % 300 == 0:
+                    now = monotonic()
+                    if now - last_emit >= 0.5:
+                        last_emit = now
+                        pct = min(14.5, 2.0 + 12.5 * (len(points) / est_frames)) if est_frames > 0 else 8.0
+                        emit(progress, "index", "running", percent=round(pct, 1),
+                             processed_frames=len(points), total_frames=est_frames)
         except BaseException:
             process.terminate()
             raise
@@ -437,7 +522,9 @@ def read_frame_png_fast(
     return subprocess.check_output(args), sec
 
 
-def load_index(source: Path, cache: Path, video_stream: int | None = None) -> FrameIndex:
+def load_index(
+    source: Path, cache: Path, video_stream: int | None = None, *, progress=None,
+) -> FrameIndex:
     identity = source_identity(source)
     if cache.exists():
         stored = json.loads(cache.read_text(encoding="utf-8"))
@@ -455,14 +542,23 @@ def load_index(source: Path, cache: Path, video_stream: int | None = None) -> Fr
         raise MediaError("No matching video stream.")
     audio = [s for s in info["streams"] if s["codec_type"] == "audio"]
     video["source_origin"] = info.get("format", {}).get("start_time", video.get("start_time", "0"))
+    if not video.get("duration") and info.get("format", {}).get("duration"):
+        video["duration"] = info["format"]["duration"]
     indexed = None
     formats = set(info.get("format", {}).get("format_name", "").split(","))
-    if (formats & {"matroska", "mp4", "mov"}) and video.get("codec_name") in {"hevc", "h264", "av1"}:
+    codec_name = video.get("codec_name")
+    if (formats & {"matroska", "mp4", "mov"}) and codec_name in {"hevc", "h264", "av1", "mpeg2video"}:
         try:
-            indexed = decode_packet_index(source, video)
+            indexed = decode_packet_index(source, video, relaxed=False, progress=progress)
         except MediaError:
             pass
-    pts, keyframes, end_pts = indexed if indexed is not None else decode_index(source, video)
+    elif (formats & {"mpegts"}) and codec_name in {"hevc", "h264", "av1", "mpeg2video"}:
+        # Fast packet-header scan for broadcast transport streams (avoids multi-minute CPU full-decode).
+        try:
+            indexed = decode_packet_index(source, video, relaxed=True, progress=progress)
+        except MediaError:
+            pass
+    pts, keyframes, end_pts = indexed if indexed is not None else decode_index(source, video, progress=progress)
     if source_identity(source) != identity:
         raise MediaError("Source changed during frame indexing.")
     result = FrameIndex(identity, video, audio, pts, keyframes, end_pts)
@@ -686,11 +782,12 @@ def validate_export(
             raise MediaError(f"Output did not preserve source field order ({field_order}).")
     audio = [s for s in output["streams"] if s["codec_type"] == "audio"]
     if len(audio) != tracks or any(
-        s["codec_name"] != audio_codec or int(s.get("nb_read_frames", 0)) == 0 for s in audio
+        (audio_codec != "copy" and s["codec_name"] != audio_codec) or int(s.get("nb_read_frames", 0)) == 0
+        for s in audio
     ):
         raise MediaError("Output audio track count, codec or decoded data does not match the plan.")
     expected_duration = index.seconds(end) - index.seconds(start)
-    if abs(float(output["format"]["duration"]) - expected_duration) > 0.045:
+    if abs(float(output["format"]["duration"]) - expected_duration) > (0.15 if audio_codec == "copy" else 0.045):
         raise MediaError("Output duration differs from the requested frame range.")
     return {
         "video_codec": video["codec_name"], "audio_codecs": [s["codec_name"] for s in audio],
@@ -720,7 +817,18 @@ def export_exact(
         f"setpts=PTS-{first}[v]"
     ]
     maps = ["-map", "[v]"]
-    audio_plan, audio_maps = audio_filters(index, start, end, audio_streams)
+    audio_copy = effective_audio_codec == "copy" and bool(audio_streams)
+    audio_copy_inputs: list[str] = []
+    if audio_copy:
+        start_sec = index.seconds(start)
+        dur_sec = max(0.01, index.seconds(end) - start_sec)
+        audio_copy_inputs = ["-ss", f"{start_sec:.6f}", "-t", f"{dur_sec:.6f}", "-i", str(source)]
+        audio_plan = []
+        audio_maps = []
+        for stream_id in audio_streams:
+            audio_maps.extend(("-map", f"1:{stream_id}"))
+    else:
+        audio_plan, audio_maps = audio_filters(index, start, end, audio_streams)
 
     field_order = index.video.get("field_order", "unknown")
     interlaced = field_order in {"tt", "bb", "tb", "bt"}
@@ -745,6 +853,7 @@ def export_exact(
     destination.parent.mkdir(parents=True, exist_ok=True)
     ext = destination.suffix.lower()
     mux_flags = ["-movflags", "+faststart"] if ext in {".mp4", ".mov"} else []
+    meta_input_idx = 2 if audio_copy else 1
     with tempfile.TemporaryDirectory(prefix=".autocut-export-", dir=destination.parent) as directory:
         temporary = Path(directory) / f"export{ext}"
         meta_inputs: list[str] = []
@@ -758,9 +867,9 @@ def export_exact(
                 build_ffmetadata(seg_stub, chapters=chapters), encoding="utf-8",
             )
             meta_inputs = ["-i", str(meta_path)]
-            meta_maps = ["-map_metadata", "1", "-map_chapters", "1"]
+            meta_maps = ["-map_metadata", str(meta_input_idx), "-map_chapters", str(meta_input_idx)]
         ffmpeg(
-            *input_options, *bounded_input(source, index, start, end), *meta_inputs,
+            *input_options, *bounded_input(source, index, start, end), *audio_copy_inputs, *meta_inputs,
             "-filter_complex_threads", "2", "-filter_complex", ";".join(filters + audio_plan),
             *maps, *audio_maps, *encode, *(audio_options if audio_maps else []),
             "-threads:v", "4", "-fps_mode:v", "passthrough",

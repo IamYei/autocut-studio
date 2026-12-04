@@ -12,77 +12,78 @@
         MinWidth="1120" MinHeight="720"
         DragDrop.AllowDrop="True">
 
-  <Grid RowDefinitions="46,*,26">
-    <!-- SLEEK 46px STUDIO TOP BAR -->
-    <Border Grid.Row="0" Background="{DynamicResource BgSurfaceBrush}"
+  <Grid RowDefinitions="42,*,26">
+    <!-- SLEEK 42px PRO-NLE TOP BAR (FLAT UNDERLINE TABS + QUICK OPEN) -->
+    <Border Grid.Row="0" Background="{DynamicResource BgSubtleBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
             Padding="14,0">
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <!-- Brand + Compact Stage Tabs on Left -->
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-            <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource AccentPrimaryBrush}">
-              <PathIcon Data="{StaticResource IconFilm}" Width="13" Height="13" Foreground="White" />
+        <!-- Brand + Flat Underline Stage Navigation -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="16" VerticalAlignment="Stretch">
+          <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+            <Border Width="22" Height="22" CornerRadius="5" Background="{DynamicResource AccentPrimaryBrush}">
+              <PathIcon Data="{StaticResource IconFilm}" Width="12" Height="12" Foreground="White" />
             </Border>
-            <TextBlock Text="AutoCut" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
-            <Border CornerRadius="4" Padding="5,1" Background="{DynamicResource BgElevatedBrush}"
-                    BorderBrush="{DynamicResource AccentPrimaryBrush}" BorderThickness="1" VerticalAlignment="Center">
-              <TextBlock Text="{Binding Edition.BadgeText}" FontSize="9.5" FontWeight="Bold"
-                         Foreground="{DynamicResource AccentPrimaryBrush}" />
+            <TextBlock Text="AutoCut" FontSize="13.5" FontWeight="Bold" VerticalAlignment="Center" />
+            <Border CornerRadius="3" Padding="5,1" Background="{DynamicResource BgElevatedBrush}"
+                    BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Edition.BadgeText}" FontSize="9" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TextSecondaryBrush}" />
             </Border>
           </StackPanel>
 
-          <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-            <Button Classes="StageTab" Classes.Active="{Binding IsSourceStage}" Padding="11,5" FontSize="12.5"
-                    Command="{Binding SwitchStageCommand}" CommandParameter="Source"
-                    Content="{Binding Loc[Stage.Source]}" />
-            <Button Classes="StageTab" Classes.Active="{Binding IsCutStage}" Padding="11,5" FontSize="12.5"
+          <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Stretch">
+            <Button Classes="StageTab" Classes.Active="{Binding IsCutStage}"
                     Command="{Binding SwitchStageCommand}" CommandParameter="Cut"
                     Content="{Binding Loc[Stage.Cut]}" />
-            <Button Classes="StageTab" Classes.Active="{Binding IsOutputSetupStage}" Padding="11,5" FontSize="12.5"
+            <Button Classes="StageTab" Classes.Active="{Binding IsSourceStage}"
+                    Command="{Binding SwitchStageCommand}" CommandParameter="Source"
+                    Content="{Binding Loc[Stage.Source]}" />
+            <Button Classes="StageTab" Classes.Active="{Binding IsOutputSetupStage}"
                     Command="{Binding SwitchStageCommand}" CommandParameter="OutputSetup"
                     Content="{Binding Loc[Stage.OutputSetup]}" />
-            <Button Classes="StageTab" Classes.Active="{Binding IsOutputStage}" Padding="11,5" FontSize="12.5"
+            <Button Classes="StageTab" Classes.Active="{Binding IsOutputStage}"
                     Command="{Binding SwitchStageCommand}" CommandParameter="Output"
                     Content="{Binding Loc[Stage.Output]}" />
           </StackPanel>
         </StackPanel>
 
         <!-- Right Compact Utility Controls -->
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Button Classes="StudioTool" Padding="9,4" Click="OnOpenProjectClick" ToolTip.Tip="{Binding Loc[TopBar.OpenProject]}">
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+          <Button Classes="StudioTool" Padding="10,4" Click="OnOpenVideoClick" ToolTip.Tip="{Binding Loc[TopBar.OpenVideo]}">
             <StackPanel Orientation="Horizontal" Spacing="5">
-              <PathIcon Data="{StaticResource IconFolder}" Width="13" Height="13" />
-              <TextBlock Text="{Binding Loc[TopBar.OpenProject]}" FontSize="11.5" />
+              <PathIcon Data="{StaticResource IconFolder}" Width="12" Height="12" Foreground="{DynamicResource AccentPrimaryBrush}" />
+              <TextBlock Text="{Binding Loc[TopBar.OpenVideo]}" FontSize="11.5" FontWeight="Medium" />
             </StackPanel>
           </Button>
-          <Button Classes="StudioTool" Padding="9,4" Click="OnSaveProjectClick" ToolTip.Tip="{Binding Loc[TopBar.SaveProject]}">
-            <StackPanel Orientation="Horizontal" Spacing="5">
-              <PathIcon Data="{StaticResource IconSave}" Width="13" Height="13" />
-              <TextBlock Text="{Binding Loc[TopBar.SaveProject]}" FontSize="11.5" />
-            </StackPanel>
+          <Button Classes="GhostTool" Padding="7,4" Click="OnOpenProjectClick" ToolTip.Tip="{Binding Loc[TopBar.OpenProject]}">
+            <TextBlock Text="{Binding Loc[TopBar.OpenProject]}" FontSize="11.5" />
           </Button>
-          <Button Classes="StudioTool" Padding="8,4" Command="{Binding ToggleDiagnosticsCommand}"
+          <Button Classes="GhostTool" Padding="7,4" Click="OnSaveProjectClick" ToolTip.Tip="{Binding Loc[TopBar.SaveProject]}">
+            <PathIcon Data="{StaticResource IconSave}" Width="13" Height="13" />
+          </Button>
+          <Border Width="1" Height="16" Background="{DynamicResource BorderSubtleBrush}" Margin="2,0" />
+          <Button Classes="GhostTool" Padding="7,4" Command="{Binding ToggleDiagnosticsCommand}"
                   ToolTip.Tip="{Binding Loc[TopBar.Diagnostics]}">
-            <PathIcon Data="{StaticResource IconCpu}" Width="14" Height="14" />
+            <PathIcon Data="{StaticResource IconCpu}" Width="13" Height="13" />
           </Button>
           <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}"
-                    Width="94" FontSize="11.5">
+                    Width="88" FontSize="11" Padding="6,2">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="loc:LanguageOption">
                 <TextBlock Text="{Binding NativeName}" />
               </DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <Button Classes="StudioTool" Padding="8,4" Command="{Binding ToggleThemeCommand}"
+          <Button Classes="GhostTool" Padding="7,4" Command="{Binding ToggleThemeCommand}"
                   Content="{Binding Loc[TopBar.Theme]}" FontSize="11.5" />
-          <Button Classes="StudioTool" Padding="7,4" Command="{Binding ToggleShortcutsCommand}"
+          <Button Classes="GhostTool" Padding="6,4" Command="{Binding ToggleShortcutsCommand}"
                   ToolTip.Tip="{Binding Loc[TopBar.Shortcuts]}">
-            <PathIcon Data="{StaticResource IconKeyboard}" Width="14" Height="14" />
+            <PathIcon Data="{StaticResource IconKeyboard}" Width="13" Height="13" />
           </Button>
-          <Button Classes="StudioTool" Padding="7,4" Command="{Binding ToggleLicensesCommand}"
+          <Button Classes="GhostTool" Padding="6,4" Command="{Binding ToggleLicensesCommand}"
                   ToolTip.Tip="{Binding Loc[TopBar.Licenses]}">
-            <PathIcon Data="{StaticResource IconShield}" Width="14" Height="14" />
+            <PathIcon Data="{StaticResource IconShield}" Width="13" Height="13" />
           </Button>
         </StackPanel>
       </Grid>
@@ -90,8 +91,8 @@
 
     <!-- MAIN WORKSPACE -->
     <Grid Grid.Row="1">
-      <views:SourceStageView IsVisible="{Binding IsSourceStage}" />
       <views:CutStageView IsVisible="{Binding IsCutStage}" />
+      <views:SourceStageView IsVisible="{Binding IsSourceStage}" />
       <views:OutputSetupStageView IsVisible="{Binding IsOutputSetupStage}" />
       <views:OutputQueueStageView IsVisible="{Binding IsOutputStage}" />
 
@@ -100,21 +101,21 @@
         <Border Classes="StudioCard" Width="600" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
           <StackPanel Spacing="12">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{Binding Loc[TopBar.Shortcuts]}" FontSize="16" FontWeight="Bold" />
+              <TextBlock Text="{Binding Loc[TopBar.Shortcuts]}" FontSize="15" FontWeight="SemiBold" />
               <Button Classes="StudioTool" Command="{Binding ToggleShortcutsCommand}" Content="{Binding Loc[Common.Close]}" />
             </Grid>
             <UniformGrid Columns="2" Rows="6" VerticalAlignment="Top">
-              <TextBlock Text="{Binding Loc[Shortcut.PlayPause]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
-              <TextBlock Text="{Binding Loc[Shortcut.StepFrame]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
-              <TextBlock Text="{Binding Loc[Shortcut.StepSec]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
-              <TextBlock Text="{Binding Loc[Shortcut.InOut]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
-              <TextBlock Text="{Binding Loc[Shortcut.SplitMerge]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
-              <TextBlock Text="{Binding Loc[Shortcut.ChapterLoop]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
-              <TextBlock Text="{Binding Loc[Shortcut.ReviewNav]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
-              <TextBlock Text="{Binding Loc[Shortcut.Undo]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
-              <TextBlock Text="{Binding Loc[Shortcut.Redo]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
-              <TextBlock Text="{Binding Loc[Shortcut.Stages]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
-              <TextBlock Text="{Binding Loc[Shortcut.Help]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.PlayPause]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
+              <TextBlock Text="{Binding Loc[Shortcut.StepFrame]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
+              <TextBlock Text="{Binding Loc[Shortcut.StepSec]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
+              <TextBlock Text="{Binding Loc[Shortcut.InOut]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
+              <TextBlock Text="{Binding Loc[Shortcut.SplitMerge]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
+              <TextBlock Text="{Binding Loc[Shortcut.ChapterLoop]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
+              <TextBlock Text="{Binding Loc[Shortcut.ReviewNav]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
+              <TextBlock Text="{Binding Loc[Shortcut.Undo]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
+              <TextBlock Text="{Binding Loc[Shortcut.Redo]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
+              <TextBlock Text="{Binding Loc[Shortcut.Stages]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
+              <TextBlock Text="{Binding Loc[Shortcut.Help]}" Margin="0,4" Classes="MonoTimecode" FontSize="11.5" />
             </UniformGrid>
           </StackPanel>
         </Border>
@@ -125,7 +126,7 @@
         <Border Classes="StudioCard" Width="740" MaxHeight="680" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
           <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="10">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-              <TextBlock Text="{Binding Loc[TopBar.Diagnostics]}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Loc[TopBar.Diagnostics]}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
               <Button Classes="StudioTool" Command="{Binding ToggleDiagnosticsCommand}" Content="{Binding Loc[Common.Close]}" />
             </Grid>
 
@@ -150,7 +151,7 @@
                       IsVisible="{Binding IsInstallingDeps}" Content="{Binding Loc[Common.Cancel]}" />
             </Grid>
 
-            <Border Grid.Row="3" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10"
+            <Border Grid.Row="3" Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="10"
                     IsVisible="{Binding IsInstallingDeps}">
               <StackPanel Spacing="6">
                 <Grid ColumnDefinitions="*,Auto">
@@ -158,15 +159,15 @@
                   <TextBlock Grid.Column="1" Text="{Binding InstallPercentText}" Classes="MonoTimecode" FontSize="11.5"
                              Foreground="{DynamicResource AccentEmeraldBrush}" />
                 </Grid>
-                <ProgressBar Minimum="0" Maximum="100" Value="{Binding InstallProgressPercent}" Height="8" />
+                <ProgressBar Minimum="0" Maximum="100" Value="{Binding InstallProgressPercent}" Height="6" />
               </StackPanel>
             </Border>
 
             <Grid Grid.Row="4" RowDefinitions="Auto,*" RowSpacing="8">
-              <Border Grid.Row="0" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10">
+              <Border Grid.Row="0" Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="10">
                 <TextBlock Text="{Binding EnvFullDetails}" Classes="MonoTimecode" FontSize="11" TextWrapping="Wrap" />
               </Border>
-              <Border Grid.Row="1" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10" MinHeight="140">
+              <Border Grid.Row="1" Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="10" MinHeight="140">
                 <ScrollViewer>
                   <StackPanel Spacing="8">
                     <SelectableTextBlock IsVisible="{Binding HasInstallLog}" Text="{Binding InstallLogText}"
@@ -186,18 +187,18 @@
         <Border Classes="StudioCard" Width="640" MaxHeight="580" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
           <Grid RowDefinitions="Auto,*" RowSpacing="12">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-              <TextBlock Text="{Binding Edition.AppDisplayName}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Edition.AppDisplayName}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
               <Button Classes="StudioTool" Command="{Binding ToggleLicensesCommand}" Content="{Binding Loc[Common.Close]}" />
             </Grid>
             <ScrollViewer Grid.Row="1">
               <ItemsControl ItemsSource="{Binding Licenses}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="services:LicenseEntry">
-                    <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10" Margin="0,0,0,6">
+                    <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="6" Padding="10" Margin="0,0,0,6">
                       <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Component}" FontWeight="SemiBold" />
                         <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="4" Padding="6,2">
-                          <TextBlock Text="{Binding License}" FontSize="11" Foreground="{DynamicResource AccentCyanBrush}" Classes="MonoTimecode" />
+                          <TextBlock Text="{Binding License}" FontSize="10.5" Foreground="{DynamicResource AccentCyanBrush}" Classes="MonoTimecode" />
                         </Border>
                         <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Notes}" Classes="MutedCaption" TextWrapping="Wrap" Margin="0,4,0,0" />
                       </Grid>
@@ -211,23 +212,44 @@
       </Border>
     </Grid>
 
-    <!-- SLIM 26px BOTTOM TELEMETRY BAR -->
-    <Border Grid.Row="2" Background="{DynamicResource BgSurfaceBrush}"
+    <!-- SLIM 26px BOTTOM TELEMETRY & KEYBOARD HINT BAR -->
+    <Border Grid.Row="2" Background="{DynamicResource BgSubtleBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
             Padding="12,0">
       <Grid ColumnDefinitions="*,Auto,Auto,Auto">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="60" Height="5" />
+          <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource AccentEmeraldBrush}" IsVisible="{Binding !IsBusy}" />
+          <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="48" Height="4" />
           <TextBlock Text="{Binding StatusBanner}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                      TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusBanner}" />
         </StackPanel>
-        <Button Grid.Column="1" Classes="StudioTool" Padding="7,1" Margin="0,0,8,0" FontSize="10.5"
+
+        <Button Grid.Column="1" Classes="StudioTool" Padding="6,1" Margin="0,0,8,0" FontSize="10"
                 IsVisible="{Binding HasLastError}" Command="{Binding ToggleDiagnosticsCommand}"
                 Content="{Binding Loc[Env.ViewDetails]}" />
-        <TextBlock Grid.Column="2" Text="{Binding ActiveTaskPhase}" Classes="MonoTimecode" FontSize="10.5"
-                   Foreground="{DynamicResource AccentSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+
+        <!-- Subtle Inline Keyboard Hints (matches pro-NLE footer ergonomics) -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,14,0">
+          <StackPanel Orientation="Horizontal" Spacing="3">
+            <Border Classes="KeyBadge"><TextBlock Text="Space" Classes="MonoTimecode" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
+            <TextBlock Text="{Binding Loc[Footer.Play]}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="3">
+            <Border Classes="KeyBadge"><TextBlock Text="←/→" Classes="MonoTimecode" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
+            <TextBlock Text="{Binding Loc[Footer.Frame]}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="3">
+            <Border Classes="KeyBadge"><TextBlock Text="I / O" Classes="MonoTimecode" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
+            <TextBlock Text="{Binding Loc[Footer.Mark]}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="3">
+            <Border Classes="KeyBadge"><TextBlock Text="S" Classes="MonoTimecode" FontSize="9.5" Foreground="{DynamicResource TextSecondaryBrush}" /></Border>
+            <TextBlock Text="{Binding Loc[Cut.Split]}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
+
         <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-          <PathIcon Data="{StaticResource IconCpu}" Width="12" Height="12" Foreground="{DynamicResource AccentEmeraldBrush}" />
+          <PathIcon Data="{StaticResource IconCpu}" Width="11" Height="11" Foreground="{DynamicResource AccentEmeraldBrush}" />
           <TextBlock Text="{Binding PlayerCapabilities.HardwareApi}" FontSize="10.5"
                      Foreground="{DynamicResource TextSecondaryBrush}" Classes="MonoTimecode" />
         </StackPanel>

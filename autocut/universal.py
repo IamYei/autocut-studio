@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,8 @@ import numpy as np
 from PIL import Image
 
 from .audio import classify_sound, read_envelope, resolve_audio_backend
-from .media import FrameIndex, MediaError, bounded_input, ffmpeg
+from .media import FrameIndex, MediaError, active_hardware_decoder_label, bounded_input, ffmpeg
+from .media import hardware_accel_input_args
 from .ocr import OCR
 from .progress import Progress, emit
 from .scene_model import FastSceneClassifier, load_scene_classifier
@@ -162,29 +164,54 @@ def _extract_candidate_frames(
     seconds_list: list[float],
     *,
     width: int = 480,
+    progress: Progress | None = None,
 ) -> dict[int, Path]:
-    """Fast sparse proxy extraction at requested integer seconds."""
+    """Fast hardware-assisted sparse proxy extraction at requested integer seconds."""
     frames_dir = workspace / "universal-frames"
     frames_dir.mkdir(parents=True, exist_ok=True)
     extracted: dict[int, Path] = {}
     unique_secs = sorted({max(0, min(int(round(s)), max(0, int(index.duration) - 1))) for s in seconds_list})
-    for sec in unique_secs:
+    if not unique_secs:
+        return extracted
+    hw_args = hardware_accel_input_args(index.video)
+    interlaced = index.video.get("field_order") in {"tt", "bb", "tb", "bt"}
+    vidx = index.video["index"]
+    total = len(unique_secs)
+
+    def fetch_one(sec: int) -> tuple[int, Path | None]:
         out = frames_dir / f"{sec:06d}.jpg"
         if not out.is_file():
-            frame = index.frame_at(float(sec))
             filters = [f"scale=w='min({width},iw)':h=-2"]
-            if index.video.get("field_order") in {"tt", "bb", "tb", "bt"}:
+            if interlaced:
                 filters.insert(0, "yadif=mode=send_frame")
+            seek = max(0.0, float(sec))
             try:
                 ffmpeg(
-                    *bounded_input(source, index, frame, min(len(index.pts), frame + 1), preroll=3.0),
-                    "-map", f"0:{index.video['index']}", "-an", "-frames:v", "1",
+                    *hw_args, "-threads", "2", "-ss", f"{seek:.3f}", "-i", str(source),
+                    "-map", f"0:{vidx}", "-an", "-sn", "-frames:v", "1",
                     "-vf", ",".join(filters), "-q:v", "4", "-y", str(out),
                 )
             except subprocess.CalledProcessError:
-                continue
-        if out.is_file():
-            extracted[sec] = out
+                try:
+                    ffmpeg(
+                        "-threads", "2", "-ss", f"{seek:.3f}", "-i", str(source),
+                        "-map", f"0:{vidx}", "-an", "-sn", "-frames:v", "1",
+                        "-vf", ",".join(filters), "-q:v", "4", "-y", str(out),
+                    )
+                except subprocess.CalledProcessError:
+                    return sec, None
+        return sec, (out if out.is_file() else None)
+
+    done = 0
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for sec, out in pool.map(fetch_one, unique_secs):
+            done += 1
+            if out is not None:
+                extracted[sec] = out
+            if progress is not None and (done % 4 == 0 or done == total):
+                pct = 45.0 + 20.0 * (done / total)
+                emit(progress, "title_scan", "running", percent=round(pct, 1),
+                     processed_frames=done, total_frames=total)
     return extracted
 
 
@@ -233,18 +260,30 @@ def _refine_visual_boundary(
     if end_f - start_f <= 2:
         return center_frame, "audio_anchor"
 
-    # Fast low-res grayscale stream for exact visual shot-cut detection.
-    cmd = [
+    # Fast hardware-assisted low-res grayscale stream for exact visual shot-cut detection.
+    hw_args = hardware_accel_input_args(index.video)
+    base_cmd = [
         "ffmpeg", "-hide_banner", "-v", "error", "-nostdin",
+        *hw_args, "-threads", "2",
         *bounded_input(source, index, start_f, end_f, preroll=2.0),
         "-map", f"0:{index.video['index']}", "-an",
         "-vf", f"settb={index.time_base},trim=start_pts={index.timestamp(start_f)}:end_pts={index.timestamp(end_f)},scale=96:54,format=gray",
-        "-fps_mode", "passthrough", "-f", "rawvideo", "-",
+        "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", "-",
     ]
     try:
-        raw = subprocess.check_output(cmd)
+        raw = subprocess.check_output(base_cmd)
     except subprocess.CalledProcessError:
-        return center_frame, "audio_anchor"
+        try:
+            fallback_cmd = [
+                "ffmpeg", "-hide_banner", "-v", "error", "-nostdin", "-threads", "2",
+                *bounded_input(source, index, start_f, end_f, preroll=2.0),
+                "-map", f"0:{index.video['index']}", "-an",
+                "-vf", f"settb={index.time_base},trim=start_pts={index.timestamp(start_f)}:end_pts={index.timestamp(end_f)},scale=96:54,format=gray",
+                "-fps_mode", "passthrough", "-threads:v", "1", "-f", "rawvideo", "-",
+            ]
+            raw = subprocess.check_output(fallback_cmd)
+        except subprocess.CalledProcessError:
+            return center_frame, "audio_anchor"
 
     frame_bytes = 96 * 54
     n_frames = len(raw) // frame_bytes
@@ -289,26 +328,45 @@ def analyze_universal(
     applause_spans: list[tuple[float, float]] = []
     resolved_audio = "rms-fallback"
 
+    accel_label = active_hardware_decoder_label(index.video)
     if index.audio:
         try:
             resolved_audio = resolve_audio_backend(audio_backend)
-            emit(progress, "audio", "started", backend=resolved_audio, preset=preset)
+            emit(progress, "audio", "started", backend=resolved_audio, preset=preset, percent=18.0, accel=accel_label)
             scores = classify_sound(source, index, workspace, backend=resolved_audio)
             music_spans, speech_spans, applause_spans = _audio_windows_from_scores(
                 scores, min_stage_seconds=min_stage, min_mc_seconds=min_mc,
             )
+            preview_cands = [
+                {
+                    "id": f"stage-{i:02d}", "kind": "stage", "title": None, "artist": None,
+                    "suggested_start_frame": index.frame_at(s),
+                    "suggested_end_frame": min(len(index.pts), max(index.frame_at(s) + 1, index.frame_at(e))),
+                }
+                for i, (s, e) in enumerate(music_spans, 1)
+            ]
             emit(
-                progress, "audio", "finished", backend=resolved_audio,
+                progress, "audio", "finished", backend=resolved_audio, percent=44.0, accel=accel_label,
                 music_windows_seconds=[[round(s, 2), round(e, 2)] for s, e in music_spans],
                 speech_windows_seconds=[[round(s, 2), round(e, 2)] for s, e in speech_spans],
+                partial_candidates=preview_cands,
             )
         except Exception as exc:
             warnings.append(f"Audio classifier fallback ({exc}); using RMS energy envelope.")
             rms = read_envelope(source, index, workspace)
             music_spans = _audio_windows_from_rms(rms, index.duration, min_stage_seconds=min_stage)
+            preview_cands = [
+                {
+                    "id": f"stage-{i:02d}", "kind": "stage", "title": None, "artist": None,
+                    "suggested_start_frame": index.frame_at(s),
+                    "suggested_end_frame": min(len(index.pts), max(index.frame_at(s) + 1, index.frame_at(e))),
+                }
+                for i, (s, e) in enumerate(music_spans, 1)
+            ]
             emit(
-                progress, "audio", "finished", backend="rms-fallback",
+                progress, "audio", "finished", backend="rms-fallback", percent=44.0, accel=accel_label,
                 music_windows_seconds=[[round(s, 2), round(e, 2)] for s, e in music_spans],
+                partial_candidates=preview_cands,
             )
     else:
         warnings.append("Source has no audio track; falling back to single visual range.")
@@ -324,12 +382,14 @@ def analyze_universal(
     for s, e in speech_spans:
         sample_seconds.append((s + e) / 2.0)
 
-    extracted = _extract_candidate_frames(source, index, workspace, sample_seconds)
+    emit(progress, "title_scan", "started", percent=45.0, total_frames=len(sample_seconds), accel=accel_label)
+    extracted = _extract_candidate_frames(source, index, workspace, sample_seconds, progress=progress)
     scene_model: FastSceneClassifier | None = load_scene_classifier(vision_backend)
     scene_predictions: dict[str, dict] = {}
     if scene_model is not None and extracted:
         preds = scene_model.predict_images(list(extracted.values()))
         scene_predictions = {item["path"]: item for item in preds}
+        accel_label = f"{accel_label} · {scene_model.info.get('selected_backend', 'cpu').upper()}"
 
     sampled_sorted = sorted(extracted.keys())
     title_hits = []
@@ -359,7 +419,7 @@ def analyze_universal(
                 ocr_jobs.append({"id": cid, "path": str(extracted[best_sec])})
 
     emit(
-        progress, "title_scan", "finished",
+        progress, "title_scan", "finished", percent=66.0, accel=accel_label,
         processed_frames=len(sampled_sorted),
         sampled_seconds=sampled_sorted,
         hits=title_hits,
@@ -367,17 +427,18 @@ def analyze_universal(
 
     ocr_results: dict[str, list[dict]] = {}
     if ocr is not None and ocr_jobs:
-        emit(progress, "ocr", "started", submitted=len(ocr_jobs))
+        emit(progress, "ocr", "started", submitted=len(ocr_jobs), percent=68.0)
         try:
             ocr_results = ocr.read(ocr_jobs, allow_partial=True)
         except Exception as exc:
             warnings.append(f"OCR partial skip: {exc}")
-        emit(progress, "ocr", "finished", submitted=len(ocr_jobs), reads=len(ocr_results))
+        emit(progress, "ocr", "finished", submitted=len(ocr_jobs), reads=len(ocr_results), percent=76.0)
 
     # 3. Refine boundaries to exact source frames & build structured candidates
     candidates: list[dict] = []
     frame_count = len(index.pts)
-    emit(progress, "boundaries", "started", count=len(music_spans) + len(speech_spans))
+    total_stages = max(1, len(music_spans))
+    emit(progress, "boundaries", "started", count=len(music_spans) + len(speech_spans), percent=77.0)
 
     for idx, (s, e) in enumerate(music_spans, 1):
         cid = f"stage-{idx:02d}"
@@ -419,6 +480,13 @@ def analyze_universal(
                 "ocr_lines": ocr_results.get(f"stage-{idx:02d}", []),
             },
         })
+        pct = 77.0 + 18.0 * (idx / total_stages)
+        emit(progress, "boundaries", "running", percent=round(pct, 1),
+             stages_examined=idx, total_stages=total_stages, clip_id=cid,
+             partial_candidates=[{
+                 "id": c["id"], "kind": c["kind"], "title": c.get("title"), "artist": c.get("artist"),
+                 "suggested_start_frame": c["suggested_start_frame"], "suggested_end_frame": c["suggested_end_frame"],
+             } for c in candidates])
 
     # Add non-overlapping MC / Award speech blocks
     mc_idx = 0
@@ -463,7 +531,7 @@ def analyze_universal(
         })
 
     candidates.sort(key=lambda item: item["suggested_start_frame"])
-    emit(progress, "boundaries", "finished", count=len(candidates))
+    emit(progress, "boundaries", "finished", count=len(candidates), percent=98.0)
 
     return {
         "schema": "autocut.universal-detections.v1",

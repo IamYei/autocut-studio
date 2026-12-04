@@ -153,8 +153,9 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
         )
     if args.action == "preview":
         return backend.preview(args.frame, width=args.width, deinterlace=not args.keep_fields)
-    emit(events, "index", "started")
-    emit(events, "index", "finished", frame_count=len(backend.index.pts), duration_seconds=backend.index.duration)
+    emit(events, "index", "started", percent=2.0)
+    idx = backend.ensure_index(progress=events)
+    emit(events, "index", "finished", percent=15.0, frame_count=len(idx.pts), duration_seconds=idx.duration)
     if args.action == "export-metadata":
         return backend.export_metadata(
             json.loads(args.manifest.read_text(encoding="utf-8")), args.destination, fmt=args.format,

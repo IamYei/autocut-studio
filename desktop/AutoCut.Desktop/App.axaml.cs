@@ -71,7 +71,17 @@ public partial class App : Application
                                 await Task.Delay(90);
                             }
 
-                            Console.WriteLine($"AUTOCUT_SMOKE_OK edition={vm.Edition.BadgeText} segments={vm.AllSegments.Count} event={vm.EventName} date={vm.BroadcastDate} container={vm.ResolvedContainerExt} zh={zh}");
+                            // 4. Verify Light Mode rendering + audio copy default across Cut & OutputSetup
+                            vm.ToggleThemeCommand.Execute(null);
+                            vm.CurrentStage = WorkspaceStage.Cut;
+                            await Task.Delay(90);
+                            vm.CurrentStage = WorkspaceStage.OutputSetup;
+                            await Task.Delay(90);
+                            vm.ToggleThemeCommand.Execute(null);
+                            if (!string.Equals(vm.SelectedAudioCodec, "copy", StringComparison.OrdinalIgnoreCase))
+                                throw new InvalidOperationException($"Expected default audio codec 'copy', got '{vm.SelectedAudioCodec}'.");
+
+                            Console.WriteLine($"AUTOCUT_SMOKE_OK edition={vm.Edition.BadgeText} segments={vm.AllSegments.Count} event={vm.EventName} date={vm.BroadcastDate} container={vm.ResolvedContainerExt} audio={vm.SelectedAudioCodec} zh={zh}");
                             desktop.Shutdown(0);
                         }
                         catch (Exception ex)

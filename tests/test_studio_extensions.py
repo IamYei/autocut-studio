@@ -239,6 +239,25 @@ class StudioExtensionsTests(unittest.TestCase):
         self.assertEqual(out_path.suffix.lower(), ".mp4")
         self.assertTrue(out_path.is_file())
 
+    def test_audio_copy_codec_and_streaming_progress(self) -> None:
+        out_copy = self.root / "audio-copy-export.mkv"
+        work = self.root / "work-audio-copy"
+        backend = LocalBackend(self.source, work)
+        res = backend.cut(0, 48, out_copy, codec="h264", audio_codec="copy")
+        self.assertTrue(out_copy.is_file())
+        self.assertEqual(res["audio_codecs"], ["aac"])
+        self.assertEqual(res["decoded_frames"], 48)
+
+        events: list[dict] = []
+        detections = backend.analyze(
+            program_preset="generic", vision_backend="cpu", audio_backend="yamnet",
+            events=events.append,
+        )
+        self.assertIn("candidates", detections)
+        percents = [float(e["percent"]) for e in events if "percent" in e]
+        self.assertTrue(percents, "Expected structured percent progress events")
+        self.assertGreaterEqual(max(percents), 95.0)
+
     def test_scene_classifier_onnx_inference_if_present(self) -> None:
         if not SCENE_MODEL_PATH.is_file():
             self.skipTest("scene-classifier.onnx not trained yet")

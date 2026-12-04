@@ -128,6 +128,27 @@ public partial class MainWindow : Window
         }
     }
 
+    private async void OnOpenVideoClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null) return;
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = AutoCut.Desktop.Localization.LocalizationService.Instance["Source.AddFile"],
+            AllowMultiple = true,
+            FileTypeFilter =
+            [
+                new FilePickerFileType(AutoCut.Desktop.Localization.LocalizationService.Instance["Common.VideoFiles"]) { Patterns = ["*.mkv", "*.mp4", "*.ts", "*.m2ts", "*.mov", "*.webm"] },
+                FilePickerFileTypes.All
+            ]
+        });
+        foreach (var file in files)
+        {
+            var path = file.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(path))
+                await Vm.ImportMediaFileAsync(path);
+        }
+    }
+
     private async void OnOpenProjectClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is null) return;

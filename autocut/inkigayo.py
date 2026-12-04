@@ -425,7 +425,7 @@ def analyze_inkigayo(
     ocr = ocr or OCR(work)
     selected_audio = resolve_audio_backend(audio_backend)
     portable = selected_audio == "yamnet"
-    emit(progress, "audio", "started", backend=selected_audio)
+    emit(progress, "audio", "started", backend=selected_audio, percent=16.0)
     sound = classify_sound(source, index, work, backend=selected_audio)
     music, speech, singing, crowd = (sound[:, column] for column in range(1, 5))
     soundtrack = music + .5 * singing - .6 * speech
@@ -433,11 +433,16 @@ def analyze_inkigayo(
     smoothed = np.convolve(soundtrack, np.ones(5) / 5, mode="full")[2:2 + len(times)]
     performance = [span for span in sustained_spans(smoothed > .43, 0, 9)
                    if times[span[1] - 1] - times[span[0]] >= 18]
-    emit(progress, "audio", "finished", windows=len(sound), backend=selected_audio,
-         music_windows_seconds=[[float(times[first]), float(times[stop - 1])] for first, stop in performance])
-    emit(progress, "proxy", "started")
-    frames = prepare_proxy(source, index, work)
-    emit(progress, "proxy", "finished")
+    emit(progress, "audio", "finished", windows=len(sound), backend=selected_audio, percent=32.0,
+         music_windows_seconds=[[float(times[first]), float(times[stop - 1])] for first, stop in performance],
+         partial_candidates=[{
+             "id": f"stage-{i:02d}", "kind": "stage", "title": None, "artist": None,
+             "suggested_start_frame": index.frame_at(float(times[first])),
+             "suggested_end_frame": min(len(index.pts), max(index.frame_at(float(times[first])) + 1, index.frame_at(float(times[stop - 1])))),
+         } for i, (first, stop) in enumerate(performance, 1)])
+    emit(progress, "proxy", "started", percent=33.0)
+    frames = prepare_proxy(source, index, work, progress=progress, pct_start=33.0, pct_end=64.0)
+    emit(progress, "proxy", "finished", percent=64.0)
     # Music gates the title search. Extend on both sides to retain intros and quiet lead-ins.
     eligible = set()
     for first, stop in performance:
@@ -462,7 +467,7 @@ def analyze_inkigayo(
         after = (times >= start + 5) & (times <= start + 38)
         if after.any() and np.mean(smoothed[after] > .43) >= .54:
             cards.append((start, stop))
-    emit(progress, "title_scan", "finished", processed_frames=len(paths), card_spans_seconds=cards)
+    emit(progress, "title_scan", "finished", processed_frames=len(paths), card_spans_seconds=cards, percent=74.0)
     jobs = [((start + stop) // 2, (132, 284, 508, 305)) for start, stop in cards]
 
     winner = None
@@ -497,11 +502,11 @@ def analyze_inkigayo(
     if failed_ocr:
         warnings.append({"phase": "ocr", "missing_results": failed_ocr})
     emit(progress, "ocr", "finished", scope="title_and_winner", submitted=ocr_submitted,
-         cache_hits=ocr_cache_hits, missing_results=failed_ocr,
+         cache_hits=ocr_cache_hits, missing_results=failed_ocr, percent=80.0,
          reads=[{"seconds": jobs[number][0], "box": jobs[number][1], "lines": lines}
                 for number, lines in reads.items()])
     candidates = []
-    emit(progress, "boundaries", "started", total_stages=len(cards))
+    emit(progress, "boundaries", "started", total_stages=len(cards), percent=81.0)
     for number, (card, card_end) in enumerate(cards):
         near = (times >= card - 12) & (times <= card + 2)
         # Find the latest rise in music after speech or applause.
@@ -595,9 +600,14 @@ def analyze_inkigayo(
             current["suggested_end_frame"] = following["suggested_start_frame"]
             current["end_evidence"] = "adjacent_boundary"
         emit(progress, "boundaries", "running", clip_id=current["id"], edge="end",
+             percent=round(82.0 + 14.0 * ((number + 1) / max(1, len(stages))), 1),
              search_seconds=window, audio_seconds=target, frame=current["suggested_end_frame"], stages_examined=number + 1,
              total_stages=len(stages), evidence=current.get("end_evidence"),
-             ending_graphic_disappears_by_second=current.get("ending_graphic_disappears_by_second"))
+             ending_graphic_disappears_by_second=current.get("ending_graphic_disappears_by_second"),
+             partial_candidates=[{
+                 "id": c["id"], "kind": c["kind"], "title": c.get("title"), "artist": c.get("artist"),
+                 "suggested_start_frame": c["suggested_start_frame"], "suggested_end_frame": c["suggested_end_frame"],
+             } for c in stages if c.get("suggested_start_frame") is not None and c.get("suggested_end_frame") is not None])
     if award:
         candidates.append(award)
     if encore:
@@ -610,7 +620,7 @@ def analyze_inkigayo(
     breaks = detect_ad_breaks(source, index, frames, stages, mc)
     candidates.extend(breaks)
     emit(progress, "ad_breaks", "finished", candidates=len(breaks))
-    emit(progress, "boundaries", "finished", candidates=len(candidates))
+    emit(progress, "boundaries", "finished", candidates=len(candidates), percent=98.0)
     return {
         "schema": "autocut.inkigayo-detections.v1", "source": index.media, "duration": index.duration,
         "frame_count": len(index.pts), "candidates": candidates, "warnings": warnings,

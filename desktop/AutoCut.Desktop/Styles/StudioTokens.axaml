@@ -1,25 +1,30 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ResourceDictionary.ThemeDictionaries>
+    <!-- Obsidian Carbon + Studio Cobalt (Pro NLE Dark, strictly non-purple & non-neon) -->
     <ResourceDictionary x:Key="Dark">
-      <Color x:Key="BgCanvasColor">#0B0D12</Color>
-      <Color x:Key="BgSurfaceColor">#121620</Color>
-      <Color x:Key="BgElevatedColor">#1A202E</Color>
-      <Color x:Key="BgHoverColor">#232B3D</Color>
-      <Color x:Key="BorderSubtleColor">#242C3D</Color>
-      <Color x:Key="BorderStrongColor">#354159</Color>
-      <Color x:Key="AccentPrimaryColor">#FF4D6D</Color>
-      <Color x:Key="AccentPrimaryHoverColor">#FF6B85</Color>
-      <Color x:Key="AccentSecondaryColor">#FFB020</Color>
+      <Color x:Key="BgCanvasColor">#0C0E13</Color>
+      <Color x:Key="BgSubtleColor">#10131A</Color>
+      <Color x:Key="BgSurfaceColor">#141821</Color>
+      <Color x:Key="BgElevatedColor">#1B202C</Color>
+      <Color x:Key="BgHoverColor">#242B3A</Color>
+      <Color x:Key="BorderSubtleColor">#242A37</Color>
+      <Color x:Key="BorderStrongColor">#364054</Color>
+      <Color x:Key="AccentPrimaryColor">#2F81F7</Color>
+      <Color x:Key="AccentPrimaryHoverColor">#4C96FF</Color>
+      <Color x:Key="AccentPrimaryMutedColor">#1A2D4A</Color>
+      <Color x:Key="AccentSecondaryColor">#E5A00D</Color>
       <Color x:Key="AccentCyanColor">#38BDF8</Color>
-      <Color x:Key="AccentEmeraldColor">#22C55E</Color>
-      <Color x:Key="AccentVioletColor">#A78BFA</Color>
-      <Color x:Key="AccentDangerColor">#F43F5E</Color>
-      <Color x:Key="TextPrimaryColor">#F4F6FA</Color>
-      <Color x:Key="TextSecondaryColor">#9CA7BC</Color>
-      <Color x:Key="TextMutedColor">#69758C</Color>
+      <Color x:Key="AccentEmeraldColor">#10B981</Color>
+      <Color x:Key="AccentVioletColor">#60A5FA</Color>
+      <Color x:Key="AccentDangerColor">#EF4444</Color>
+      <Color x:Key="TextPrimaryColor">#EDF1F7</Color>
+      <Color x:Key="TextSecondaryColor">#909DB2</Color>
+      <Color x:Key="TextMutedColor">#616E84</Color>
+      <Color x:Key="ViewportBgColor">#05070A</Color>
 
       <SolidColorBrush x:Key="BgCanvasBrush" Color="{StaticResource BgCanvasColor}" />
+      <SolidColorBrush x:Key="BgSubtleBrush" Color="{StaticResource BgSubtleColor}" />
       <SolidColorBrush x:Key="BgSurfaceBrush" Color="{StaticResource BgSurfaceColor}" />
       <SolidColorBrush x:Key="BgElevatedBrush" Color="{StaticResource BgElevatedColor}" />
       <SolidColorBrush x:Key="BgHoverBrush" Color="{StaticResource BgHoverColor}" />
@@ -27,6 +32,7 @@
       <SolidColorBrush x:Key="BorderStrongBrush" Color="{StaticResource BorderStrongColor}" />
       <SolidColorBrush x:Key="AccentPrimaryBrush" Color="{StaticResource AccentPrimaryColor}" />
       <SolidColorBrush x:Key="AccentPrimaryHoverBrush" Color="{StaticResource AccentPrimaryHoverColor}" />
+      <SolidColorBrush x:Key="AccentPrimaryMutedBrush" Color="{StaticResource AccentPrimaryMutedColor}" />
       <SolidColorBrush x:Key="AccentSecondaryBrush" Color="{StaticResource AccentSecondaryColor}" />
       <SolidColorBrush x:Key="AccentCyanBrush" Color="{StaticResource AccentCyanColor}" />
       <SolidColorBrush x:Key="AccentEmeraldBrush" Color="{StaticResource AccentEmeraldColor}" />
@@ -35,38 +41,53 @@
       <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
       <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
       <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
+      <SolidColorBrush x:Key="ViewportBgBrush" Color="{StaticResource ViewportBgColor}" />
     </ResourceDictionary>
 
+    <!-- Apple Porcelain Studio + Crisp Cobalt (Balanced High-Contrast Light Theme) -->
     <ResourceDictionary x:Key="Light">
-      <Color x:Key="BgCanvasColor">#F5F7FB</Color>
+      <Color x:Key="BgCanvasColor">#F3F5F8</Color>
+      <Color x:Key="BgSubtleColor">#F8FAFC</Color>
       <Color x:Key="BgSurfaceColor">#FFFFFF</Color>
-      <Color x:Key="BgElevatedColor">#EDF1F8</Color>
-      <Color x:Key="BgHoverColor">#E2E8F0</Color>
-      <Color x:Key="BorderSubtleColor">#DCE3EE</Color>
-      <Color x:Key="BorderStrongColor">#B8C4D8</Color>
-      <Color x:Key="AccentPrimaryColor">#E11D48</Color>
-      <Color x:Key="AccentPrimaryHoverColor">#BE123C</Color>
+      <Color x:Key="BgElevatedColor">#ECEFF5</Color>
+      <Color x:Key="BgHoverColor">#E0E6F0</Color>
+      <Color x:Key="BorderSubtleColor">#D6DEE9</Color>
+      <Color x:Key="BorderStrongColor">#B4C1D4</Color>
+      <Color x:Key="AccentPrimaryColor">#2563EB</Color>
+      <Color x:Key="AccentPrimaryHoverColor">#1D4ED8</Color>
+      <Color x:Key="AccentPrimaryMutedColor">#DBEAFE</Color>
       <Color x:Key="AccentSecondaryColor">#D97706</Color>
       <Color x:Key="AccentCyanColor">#0284C7</Color>
-      <SolidColorBrush x:Key="BgCanvasBrush" Color="#F5F7FB" />
-      <SolidColorBrush x:Key="BgSurfaceBrush" Color="#FFFFFF" />
-      <SolidColorBrush x:Key="BgElevatedBrush" Color="#EDF1F8" />
-      <SolidColorBrush x:Key="BgHoverBrush" Color="#E2E8F0" />
-      <SolidColorBrush x:Key="BorderSubtleBrush" Color="#DCE3EE" />
-      <SolidColorBrush x:Key="BorderStrongBrush" Color="#B8C4D8" />
-      <SolidColorBrush x:Key="AccentPrimaryBrush" Color="#E11D48" />
-      <SolidColorBrush x:Key="AccentPrimaryHoverBrush" Color="#BE123C" />
-      <SolidColorBrush x:Key="AccentSecondaryBrush" Color="#D97706" />
-      <SolidColorBrush x:Key="AccentCyanBrush" Color="#0284C7" />
-      <SolidColorBrush x:Key="AccentEmeraldBrush" Color="#16A34A" />
-      <SolidColorBrush x:Key="AccentVioletBrush" Color="#7C3AED" />
-      <SolidColorBrush x:Key="AccentDangerBrush" Color="#DC2626" />
-      <SolidColorBrush x:Key="TextPrimaryBrush" Color="#0F172A" />
-      <SolidColorBrush x:Key="TextSecondaryBrush" Color="#475569" />
-      <SolidColorBrush x:Key="TextMutedBrush" Color="#64748B" />
+      <Color x:Key="AccentEmeraldColor">#059669</Color>
+      <Color x:Key="AccentVioletColor">#3B82F6</Color>
+      <Color x:Key="AccentDangerColor">#DC2626</Color>
+      <Color x:Key="TextPrimaryColor">#111827</Color>
+      <Color x:Key="TextSecondaryColor">#4B5563</Color>
+      <Color x:Key="TextMutedColor">#6B7280</Color>
+      <Color x:Key="ViewportBgColor">#11141B</Color>
+
+      <SolidColorBrush x:Key="BgCanvasBrush" Color="{StaticResource BgCanvasColor}" />
+      <SolidColorBrush x:Key="BgSubtleBrush" Color="{StaticResource BgSubtleColor}" />
+      <SolidColorBrush x:Key="BgSurfaceBrush" Color="{StaticResource BgSurfaceColor}" />
+      <SolidColorBrush x:Key="BgElevatedBrush" Color="{StaticResource BgElevatedColor}" />
+      <SolidColorBrush x:Key="BgHoverBrush" Color="{StaticResource BgHoverColor}" />
+      <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderSubtleColor}" />
+      <SolidColorBrush x:Key="BorderStrongBrush" Color="{StaticResource BorderStrongColor}" />
+      <SolidColorBrush x:Key="AccentPrimaryBrush" Color="{StaticResource AccentPrimaryColor}" />
+      <SolidColorBrush x:Key="AccentPrimaryHoverBrush" Color="{StaticResource AccentPrimaryHoverColor}" />
+      <SolidColorBrush x:Key="AccentPrimaryMutedBrush" Color="{StaticResource AccentPrimaryMutedColor}" />
+      <SolidColorBrush x:Key="AccentSecondaryBrush" Color="{StaticResource AccentSecondaryColor}" />
+      <SolidColorBrush x:Key="AccentCyanBrush" Color="{StaticResource AccentCyanColor}" />
+      <SolidColorBrush x:Key="AccentEmeraldBrush" Color="{StaticResource AccentEmeraldColor}" />
+      <SolidColorBrush x:Key="AccentVioletBrush" Color="{StaticResource AccentVioletColor}" />
+      <SolidColorBrush x:Key="AccentDangerBrush" Color="{StaticResource AccentDangerColor}" />
+      <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
+      <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
+      <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
+      <SolidColorBrush x:Key="ViewportBgBrush" Color="{StaticResource ViewportBgColor}" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
-  <FontFamily x:Key="StudioSansFont">Inter, Microsoft YaHei UI, PingFang SC, sans-serif</FontFamily>
-  <FontFamily x:Key="StudioMonoFont">Consolas, SF Mono, monospace</FontFamily>
+  <FontFamily x:Key="StudioSansFont">-apple-system, BlinkMacSystemFont, Inter, PingFang SC, Microsoft YaHei UI, sans-serif</FontFamily>
+  <FontFamily x:Key="StudioMonoFont">SF Mono, JetBrains Mono, Consolas, Menlo, monospace</FontFamily>
 </ResourceDictionary>

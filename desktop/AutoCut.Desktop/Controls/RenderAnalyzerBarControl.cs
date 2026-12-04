@@ -3,26 +3,33 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Styling;
 using AutoCut.Core.Models;
 
 namespace AutoCut.Desktop.Controls;
 
 /// <summary>
-/// TMPGEnc MPEG Smart Renderer inspired visual render analyzer bar with static cached resources.
+/// Theme-aware visual render analyzer bar distinguishing lossless copied GOPs from re-encoded boundary spans.
 /// </summary>
 public sealed class RenderAnalyzerBarControl : Control
 {
     public static readonly StyledProperty<IReadOnlyList<VideoRangeSpan>?> RangesProperty =
         AvaloniaProperty.Register<RenderAnalyzerBarControl, IReadOnlyList<VideoRangeSpan>?>(nameof(Ranges));
 
-    private static readonly SolidColorBrush BgBrush = new(Color.Parse("#141925"));
-    private static readonly SolidColorBrush CopyBrush = new(Color.Parse("#22C55E"), 0.88);
-    private static readonly SolidColorBrush EncodeBrush = new(Color.Parse("#38BDF8"), 0.88);
+    private static readonly SolidColorBrush DarkBgBrush = new(Color.Parse("#151923"));
+    private static readonly SolidColorBrush LightBgBrush = new(Color.Parse("#E7ECF4"));
+    private static readonly SolidColorBrush CopyBrush = new(Color.Parse("#10B981"), 0.88);
+    private static readonly SolidColorBrush EncodeBrush = new(Color.Parse("#2F81F7"), 0.88);
     private static readonly Typeface LabelType = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
 
     static RenderAnalyzerBarControl()
     {
         AffectsRender<RenderAnalyzerBarControl>(RangesProperty);
+    }
+
+    public RenderAnalyzerBarControl()
+    {
+        ActualThemeVariantChanged += (_, _) => InvalidateVisual();
     }
 
     public IReadOnlyList<VideoRangeSpan>? Ranges
@@ -41,7 +48,8 @@ public sealed class RenderAnalyzerBarControl : Control
         if (!double.IsFinite(w) || !double.IsFinite(h) || w <= 4 || h <= 4)
             return;
 
-        ctx.FillRectangle(BgBrush, new Rect(0, 0, w, h), 6);
+        var isLight = ActualThemeVariant == ThemeVariant.Light;
+        ctx.FillRectangle(isLight ? LightBgBrush : DarkBgBrush, new Rect(0, 0, w, h), 5);
         var spans = Ranges;
         if (spans is null || spans.Count == 0)
             return;
@@ -56,7 +64,7 @@ public sealed class RenderAnalyzerBarControl : Control
             var x2 = (double)(span.EndFrame - minF) / total * w;
             var segW = Math.Max(4, x2 - x1);
             var isCopy = string.Equals(span.Action, "copy", StringComparison.OrdinalIgnoreCase);
-            ctx.FillRectangle(isCopy ? CopyBrush : EncodeBrush, new Rect(x1 + 1, 2, Math.Max(2, segW - 2), h - 4), 4);
+            ctx.FillRectangle(isCopy ? CopyBrush : EncodeBrush, new Rect(x1 + 1, 2, Math.Max(2, segW - 2), h - 4), 3);
 
             if (segW >= 68)
             {

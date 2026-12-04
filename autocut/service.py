@@ -10,9 +10,10 @@ from time import perf_counter
 from typing import Callable
 from unicodedata import normalize
 
-from .media import FrameIndex, MediaError, audio_encoder, export_exact, export_stream_copy, extract_filmstrip
-from .media import extract_filmstrip_fast, extract_waveform_fast, fingerprint, load_index, preview_stream_copy_range
-from .media import quick_probe, read_frame_png, read_frame_png_fast, select_audio_tracks, source_identity, write_json
+from .media import FrameIndex, MediaError, active_hardware_decoder_label, audio_encoder, export_exact
+from .media import export_stream_copy, extract_filmstrip, extract_filmstrip_fast, extract_waveform_fast
+from .media import fingerprint, load_index, preview_stream_copy_range, quick_probe, read_frame_png
+from .media import read_frame_png_fast, select_audio_tracks, source_identity, write_json
 from .metadata_export import export_cmx3600_edl, export_mkv_chapters_xml, export_timeline_csv
 from .metadata_export import parse_setlist_csv, reconcile_setlist
 from .naming import MNET_TEMPLATE, SUPPORTED_CONTAINERS, broadcast_prefix as infer_broadcast_prefix
@@ -46,6 +47,13 @@ class LocalBackend:
     def index(self) -> FrameIndex:
         if self._index is None:
             self._index = load_index(self.source, self.workspace / "index.json", self._video_stream)
+        return self._index
+
+    def ensure_index(self, *, progress: Progress | None = None) -> FrameIndex:
+        if self._index is None:
+            self._index = load_index(
+                self.source, self.workspace / "index.json", self._video_stream, progress=progress,
+            )
         return self._index
 
     @property
@@ -107,8 +115,11 @@ class LocalBackend:
             detector = "inkigayo" if inkigayo else "music-bank"
         if performance_references and not merge_references:
             detector = "audio-reference"
+        self.ensure_index(progress=events)
+        accel_label = active_hardware_decoder_label(self.index.video)
         emit(events, "analysis", "started", detector=detector, program_preset=program_preset,
-             duration_seconds=self.index.duration, frame_count=len(self.index.pts), merge_references=merge_references)
+             duration_seconds=self.index.duration, frame_count=len(self.index.pts),
+             merge_references=merge_references, percent=15.0, accel=accel_label)
         references = None
         if performance_references:
             from .performance import analyze_performances
@@ -142,6 +153,7 @@ class LocalBackend:
         result["inferred_metadata"] = parse_source_metadata(self.source)
         write_json(self.workspace / "detections.json", result)
         emit(events, "analysis", "finished", elapsed_seconds=result["analysis_seconds"],
+             percent=100.0, accel=accel_label,
              detections=str(self.workspace / "detections.json"),
              candidates=[{key: item.get(key) for key in (
                  "id", "kind", "title", "artist", "suggested_start_frame", "suggested_end_frame",
@@ -520,8 +532,12 @@ class LocalBackend:
         names = set()
         existing = {normalize("NFC", item.name).casefold() for item in directory.iterdir()} if directory.exists() else set()
         for segment in segments:
+            audio_label = (
+                (audio_tracks[0].get("codec_name") or "copy") if (audio_codec == "copy" and audio_tracks)
+                else (audio_codec if audio_tracks else None)
+            )
             name = render_filename(
-                self.source, segment, self.index.video, codec, audio_codec if audio_tracks else None,
+                self.source, segment, self.index.video, codec, audio_label,
                 prefix=prefix, template=template, date=date, release_tag=release_tag, container=container,
             )
             destination = directory / name
@@ -565,8 +581,8 @@ class LocalBackend:
                 ],
                 "audio_tracks": [
                     {"source_stream": track["index"], "source_codec": track["codec_name"],
-                     "codec": track["codec_name"] if codec == "stream-copy" else audio_codec,
-                     "action": "copy" if codec == "stream-copy" else "encode"}
+                     "codec": track["codec_name"] if (codec == "stream-copy" or audio_codec == "copy") else audio_codec,
+                     "action": "copy" if (codec == "stream-copy" or audio_codec == "copy") else "encode"}
                     for track in audio_tracks
                 ],
             })

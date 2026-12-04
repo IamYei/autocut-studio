@@ -42,9 +42,9 @@ class FastSceneClassifier:
             raise MediaError("Scene classifier requires onnxruntime.") from exc
 
         available = ort.get_available_providers()
-        # For this 30KB depthwise-separable CNN, CPUExecutionProvider runs in ~2.2ms/batch
-        # (vs CoreML graph-partition dispatch overhead), while CUDA accelerates larger runs.
-        preferred = "cpu" if sys.platform == "darwin" else "cuda"
+        # Prefer CoreML (Metal GPU / Apple Neural Engine) on macOS and CUDA on Windows/Linux,
+        # falling back cleanly to 2-thread CPU if the accelerator cannot partition this graph.
+        preferred = "coreml" if sys.platform == "darwin" else "cuda"
         order = (preferred, "cpu") if backend == "auto" else (backend,)
         choices = [name for name in order if PROVIDERS.get(name) in available]
         if not choices:

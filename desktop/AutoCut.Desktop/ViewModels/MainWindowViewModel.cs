@@ -32,8 +32,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private string _detectedProgramKey = "auto";
     private readonly StringBuilder _installLogBuilder = new();
 
-    // Navigation & Shell state
-    [ObservableProperty] private WorkspaceStage _currentStage = WorkspaceStage.Source;
+    // Navigation & Shell state (Cut-first studio workspace)
+    [ObservableProperty] private WorkspaceStage _currentStage = WorkspaceStage.Cut;
     [ObservableProperty] private bool _isDarkTheme = true;
     [ObservableProperty] private LanguageOption _selectedLanguage;
     [ObservableProperty] private bool _isBusy;
@@ -42,6 +42,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _showShortcutsOverlay;
     [ObservableProperty] private bool _showLicensesOverlay;
     [ObservableProperty] private bool _showDiagnosticsOverlay;
+
+    // Live Recognition Telemetry state
+    [ObservableProperty] private bool _isAnalyzing;
+    [ObservableProperty] private double _analysisProgressPercent;
+    [ObservableProperty] private string _analysisPhaseLabel = "";
+    [ObservableProperty] private string _analysisAccelBadge = "";
+    [ObservableProperty] private int _liveDiscoveredCount;
 
     // Environment Doctor, Mirror Selector & Live Pip Progress state
     [ObservableProperty] private bool _hasEnvWarning;
@@ -69,12 +76,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private double _zoomLevel = 1.0;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _isLooping;
-    [ObservableProperty] private bool _deinterlacePreview = true;
     [ObservableProperty] private string _selectedPlaybackSpeed = "1.0x";
     [ObservableProperty] private double _volume = 100.0;
     [ObservableProperty] private bool _isMuted;
     [ObservableProperty] private double _currentVuLevel;
-    [ObservableProperty] private bool _isMetadataDrawerOpen = true;
+    [ObservableProperty] private bool _isMetadataDrawerOpen;
     [ObservableProperty] private bool _isFrameAccurateCut = true;
     [ObservableProperty] private bool _showKeptRangesMode = true;
     [ObservableProperty] private AudioStreamInfo? _selectedPreviewAudioTrack;
@@ -97,10 +103,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     // Output Setup & Naming Studio state
     [ObservableProperty] private string _outputDirectory = "";
     [ObservableProperty] private string _selectedVideoCodec = "stream-copy";
-    [ObservableProperty] private string _selectedAudioCodec = "aac";
+    [ObservableProperty] private string _selectedAudioCodec = "copy";
     [ObservableProperty] private string _outputContainer = "auto";
     [ObservableProperty] private string _exportUnit = "segment";
-    [ObservableProperty] private bool _excludeTruncatedEncore = true;
     [ObservableProperty] private NamingPreset? _selectedNamingPreset;
     [ObservableProperty] private string _filenameTemplate = "";
     [ObservableProperty] private string _releaseTag = "";
@@ -147,7 +152,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public IReadOnlyList<string> VideoCodecs { get; } =
         ["stream-copy", "hevc-smart", "mpeg2-smart", "hevc-videotoolbox", "h264", "ffv1"];
 
-    public IReadOnlyList<string> AudioCodecs { get; } = ["aac", "flac"];
+    public IReadOnlyList<string> AudioCodecs { get; } = ["copy", "aac", "flac"];
     public IReadOnlyList<string> OutputContainers => NamingEngine.SupportedContainers;
     public IReadOnlyList<string> CollageGrids { get; } = ["3x3", "4x3", "4x4", "5x4", "5x5"];
     public IReadOnlyList<string> CollageThemes { get; } = ["studio-dark", "studio-light", "cinema"];
@@ -176,9 +181,33 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public bool ShouldShowNativeVideoHost => HasLocalVideoFile && PlayerCapabilities.HardwareDecodeAvailable;
     public bool ShowFallbackFrameImage => !ShouldShowNativeVideoHost;
+    public bool AutoDeinterlace => ActiveSource?.IsInterlaced == true;
     public bool IsNotMuted => !IsMuted;
     public bool IsKeyframeCutMode => !IsFrameAccurateCut;
     public bool ShowCutOutRangesMode => !ShowKeptRangesMode;
+    public string AnalysisPercentText => $"{Math.Round(AnalysisProgressPercent):0}%";
+    public bool HasAnalysisAccel => !string.IsNullOrWhiteSpace(AnalysisAccelBadge);
+    public bool HasLiveDiscoveredSegments => LiveDiscoveredCount > 0;
+
+    // Quick segmented pill helpers for Output Setup
+    public bool IsContainerAuto => OutputContainer.Equals("auto", StringComparison.OrdinalIgnoreCase);
+    public bool IsContainerTs => OutputContainer.Equals("ts", StringComparison.OrdinalIgnoreCase);
+    public bool IsContainerMp4 => OutputContainer.Equals("mp4", StringComparison.OrdinalIgnoreCase);
+    public bool IsContainerMkv => OutputContainer.Equals("mkv", StringComparison.OrdinalIgnoreCase);
+    public bool IsContainerMov => OutputContainer.Equals("mov", StringComparison.OrdinalIgnoreCase);
+    public bool IsAudioCopy => SelectedAudioCodec.Equals("copy", StringComparison.OrdinalIgnoreCase);
+    public bool IsAudioAac => SelectedAudioCodec.Equals("aac", StringComparison.OrdinalIgnoreCase);
+    public bool IsAudioFlac => SelectedAudioCodec.Equals("flac", StringComparison.OrdinalIgnoreCase);
+    public bool IsVideoCopyMode => SelectedVideoCodec.Equals("stream-copy", StringComparison.OrdinalIgnoreCase);
+    public bool IsVideoReencodeMode => !IsVideoCopyMode;
+    public string TotalKeptDurationText
+    {
+        get
+        {
+            var secs = AllSegments.Where(s => s.IsSelectedForExport).Sum(s => Math.Max(0, s.EndSeconds - s.StartSeconds));
+            return TimeSpan.FromSeconds(Math.Clamp(secs, 0, 864000)).ToString(@"hh\:mm\:ss");
+        }
+    }
     public string ActiveSourceHeaderSpec => ActiveSource is null
         ? ""
         : $"{ActiveSource.VideoCodecName.ToUpperInvariant()} {ActiveSource.ResolutionLabel}";
@@ -358,6 +387,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             _player.SetAudioTrack(trackOrder);
     }
 
+    partial void OnAnalysisProgressPercentChanged(double value) => OnPropertyChanged(nameof(AnalysisPercentText));
+    partial void OnAnalysisAccelBadgeChanged(string value) => OnPropertyChanged(nameof(HasAnalysisAccel));
+    partial void OnLiveDiscoveredCountChanged(int value) => OnPropertyChanged(nameof(HasLiveDiscoveredSegments));
     partial void OnInstallProgressPercentChanged(double value) => OnPropertyChanged(nameof(InstallPercentText));
     partial void OnInstallLogTextChanged(string value) => OnPropertyChanged(nameof(HasInstallLog));
     partial void OnLastErrorDetailsChanged(string value) => OnPropertyChanged(nameof(HasLastError));
@@ -386,6 +418,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectedCountText));
         OnPropertyChanged(nameof(HiddenCountText));
         OnPropertyChanged(nameof(SelectedKeepBadge));
+        OnPropertyChanged(nameof(TotalKeptDurationText));
         OnPropertyChanged(nameof(ActiveSourceQuickStats));
         RaiseQueueStatsChanged();
     }
@@ -411,15 +444,28 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(ResolvedContainerExt));
         OnPropertyChanged(nameof(ResolvedContainerHint));
+        OnPropertyChanged(nameof(IsVideoCopyMode));
+        OnPropertyChanged(nameof(IsVideoReencodeMode));
         RefreshFilenamePreviews();
     }
 
-    partial void OnSelectedAudioCodecChanged(string value) => RefreshFilenamePreviews();
+    partial void OnSelectedAudioCodecChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsAudioCopy));
+        OnPropertyChanged(nameof(IsAudioAac));
+        OnPropertyChanged(nameof(IsAudioFlac));
+        RefreshFilenamePreviews();
+    }
 
     partial void OnOutputContainerChanged(string value)
     {
         OnPropertyChanged(nameof(ResolvedContainerExt));
         OnPropertyChanged(nameof(ResolvedContainerHint));
+        OnPropertyChanged(nameof(IsContainerAuto));
+        OnPropertyChanged(nameof(IsContainerTs));
+        OnPropertyChanged(nameof(IsContainerMp4));
+        OnPropertyChanged(nameof(IsContainerMkv));
+        OnPropertyChanged(nameof(IsContainerMov));
         RefreshFilenamePreviews();
     }
 
@@ -436,12 +482,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (ActiveSource is not null)
             ActiveSource.NoAudio = value;
-    }
-
-    partial void OnDeinterlacePreviewChanged(bool value)
-    {
-        _player.Deinterlace = value;
-        _ = RefreshExactFramePreviewAsync(CurrentFrame);
     }
 
     partial void OnCurrentFrameChanged(int value)
@@ -483,6 +523,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ZoomLevel = Math.Clamp(value.ViewState.ZoomLevel, 1.0, 16.0);
             ActiveSourceBroadcastPrefix = value.BroadcastPrefix ?? "";
             ActiveSourceNoAudio = value.NoAudio;
+            // Automatic deinterlacing: enabled transparently for interlaced broadcast feeds, off for progressive.
+            _player.Deinterlace = value.IsInterlaced;
             if (HasLocalVideoFile)
                 _player.LoadFile(value.FilePath);
         }
@@ -819,6 +861,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ActiveSource = src;
             OnPropertyChanged(nameof(HasSources));
             LastErrorDetails = "";
+            // Navigate directly into the Cut workspace for immediate embedded playback
+            CurrentStage = WorkspaceStage.Cut;
             StatusBanner = Loc.F("Status.LoadedSource",
                 src.DisplayName, src.ResolutionLabel, src.VideoCodecName.ToUpperInvariant(),
                 src.FrameCount, EventName, BroadcastDate, ResolvedContainerExt);
@@ -877,6 +921,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void CancelAnalysis() => _analysisCts?.Cancel();
+
+    [RelayCommand]
     private async Task AnalyzeActiveSourceAsync()
     {
         if (ActiveSource is null || !HasLocalVideoFile)
@@ -888,6 +935,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _analysisCts?.Cancel();
         _analysisCts = new CancellationTokenSource();
         IsBusy = true;
+        IsAnalyzing = true;
+        AnalysisProgressPercent = 2.0;
+        AnalysisPhaseLabel = Loc["Cut.AnalyzingInit"];
+        AnalysisAccelBadge = PlayerCapabilities.HardwareApi;
+        LiveDiscoveredCount = 0;
+        // Stay in / navigate smoothly to Cut workspace so user watches live progress & live discovered segments
+        CurrentStage = WorkspaceStage.Cut;
         ActiveSource.AnalysisStatus = "analyzing";
         ProgressLog.Clear();
         var evidenceTicks = new List<double>();
@@ -895,7 +949,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         try
         {
-            // Always run fully automatic show recognition ("auto")
+            // Always run fully automatic show recognition ("auto") with GPU acceleration & live progress
             using var det = await _sidecar.AnalyzeAsync(
                 ActiveSource.FilePath,
                 ActiveSource.WorkspaceDir,
@@ -903,13 +957,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 onProgress: ev => Dispatcher.UIThread.Post(() =>
                 {
                     ProgressLog.Add(ev);
-                    ActiveTaskPhase = $"{ev.Phase} · {ev.Status} ({ev.RunSeconds:F1}s)";
-                    TryCollectEvidenceTicks(ev.RawJson, evidenceTicks);
-                    EvidenceTicksSeconds = evidenceTicks.ToArray();
+                    UpdateLiveAnalysisTelemetry(ev, evidenceTicks);
                 }),
                 videoStream: ActiveSource.VideoStreamIndex,
                 ct: _analysisCts.Token);
 
+            AnalysisProgressPercent = 99.0;
             using var draftDoc = await _sidecar.DraftAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, false, ActiveSource.VideoStreamIndex, _analysisCts.Token);
             var draftRoot = draftDoc.RootElement;
             var segments = JsonSerializer.Deserialize(
@@ -928,6 +981,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ApplyInferredSourceMetadata(ActiveSource, detInferred, forceUpdate: true);
 
             ActiveSource.AnalysisStatus = "analyzed";
+            AnalysisProgressPercent = 100.0;
             RebuildSegmentViewModels();
             SelectAllStages();
             RefreshFilenamePreviews();
@@ -949,90 +1003,90 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         finally
         {
             IsBusy = false;
+            IsAnalyzing = false;
             ActiveTaskPhase = "";
+        }
+    }
+
+    private void UpdateLiveAnalysisTelemetry(ProgressEvent ev, List<double> evidenceTicks)
+    {
+        TryCollectEvidenceTicks(ev.RawJson, evidenceTicks);
+        EvidenceTicksSeconds = evidenceTicks.ToArray();
+
+        try
+        {
+            using var doc = JsonDocument.Parse(ev.RawJson);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("percent", out var pEl) && pEl.TryGetDouble(out var pct))
+                AnalysisProgressPercent = Math.Clamp(pct, AnalysisProgressPercent, 99.5);
+            if (root.TryGetProperty("accel", out var accEl) && !string.IsNullOrWhiteSpace(accEl.GetString()))
+                AnalysisAccelBadge = accEl.GetString()!;
+
+            var etaText = "";
+            if (AnalysisProgressPercent is >= 8 and < 98 && ev.RunSeconds >= 1.5)
+            {
+                var rem = Math.Max(1.0, ev.RunSeconds * (100.0 - AnalysisProgressPercent) / AnalysisProgressPercent);
+                etaText = rem >= 60 ? $" · ~{rem / 60.0:F1}m" : $" · ~{Math.Round(rem):0}s";
+            }
+
+            var localizedPhase = ev.Phase switch
+            {
+                "index" => Loc["Phase.Index"],
+                "audio" => Loc["Phase.Audio"],
+                "proxy" => Loc["Phase.Proxy"],
+                "title_scan" => Loc["Phase.Visual"],
+                "ocr" => Loc["Phase.Ocr"],
+                "boundaries" => Loc["Phase.Boundaries"],
+                _ => ev.Phase
+            };
+            AnalysisPhaseLabel = $"{localizedPhase}{etaText}";
+            ActiveTaskPhase = $"{AnalysisPercentText} · {AnalysisPhaseLabel}";
+
+            // Populate discovered segments LIVE on timeline & left list while recognition is still running!
+            if (ActiveSource is not null &&
+                root.TryGetProperty("partial_candidates", out var pcEl) &&
+                pcEl.ValueKind == JsonValueKind.Array)
+            {
+                var liveList = new List<SegmentItem>();
+                foreach (var c in pcEl.EnumerateArray())
+                {
+                    if (!c.TryGetProperty("suggested_start_frame", out var sfEl) || sfEl.ValueKind != JsonValueKind.Number) continue;
+                    if (!c.TryGetProperty("suggested_end_frame", out var efEl) || efEl.ValueKind != JsonValueKind.Number) continue;
+                    var sf = Math.Clamp(sfEl.GetInt32(), 0, Math.Max(0, ActiveSource.FrameCount - 1));
+                    var ef = Math.Clamp(efEl.GetInt32(), sf + 1, Math.Max(1, ActiveSource.FrameCount));
+                    liveList.Add(new SegmentItem
+                    {
+                        Id = c.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? $"seg-{liveList.Count + 1:D2}" : $"seg-{liveList.Count + 1:D2}",
+                        Kind = c.TryGetProperty("kind", out var kEl) ? kEl.GetString() ?? "stage" : "stage",
+                        Title = c.TryGetProperty("title", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString() : null,
+                        Artist = c.TryGetProperty("artist", out var aEl) && aEl.ValueKind == JsonValueKind.String ? aEl.GetString() : null,
+                        StartFrame = sf,
+                        EndFrame = ef,
+                        StartSeconds = TimelineOperations.FrameToSeconds(sf, ActiveSource.FrameCount, ActiveSource.DurationSeconds),
+                        EndSeconds = TimelineOperations.FrameToSeconds(ef, ActiveSource.FrameCount, ActiveSource.DurationSeconds),
+                        State = "needs_review"
+                    });
+                }
+                if (liveList.Count > 0)
+                {
+                    LiveDiscoveredCount = liveList.Count;
+                    ActiveSource.Segments = liveList;
+                    RebuildSegmentViewModels();
+                    OnPropertyChanged(nameof(TimelineSegments));
+                }
+            }
+        }
+        catch
+        {
+            ActiveTaskPhase = $"{ev.Phase} · {ev.Status} ({ev.RunSeconds:F1}s)";
         }
     }
 
     [RelayCommand]
     private async Task OneClickAutoCutAsync()
     {
-        if (ActiveSource is null || !HasLocalVideoFile)
-        {
-            StatusBanner = Loc["Status.ImportVideoFirst"];
-            return;
-        }
-
-        IsBusy = true;
-        CurrentStage = WorkspaceStage.Output;
-        ProgressLog.Clear();
-        Directory.CreateDirectory(OutputDirectory);
-        StatusBanner = Loc.F("Status.OneClickRunning", ActiveSource.DisplayName, ResolvedContainerExt);
-
-        try
-        {
-            using var result = await _sidecar.AutoExportAsync(
-                ActiveSource.FilePath,
-                ActiveSource.WorkspaceDir,
-                OutputDirectory,
-                kinds: ["stage", "award", "encore"],
-                programPreset: "auto",
-                codec: SelectedVideoCodec,
-                audioCodec: SelectedAudioCodec,
-                filenameTemplate: string.IsNullOrWhiteSpace(FilenameTemplate) ? null : FilenameTemplate,
-                releaseTag: string.IsNullOrWhiteSpace(ReleaseTag) ? null : ReleaseTag,
-                generateCollages: AutoGenerateCollage,
-                collageGrid: CollageGrid,
-                collageTheme: CollageTheme,
-                onProgress: ev => Dispatcher.UIThread.Post(() =>
-                {
-                    ProgressLog.Add(ev);
-                    ActiveTaskPhase = $"{ev.Phase} · {ev.Status} ({ev.RunSeconds:F1}s)";
-                }),
-                videoStream: ActiveSource.VideoStreamIndex,
-                container: OutputContainer);
-
-            var root = result.RootElement;
-            var okCount = 0;
-            if (root.TryGetProperty("outputs", out var outputs))
-            {
-                foreach (var o in outputs.EnumerateArray())
-                {
-                    okCount++;
-                    var outPath = o.GetProperty("output").GetString() ?? "";
-                    var collagePath = o.TryGetProperty("collage", out var c) ? c.GetString() : null;
-                    if (!string.IsNullOrWhiteSpace(collagePath))
-                        LastCollagePath = collagePath;
-                    ExportQueue.Add(new ExportQueueItem
-                    {
-                        SourceId = ActiveSource.Id,
-                        SourcePath = ActiveSource.FilePath,
-                        ClipId = o.GetProperty("id").GetString() ?? "",
-                        Kind = o.GetProperty("kind").GetString() ?? "",
-                        DisplayName = Path.GetFileName(outPath),
-                        OutputPath = outPath,
-                        CollagePath = collagePath,
-                        DecodedFrames = o.TryGetProperty("decoded_frames", out var df) ? df.GetInt32() : null,
-                        Codec = SelectedVideoCodec,
-                        AudioCodec = SelectedAudioCodec,
-                        Container = OutputContainer,
-                        Status = ExportTaskStatus.Completed
-                    });
-                }
-            }
-            var failCount = root.TryGetProperty("failed_jobs", out var fj) ? fj.GetArrayLength() : 0;
-            var unresolvedCount = root.TryGetProperty("unresolved_candidates", out var uc) ? uc.GetArrayLength() : 0;
-            LastErrorDetails = "";
-            StatusBanner = Loc.F("Status.OneClickDone", okCount, failCount, unresolvedCount);
-        }
-        catch (Exception ex)
-        {
-            RecordError(Loc["Status.AutoCutError"], ex);
-        }
-        finally
-        {
-            IsBusy = false;
-            ActiveTaskPhase = "";
-        }
+        // Keep user in the Cut workspace with live progress & live discovered segments instead of blindly jumping to Output!
+        await AnalyzeActiveSourceAsync();
     }
 
     // --- Source Management Commands ---
@@ -1127,7 +1181,40 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [RelayCommand] private void ToggleMute() => IsMuted = !IsMuted;
     [RelayCommand] private void ToggleMetadataDrawer() => IsMetadataDrawerOpen = !IsMetadataDrawerOpen;
-    [RelayCommand] private void SetFrameAccurateMode(string mode) => IsFrameAccurateCut = mode == "exact";
+    [RelayCommand]
+    private void SetFrameAccurateMode(string mode)
+    {
+        IsFrameAccurateCut = mode == "exact";
+        if (!IsFrameAccurateCut)
+        {
+            SelectedVideoCodec = "stream-copy";
+        }
+        else if (SelectedVideoCodec == "stream-copy")
+        {
+            SelectedVideoCodec = ActiveSource?.VideoCodecName?.Equals("mpeg2video", StringComparison.OrdinalIgnoreCase) == true
+                ? "mpeg2-smart"
+                : (ActiveSource?.VideoCodecName?.Equals("hevc", StringComparison.OrdinalIgnoreCase) == true && OperatingSystem.IsMacOS()
+                    ? "hevc-smart"
+                    : "h264");
+        }
+    }
+    [RelayCommand] private void SetContainer(string ext) => OutputContainer = ext;
+    [RelayCommand] private void SetAudioCodec(string codec) => SelectedAudioCodec = codec;
+    [RelayCommand]
+    private void SetVideoCopyOrEncode(string mode)
+    {
+        if (mode == "copy")
+        {
+            SelectedVideoCodec = "stream-copy";
+            IsFrameAccurateCut = false;
+        }
+        else
+        {
+            IsFrameAccurateCut = true;
+            if (SelectedVideoCodec == "stream-copy")
+                SelectedVideoCodec = OperatingSystem.IsMacOS() ? "hevc-videotoolbox" : "h264";
+        }
+    }
     [RelayCommand] private void SetRangeListMode(string mode) => ShowKeptRangesMode = mode == "keep";
     [RelayCommand] private void ZoomIn() => ZoomLevel = Math.Clamp(ZoomLevel * 1.4, 1.0, 16.0);
     [RelayCommand] private void ZoomOut() => ZoomLevel = Math.Clamp(ZoomLevel / 1.4, 1.0, 16.0);
@@ -1176,7 +1263,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             }
             else
             {
-                var res = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, CurrentFrame, 1920, DeinterlacePreview, ActiveSource.VideoStreamIndex);
+                var res = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, CurrentFrame, 1920, AutoDeinterlace, ActiveSource.VideoStreamIndex);
                 if (res is not null)
                     await File.WriteAllBytesAsync(outPng, res.Value.PngBytes);
             }
@@ -1252,7 +1339,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         try
         {
-            var res = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, frame, 960, DeinterlacePreview, ActiveSource.VideoStreamIndex);
+            var res = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, frame, 960, AutoDeinterlace, ActiveSource.VideoStreamIndex);
             if (res is null) return;
             var bmp = await Task.Run(() =>
             {
@@ -1273,8 +1360,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var firstExcluded = Math.Min(ActiveSource.FrameCount - 1, SelectedSegment.EndFrame);
         try
         {
-            var kept = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, lastKept, 480, DeinterlacePreview, ActiveSource.VideoStreamIndex);
-            var excl = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, firstExcluded, 480, DeinterlacePreview, ActiveSource.VideoStreamIndex);
+            var kept = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, lastKept, 480, AutoDeinterlace, ActiveSource.VideoStreamIndex);
+            var excl = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, firstExcluded, 480, AutoDeinterlace, ActiveSource.VideoStreamIndex);
             if (kept is not null)
                 CutLastKeptBitmap = await Task.Run(() => { using var ms = new MemoryStream(kept.Value.PngBytes); return new Bitmap(ms); });
             if (excl is not null)
@@ -1532,7 +1619,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void SelectAllStages()
     {
         if (ActiveSource is null) return;
-        var ids = TimelineOperations.SelectAllStagesIds(ActiveSource.Segments, true, ExcludeTruncatedEncore).ToHashSet();
+        var ids = TimelineOperations.SelectAllStagesIds(ActiveSource.Segments, true, false).ToHashSet();
         foreach (var row in AllSegments)
             row.IsSelectedForExport = ids.Contains(row.Id);
         SyncSelectionCounts();
@@ -1636,15 +1723,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void EnqueueOnly()
+    {
+        if (!AddSelectedToQueue()) return;
+        StatusBanner = Loc.F("Output.AddedToQueue", TotalSelectedExportCount);
+        CurrentStage = WorkspaceStage.Output;
+    }
+
+    [RelayCommand]
     private async Task EnqueueAndStartExportAsync()
     {
-        if (ActiveSource is null) return;
+        if (!AddSelectedToQueue()) return;
+        CurrentStage = WorkspaceStage.Output;
+        await StartExportQueueAsync();
+    }
+
+    private bool AddSelectedToQueue()
+    {
+        if (ActiveSource is null) return false;
         SyncAudioTracksToSource();
         var selected = AllSegments.Where(s => s.IsSelectedForExport).ToList();
         if (selected.Count == 0)
         {
             StatusBanner = Loc["Status.SelectSegmentFirst"];
-            return;
+            return false;
         }
 
         Directory.CreateDirectory(OutputDirectory);
@@ -1681,8 +1783,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
 
         Project.ExportQueue = ExportQueue.ToList();
-        CurrentStage = WorkspaceStage.Output;
-        await StartExportQueueAsync();
+        return true;
     }
 
     [RelayCommand]
@@ -1960,6 +2061,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectedCountText));
         OnPropertyChanged(nameof(HiddenCountText));
         OnPropertyChanged(nameof(SelectedKeepBadge));
+        OnPropertyChanged(nameof(TotalKeptDurationText));
         if (ActiveSource is not null)
             ActiveSource.SelectedClipIds = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Id).ToList();
     }
