@@ -21,7 +21,12 @@ public sealed class SidecarOptions
 
     private static string ResolveRepoRoot()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        var baseDir = AppContext.BaseDirectory;
+        var macResources = Path.GetFullPath(Path.Combine(baseDir, "..", "Resources"));
+        if (File.Exists(Path.Combine(macResources, "autocut", "__main__.py")))
+            return macResources;
+
+        var dir = new DirectoryInfo(baseDir);
         while (dir is not null)
         {
             if (Directory.Exists(Path.Combine(dir.FullName, "autocut")) &&
