@@ -434,7 +434,7 @@
             <StackPanel Spacing="9" IsEnabled="{Binding HasSelectedSegment}">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
                 <Border Grid.Column="0" Width="8" Height="8" CornerRadius="4"
-                        Background="{Binding SelectedSegment.CategoryBrush, FallbackValue={StaticResource CatOtherBrush}}" VerticalAlignment="Center" />
+                        Background="{Binding SelectedSegment.CategoryBrush, FallbackValue=#64748B}" VerticalAlignment="Center" />
                 <TextBlock Grid.Column="1" Text="{Binding Loc[Cut.TabMetadata]}" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" />
                 <Button Grid.Column="2" Classes="GhostTool" Padding="6,2" FontSize="11" Command="{Binding ToggleMetadataDrawerCommand}" Content="×" />
               </Grid>
