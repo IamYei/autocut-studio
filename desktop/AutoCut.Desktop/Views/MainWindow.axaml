@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="https://github.com/winfx/2006/xaml"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:AutoCut.Desktop.ViewModels"
         xmlns:views="using:AutoCut.Desktop.Views"
         xmlns:loc="using:AutoCut.Desktop.Localization"

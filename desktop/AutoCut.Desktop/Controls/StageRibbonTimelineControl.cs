@@ -234,7 +234,7 @@ public sealed class StageRibbonTimelineControl : Control
                 // Crisp left semantic color accent bar
                 if (segW >= 6)
                 {
-                    ctx.FillRectangle(new SolidColorBrush(baseColor), new Rect(x1 + 0.5, ribbonTop + 2, 3, Math.Max(4, ribbonH - 4)), 1.5);
+                    ctx.FillRectangle(new SolidColorBrush(baseColor), new Rect(x1 + 0.5, ribbonTop + 2, 3, Math.Max(4, ribbonH - 4)), 1.5f);
                 }
 
                 if (isLight && !isSelected)
