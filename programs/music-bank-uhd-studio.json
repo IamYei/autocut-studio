@@ -1,0 +1,9 @@
+{
+  "version": 3,
+  "program": "KBS Music Bank UHD",
+  "source_profile": "Music Bank episode 1315 reviewed MC and interview shots",
+  "anchors_seconds": [193, 194, 195, 196, 197, 200, 212, 219, 255, 265, 275, 925, 930, 950, 1010, 1910, 1960, 1980, 2000],
+  "scene_region": "right-side speakers and left circular set wall",
+  "matcher": "ORB ratio matches with affine RANSAC inlier verification",
+  "minimum_inliers": 14
+}

@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# AutoCut runtime & media outputs
+.autocut-work/
+exports/
+*.mkv
+*.mp4
+*.ts
+*.m2ts
+
+# .NET / Avalonia
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+dist/
+artifacts/
+
+# OS
+.DS_Store
+Thumbs.db
