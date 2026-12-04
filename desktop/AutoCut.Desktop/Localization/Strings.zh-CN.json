@@ -293,5 +293,6 @@
   "Live.StagesDecided": "已发现片段",
   "Live.LatestOcr": "最新识别文本",
   "Live.HidePanel": "收起详情",
-  "Live.ShowPanel": "展开详情"
+  "Live.ShowPanel": "展开详情",
+  "Meta.XRayNotes": "识别切点依据 (X-Ray)"
 }

@@ -293,5 +293,6 @@
   "Live.StagesDecided": "발견 구간",
   "Live.LatestOcr": "최근 인식 텍스트",
   "Live.HidePanel": "접기",
-  "Live.ShowPanel": "자세히"
+  "Live.ShowPanel": "자세히",
+  "Meta.XRayNotes": "컷 경계 근거 (X-Ray)"
 }

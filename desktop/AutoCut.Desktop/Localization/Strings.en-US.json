@@ -293,5 +293,6 @@
   "Live.StagesDecided": "Stages",
   "Live.LatestOcr": "Latest OCR",
   "Live.HidePanel": "Hide",
-  "Live.ShowPanel": "Details"
+  "Live.ShowPanel": "Details",
+  "Meta.XRayNotes": "Cut Edge Reasoning (X-Ray)"
 }

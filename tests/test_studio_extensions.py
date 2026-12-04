@@ -297,6 +297,49 @@ class StudioExtensionsTests(unittest.TestCase):
             self.assertIsInstance(res_str, dict)
             self.assertIsInstance(res_int, dict)
 
+    def test_ocr_stage_grouping_and_xray_cliff_alignment(self) -> None:
+        import numpy as np
+        from autocut.universal import _group_ocr_stage_runs, _locate_xray_stage_edges
+
+        # Split OCR detections of same song must merge into 1 anchor; distinct song separates cleanly
+        parsed = {
+            100: ("A2O SOUL", "Dancing in the Dark", []),
+            132: ("A20 SOUL", "Dancing in the Dark", []),
+            156: ("A2O SOUL", "Dancing in the Dark", []),
+            260: ("LNGSHOT", "Beep Beep", []),
+            290: ("LNGSHOT", "Beep Beep", []),
+        }
+        anchors = _group_ocr_stage_runs(parsed, [(80.0, 400.0)], min_stage_seconds=35.0)
+        self.assertEqual(len(anchors), 2)
+        self.assertEqual(anchors[0]["title"], "Dancing in the Dark")
+        self.assertEqual(anchors[1]["title"], "Beep Beep")
+
+        # Synthetic X-Ray plateau cliff: frames in [88..212] share visual stage vector v_stage, outside share v_studio
+        rng = np.random.default_rng(7)
+        v_stage = rng.standard_normal(192).astype(np.float32)
+        v_stage /= np.linalg.norm(v_stage)
+        v_studio = rng.standard_normal(192).astype(np.float32)
+        v_studio -= v_stage * float(np.dot(v_stage, v_studio))
+        v_studio /= np.linalg.norm(v_studio)
+
+        secs = list(range(0, 260, 4))
+        feats = np.stack([v_stage if 88 <= s <= 212 else v_studio for s in secs]).astype(np.float32)
+        scores = np.array([[float(s), 0.85, 0.05, 0.80, 0.05] for s in secs], dtype=np.float64)
+        single_anchor = [{
+            "card_first": 100.0,
+            "card_last": 160.0,
+            "artist": "A2O SOUL",
+            "title": "Dancing in the Dark",
+            "ocr_lines": [],
+            "anchor_type": "ocr",
+        }]
+        resolved = _locate_xray_stage_edges(single_anchor, secs, feats, scores, 260.0)
+        self.assertEqual(len(resolved), 1)
+        self.assertLessEqual(abs(resolved[0]["approx_start"] - 88.0), 8.0)
+        self.assertLessEqual(abs(resolved[0]["approx_end"] - 212.0), 8.0)
+        self.assertIn("Visual stage jump", resolved[0]["start_note"])
+        self.assertIn("Visual stage drop", resolved[0]["end_note"])
+
     def test_scene_classifier_onnx_inference_if_present(self) -> None:
         if not SCENE_MODEL_PATH.is_file():
             self.skipTest("scene-classifier.onnx not trained yet")

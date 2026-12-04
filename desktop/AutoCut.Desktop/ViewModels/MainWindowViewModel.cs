@@ -1088,6 +1088,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                         Kind = c.TryGetProperty("kind", out var kEl) ? kEl.GetString() ?? "stage" : "stage",
                         Title = c.TryGetProperty("title", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString() : null,
                         Artist = c.TryGetProperty("artist", out var aEl) && aEl.ValueKind == JsonValueKind.String ? aEl.GetString() : null,
+                        StartNote = c.TryGetProperty("start_note", out var snEl) && snEl.ValueKind == JsonValueKind.String ? snEl.GetString() : null,
+                        EndNote = c.TryGetProperty("end_note", out var enEl) && enEl.ValueKind == JsonValueKind.String ? enEl.GetString() : null,
                         StartFrame = sf,
                         EndFrame = ef,
                         StartSeconds = TimelineOperations.FrameToSeconds(sf, ActiveSource.FrameCount, ActiveSource.DurationSeconds),

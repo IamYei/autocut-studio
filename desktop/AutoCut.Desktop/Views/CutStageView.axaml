@@ -563,10 +563,13 @@
                 <TextBox Text="{Binding SelectedSegment.Award}" Watermark="{Binding Loc[Meta.AwardHint]}" FontSize="12" />
               </StackPanel>
 
-              <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                <TextBox Grid.Column="0" Text="{Binding SelectedSegment.StartNote}" Watermark="{Binding Loc[Meta.StartNote]}" FontSize="11.5" />
-                <TextBox Grid.Column="1" Text="{Binding SelectedSegment.EndNote}" Watermark="{Binding Loc[Meta.EndNote]}" FontSize="11.5" />
-              </Grid>
+              <StackPanel Spacing="3">
+                <TextBlock Text="{Binding Loc[Meta.XRayNotes]}" Classes="MutedCaption" FontSize="10.5" Foreground="{DynamicResource AccentCyanBrush}" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                  <TextBox Grid.Column="0" Text="{Binding SelectedSegment.StartNote}" Watermark="{Binding Loc[Meta.StartNote]}" FontSize="11" />
+                  <TextBox Grid.Column="1" Text="{Binding SelectedSegment.EndNote}" Watermark="{Binding Loc[Meta.EndNote]}" FontSize="11" />
+                </Grid>
+              </StackPanel>
 
               <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                 <StackPanel Grid.Column="0">

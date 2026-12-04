@@ -157,7 +157,8 @@ class LocalBackend:
              detections=str(self.workspace / "detections.json"),
              candidates=[{key: item.get(key) for key in (
                  "id", "kind", "title", "artist", "suggested_start_frame", "suggested_end_frame",
-                 "source_ends_during_clip", "chapters", "related_stage_id", "performance_reference_id",
+                 "start_note", "end_note", "source_ends_during_clip", "chapters",
+                 "related_stage_id", "performance_reference_id",
              )} for item in result["candidates"]])
         return result
 
@@ -269,7 +270,8 @@ class LocalBackend:
                 segments.append({
                     "id": candidate["id"], "kind": candidate["kind"],
                     "title": candidate.get("title"), "state": "needs_review",
-                    **{key: candidate[key] for key in ("artist", "filename_label", "source_ends_during_clip", "chapters",
+                    **{key: candidate[key] for key in ("artist", "filename_label", "start_note", "end_note",
+                                                       "source_ends_during_clip", "chapters",
                                                        "related_stage_id", "performance_reference_id")
                        if key in candidate},
                     "end_search_near_source_end": candidate.get("end_search_near_source_end", False),

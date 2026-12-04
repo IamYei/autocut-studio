@@ -293,5 +293,6 @@
   "Live.StagesDecided": "検出区間",
   "Live.LatestOcr": "最新認識",
   "Live.HidePanel": "閉じる",
-  "Live.ShowPanel": "詳細"
+  "Live.ShowPanel": "詳細",
+  "Meta.XRayNotes": "カット境界の根拠 (X-Ray)"
 }

@@ -2,7 +2,7 @@ import Foundation
 import Vision
 import CoreML
 
-enum JobID: Codable {
+enum JobID: Codable, Sendable {
     case int(Int)
     case string(String)
 
@@ -33,31 +33,28 @@ enum JobID: Codable {
     }
 }
 
-struct Job: Decodable {
+struct Job: Decodable, Sendable {
     let id: JobID
     let path: String
 }
 
-struct Match: Encodable {
+struct Match: Encodable, Sendable {
     let text: String
     let confidence: Float
     let x: Double
     let y: Double
 }
 
-struct Result: Encodable {
+struct Result: Encodable, Sendable {
     let id: JobID
     let lines: [Match]
     let error: String?
 }
 
-let decoder = JSONDecoder()
-let encoder = JSONEncoder()
 let useCPU = CommandLine.arguments.contains("--cpu")
 
-@MainActor
-func recognize(_ url: URL) async throws -> [Match] {
-    if #available(macOS 15.0, *), !useCPU {
+func recognizeURL(_ url: URL, cpuOnly: Bool) async throws -> [Match] {
+    if #available(macOS 15.0, *), !cpuOnly {
         var modern = RecognizeTextRequest(.revision3)
         modern.recognitionLanguages = [
             .init(identifier: "ko-KR"),
@@ -76,7 +73,7 @@ func recognize(_ url: URL) async throws -> [Match] {
     request.recognitionLevel = .accurate
     request.recognitionLanguages = ["ko-KR", "en-US", "zh-Hans", "ja-JP"]
     request.usesLanguageCorrection = false
-    if useCPU, #available(macOS 14.0, *) {
+    if cpuOnly, #available(macOS 14.0, *) {
         for (stage, devices) in try request.supportedComputeStageDevices {
             if let cpu = devices.first(where: { if case .cpu = $0 { return true }; return false }) {
                 request.setComputeDevice(cpu, for: stage)
@@ -91,20 +88,46 @@ func recognize(_ url: URL) async throws -> [Match] {
     }
 }
 
-while let line = readLine() {
+func processJob(_ job: Job, cpuOnly: Bool) async -> Result {
     do {
-        let job = try decoder.decode(Job.self, from: Data(line.utf8))
-        let result: Result
-        do {
-            let matches = try await recognize(URL(fileURLWithPath: job.path)).sorted { $0.x < $1.x }
-            result = Result(id: job.id, lines: matches, error: nil)
-        } catch {
-            result = Result(id: job.id, lines: [], error: String(describing: error))
-        }
-        FileHandle.standardOutput.write(try encoder.encode(result))
-        FileHandle.standardOutput.write(Data([10]))
+        let matches = try await recognizeURL(URL(fileURLWithPath: job.path), cpuOnly: cpuOnly).sorted { $0.x < $1.x }
+        return Result(id: job.id, lines: matches, error: nil)
+    } catch {
+        return Result(id: job.id, lines: [], error: String(describing: error))
+    }
+}
+
+let decoder = JSONDecoder()
+let encoder = JSONEncoder()
+var jobs: [Job] = []
+while let line = readLine() {
+    let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { continue }
+    do {
+        jobs.append(try decoder.decode(Job.self, from: Data(trimmed.utf8)))
     } catch {
         FileHandle.standardError.write(Data("\(error)\n".utf8))
         exit(1)
+    }
+}
+
+let maxConcurrent = 4
+var cursor = 0
+await withTaskGroup(of: Result.self) { group in
+    while cursor < jobs.count && cursor < maxConcurrent {
+        let job = jobs[cursor]
+        cursor += 1
+        group.addTask { await processJob(job, cpuOnly: useCPU) }
+    }
+    while let res = await group.next() {
+        if let encoded = try? encoder.encode(res) {
+            FileHandle.standardOutput.write(encoded)
+            FileHandle.standardOutput.write(Data([10]))
+        }
+        if cursor < jobs.count {
+            let nextJob = jobs[cursor]
+            cursor += 1
+            group.addTask { await processJob(nextJob, cpuOnly: useCPU) }
+        }
     }
 }
