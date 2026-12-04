@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Media.Imaging;
@@ -25,43 +26,50 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly LibMpvPlayer _player;
     private readonly UndoRedoManager<List<SegmentItem>> _undoRedo;
     private CancellationTokenSource? _analysisCts;
+    private CancellationTokenSource? _installCts;
     private string? _projectFilePath;
+    private string _detectedProgramKey = "auto";
+    private readonly StringBuilder _installLogBuilder = new();
 
     // Navigation & Shell state
     [ObservableProperty] private WorkspaceStage _currentStage = WorkspaceStage.Source;
     [ObservableProperty] private bool _isDarkTheme = true;
     [ObservableProperty] private LanguageOption _selectedLanguage;
     [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private string _statusBanner = "Ready";
+    [ObservableProperty] private string _statusBanner = "";
     [ObservableProperty] private string _activeTaskPhase = "";
     [ObservableProperty] private bool _showShortcutsOverlay;
     [ObservableProperty] private bool _showLicensesOverlay;
     [ObservableProperty] private bool _showDiagnosticsOverlay;
 
-    // Environment Doctor & Diagnostics state
+    // Environment Doctor, Mirror Selector & Live Pip Progress state
     [ObservableProperty] private bool _hasEnvWarning;
     [ObservableProperty] private string _envWarningBanner = "";
-    [ObservableProperty] private string _envFullDetails = "Click 'Check Environment' to inspect Python, FFmpeg, and ONNX Runtime.";
+    [ObservableProperty] private string _envFullDetails = "";
     [ObservableProperty] private string _lastErrorDetails = "";
     [ObservableProperty] private bool _isInstallingDeps;
+    [ObservableProperty] private double _installProgressPercent;
+    [ObservableProperty] private string _installProgressText = "";
+    [ObservableProperty] private string _installLogText = "";
+    [ObservableProperty] private PipMirrorOption _selectedPipMirror;
     [ObservableProperty] private string _pythonExecutablePath = "";
 
     // Project & Multi-Source Event state
     [ObservableProperty] private ProjectDocument _project = new();
     [ObservableProperty] private EventSource? _activeSource;
-    [ObservableProperty] private string _selectedProgramPreset = "auto";
-    [ObservableProperty] private string _eventName = "Untitled K-Pop Broadcast";
+    [ObservableProperty] private string _eventName = "";
     [ObservableProperty] private string _broadcastDate = DateTime.Now.ToString("yyMMdd");
     [ObservableProperty] private string _activeSourceBroadcastPrefix = "";
     [ObservableProperty] private bool _activeSourceNoAudio;
 
-    // Cut Stage Playback & Timeline state
+    // Cut Stage Playback & TMPGEnc Transport state
     [ObservableProperty] private int _currentFrame;
     [ObservableProperty] private double _currentSeconds;
     [ObservableProperty] private double _zoomLevel = 1.0;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _isLooping;
     [ObservableProperty] private bool _deinterlacePreview = true;
+    [ObservableProperty] private string _selectedPlaybackSpeed = "1.0x";
     [ObservableProperty] private SegmentRowViewModel? _selectedSegment;
     [ObservableProperty] private string _segmentFilterKind = "all";
     [ObservableProperty] private string _segmentSearchQuery = "";
@@ -80,7 +88,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     // Output Setup & Naming Studio state
     [ObservableProperty] private string _outputDirectory = "";
-    [ObservableProperty] private string _selectedVideoCodec = "hevc-smart";
+    [ObservableProperty] private string _selectedVideoCodec = "stream-copy";
     [ObservableProperty] private string _selectedAudioCodec = "aac";
     [ObservableProperty] private string _outputContainer = "auto";
     [ObservableProperty] private string _exportUnit = "segment";
@@ -97,33 +105,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private int _totalSelectedExportCount;
     [ObservableProperty] private int _hiddenSelectedExportCount;
 
-    // Extras: Setlist, Face Library, Internal Dev Tools
-    [ObservableProperty] private string _setlistSummary = "Import an official setlist CSV to reconcile missing or extra stages.";
-    [ObservableProperty] private string _faceLibraryPath = "";
-    [ObservableProperty] private string _faceModelsDir = "";
+    // Internal Dev Tools & Last Collage
     [ObservableProperty] private string _internalDatasetOutputDir = "";
     [ObservableProperty] private string _lastCollagePath = "";
 
     public ObservableCollection<EventSource> Sources { get; } = new();
     public ObservableCollection<SegmentRowViewModel> AllSegments { get; } = new();
     public ObservableCollection<SegmentRowViewModel> FilteredSegments { get; } = new();
-    public ObservableCollection<FilmstripTile> FilmstripTiles { get; } = new();
     public ObservableCollection<FilmstripItemViewModel> FilmstripItems { get; } = new();
     public ObservableCollection<AudioStreamInfo> ActiveAudioStreams { get; } = new();
     public ObservableCollection<string> AvailableStageIds { get; } = new();
     public ObservableCollection<ProgressEvent> ProgressLog { get; } = new();
-    public ObservableCollection<SetlistEntry> SetlistEntries { get; } = new();
     public ObservableCollection<NamingPreset> NamingPresets { get; } = new();
     public ObservableCollection<FilenamePreviewItem> FilenamePreviews { get; } = new();
     public ObservableCollection<ExportPlanJob> PlannedJobs { get; } = new();
     public ObservableCollection<ExportQueueItem> ExportQueue { get; } = new();
-    public ObservableCollection<FaceScanMatch> FaceMatches { get; } = new();
 
     public IReadOnlyList<LanguageOption> Languages => LocalizationService.SupportedLanguages;
     public IReadOnlyList<LicenseEntry> Licenses => LicenseCatalog.All;
-
-    public IReadOnlyList<string> ProgramPresets { get; } =
-        ["auto", "weekly-music", "inkigayo", "music-bank", "gayo-festival", "award-show", "concert-festival", "generic"];
+    public IReadOnlyList<PipMirrorOption> PipMirrors => SidecarClient.PipMirrors;
 
     public IReadOnlyList<string> SegmentKinds { get; } =
         ["stage", "encore", "mc", "interview", "award", "vcr", "intro", "chart", "promo", "ad", "red_carpet", "other", "unclassified"];
@@ -134,8 +134,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public IReadOnlyList<string> ParticipantRoleTypes { get; } =
         ["performer", "winner", "presenter", "mc", "cameo", "mentioned"];
 
+    public IReadOnlyList<string> PlaybackSpeeds { get; } = ["0.5x", "1.0x", "1.5x", "2.0x"];
+
     public IReadOnlyList<string> VideoCodecs { get; } =
-        ["hevc-smart", "mpeg2-smart", "stream-copy", "hevc-videotoolbox", "h264", "ffv1"];
+        ["stream-copy", "hevc-smart", "mpeg2-smart", "hevc-videotoolbox", "h264", "ffv1"];
 
     public IReadOnlyList<string> AudioCodecs { get; } = ["aac", "flac"];
     public IReadOnlyList<string> OutputContainers => NamingEngine.SupportedContainers;
@@ -146,11 +148,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public PlayerCapabilities PlayerCapabilities => _player.Capabilities;
     public LibMpvPlayer Player => _player;
 
-    // Stage & Safe Empty-State Computed Properties
+    // Stage & Safe Computed Properties
     public bool IsSourceStage => CurrentStage == WorkspaceStage.Source;
     public bool IsCutStage => CurrentStage == WorkspaceStage.Cut;
     public bool IsOutputSetupStage => CurrentStage == WorkspaceStage.OutputSetup;
     public bool IsOutputStage => CurrentStage == WorkspaceStage.Output;
+    public bool IsNotPlaying => !IsPlaying;
+    public string PlayPauseLabel => IsPlaying ? Loc["Cut.Pause"] : Loc["Cut.Play"];
     public bool HasSources => Sources.Count > 0;
     public bool HasSelectedSegment => SelectedSegment is not null;
     public string? SelectedSegmentId => SelectedSegment?.Id;
@@ -160,16 +164,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool HasLocalVideoFile =>
         ActiveSource is not null &&
         !string.IsNullOrWhiteSpace(ActiveSource.FilePath) &&
-        !ActiveSource.FilePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
         File.Exists(ActiveSource.FilePath);
 
     public bool ShouldShowNativeVideoHost => HasLocalVideoFile && PlayerCapabilities.HardwareDecodeAvailable;
-    public bool ShowDemoPreviewCard => HasSources && !HasLocalVideoFile && CurrentFrameBitmap is null;
     public bool HasFilmstripItems => FilmstripItems.Count > 0;
     public bool HasLastError => !string.IsNullOrWhiteSpace(LastErrorDetails);
     public bool HasLastCollage => !string.IsNullOrWhiteSpace(LastCollagePath) && File.Exists(LastCollagePath);
+    public bool HasInstallLog => !string.IsNullOrWhiteSpace(InstallLogText);
     public bool CanUndo => _undoRedo.CanUndo;
     public bool CanRedo => _undoRedo.CanRedo;
+
+    public string DetectedShowBadge => _detectedProgramKey == "auto"
+        ? Loc["Source.AutoDetectBadge"]
+        : $"{Loc["Source.AutoDetectedPrefix"]}: {_detectedProgramKey}";
 
     public string ResolvedContainerExt =>
         "." + NamingEngine.ResolveContainerExtension(ActiveSource?.FilePath, OutputContainer, SelectedVideoCodec);
@@ -180,18 +187,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             var ext = ResolvedContainerExt;
             if (SelectedVideoCodec is "ffv1" or "hevc-smart" or "mpeg2-smart")
-                return $"{ext} ({SelectedVideoCodec} -> MKV)";
+                return Loc.F("OutputSetup.ContainerForcedMkv", ext, SelectedVideoCodec);
             if (OutputContainer.Equals("auto", StringComparison.OrdinalIgnoreCase))
-                return $"Auto -> {ext}";
-            return $"{ext} (Manual)";
+                return Loc.F("OutputSetup.ContainerAutoHint", ext);
+            return Loc.F("OutputSetup.ContainerManualHint", ext);
         }
     }
 
-    public int CompletedQueueCount => ExportQueue.Count(q => q.Status == ExportTaskStatus.Completed);
-    public int FailedQueueCount => ExportQueue.Count(q => q.Status == ExportTaskStatus.Failed);
-    public int PendingQueueCount => ExportQueue.Count(q => q.Status is ExportTaskStatus.Queued or ExportTaskStatus.Running or ExportTaskStatus.Interrupted);
-    public int CollageQueueCount => ExportQueue.Count(q => !string.IsNullOrWhiteSpace(q.CollagePath));
+    // Localized dynamic counters
+    public string SourcesCountText => Loc.F("Common.SourcesCount", Sources.Count);
+    public string FilteredSegmentsCountText => Loc.F("Common.ItemsCount", FilteredSegments.Count);
+    public string SelectedCountText => Loc.F("OutputSetup.SelectedCount", TotalSelectedExportCount);
+    public string HiddenCountText => Loc.F("OutputSetup.HiddenCount", HiddenSelectedExportCount);
+    public string CompletedQueueText => Loc.F("Output.DoneCount", ExportQueue.Count(q => q.Status == ExportTaskStatus.Completed));
+    public string PendingQueueText => Loc.F("Output.QueuedCount", ExportQueue.Count(q => q.Status is ExportTaskStatus.Queued or ExportTaskStatus.Running or ExportTaskStatus.Interrupted));
+    public string FailedQueueText => Loc.F("Output.FailedCount", ExportQueue.Count(q => q.Status == ExportTaskStatus.Failed));
+    public string CollageQueueText => Loc.F("Output.CollagesCount", ExportQueue.Count(q => !string.IsNullOrWhiteSpace(q.CollagePath)));
+    public string InstallPercentText => $"{Math.Round(InstallProgressPercent):0}%";
 
+    // TMPGEnc-style 4-box timecode bar
     public string CurrentTimecodeText =>
         TimeSpan.FromSeconds(Math.Clamp(double.IsFinite(CurrentSeconds) ? CurrentSeconds : 0, 0, 864000)).ToString(@"hh\:mm\:ss\.fff");
 
@@ -199,9 +213,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ? "#0 / 0"
         : $"#{CurrentFrame:N0} / {ActiveSource.FrameCount:N0}";
 
+    public string SelectedInTimecode => SelectedSegment is null
+        ? "00:00:00"
+        : TimeSpan.FromSeconds(Math.Clamp(SelectedSegment.StartSeconds, 0, 864000)).ToString(@"hh\:mm\:ss");
+
+    public string SelectedOutTimecode => SelectedSegment is null
+        ? "00:00:00"
+        : TimeSpan.FromSeconds(Math.Clamp(SelectedSegment.EndSeconds, 0, 864000)).ToString(@"hh\:mm\:ss");
+
+    public string SelectedDurationText => SelectedSegment?.DurationText ?? "00:00";
+
     public string ActiveSourceQuickStats => ActiveSource is null
         ? ""
-        : $"{ActiveSource.ResolutionLabel} · {ActiveSource.VideoCodecName.ToUpperInvariant()} · {AllSegments.Count(s => s.Kind == "stage")} stages · {AllSegments.Count(s => !s.IsConfirmed)} to review";
+        : Loc.F("Cut.QuickStats",
+            ActiveSource.ResolutionLabel,
+            ActiveSource.VideoCodecName.ToUpperInvariant(),
+            AllSegments.Count(s => s.Kind == "stage"),
+            AllSegments.Count(s => !s.IsConfirmed));
 
     public IReadOnlyList<SegmentItem> TimelineSegments =>
         ActiveSource?.Segments ?? (IReadOnlyList<SegmentItem>)Array.Empty<SegmentItem>();
@@ -215,7 +243,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         _pythonExecutablePath = _sidecar.Options.PythonExecutable;
         _selectedLanguage = LocalizationService.SupportedLanguages[0];
+        _selectedPipMirror = SidecarClient.PipMirrors[0]; // Default to Tsinghua TUNA mirror
         _releaseTag = Edition.DefaultReleaseTag;
+        _statusBanner = Loc["Status.Ready"];
+        _envFullDetails = Loc["Env.InitialHint"];
         _outputDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "AutoCut Exports");
 
@@ -224,6 +255,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _selectedNamingPreset = NamingPresets.FirstOrDefault();
         _filenameTemplate = _selectedNamingPreset?.Template ?? "";
 
+        Sources.CollectionChanged += (_, _) => OnPropertyChanged(nameof(SourcesCountText));
+        FilteredSegments.CollectionChanged += (_, _) => OnPropertyChanged(nameof(FilteredSegmentsCountText));
         ExportQueue.CollectionChanged += (_, _) => RaiseQueueStatsChanged();
 
         _player.PositionChanged += pos =>
@@ -253,7 +286,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 if (!string.IsNullOrWhiteSpace(item.CollagePath))
                     LastCollagePath = item.CollagePath;
                 RaiseQueueStatsChanged();
-                StatusBanner = $"Queue: {item.DisplayName} -> {item.Status}";
+                StatusBanner = Loc.F("Status.QueueItemUpdate", item.DisplayName, item.Status);
             });
         };
     }
@@ -264,6 +297,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             _sidecar.Options.PythonExecutable = value.Trim();
     }
 
+    partial void OnIsPlayingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsNotPlaying));
+        OnPropertyChanged(nameof(PlayPauseLabel));
+    }
+
+    partial void OnSelectedPlaybackSpeedChanged(string value)
+    {
+        var numStr = value.TrimEnd('x', 'X');
+        if (double.TryParse(numStr, CultureInfo.InvariantCulture, out var speed))
+            _player.SetPlaybackSpeed(speed);
+    }
+
+    partial void OnInstallProgressPercentChanged(double value) => OnPropertyChanged(nameof(InstallPercentText));
+    partial void OnInstallLogTextChanged(string value) => OnPropertyChanged(nameof(HasInstallLog));
     partial void OnLastErrorDetailsChanged(string value) => OnPropertyChanged(nameof(HasLastError));
     partial void OnLastCollagePathChanged(string value) => OnPropertyChanged(nameof(HasLastCollage));
 
@@ -280,6 +328,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     partial void OnSelectedLanguageChanged(LanguageOption value)
     {
         LocalizationService.Instance.CurrentLanguage = value.Code;
+        // Refresh all computed localized properties immediately
+        OnPropertyChanged(nameof(PlayPauseLabel));
+        OnPropertyChanged(nameof(DetectedShowBadge));
+        OnPropertyChanged(nameof(ResolvedContainerHint));
+        OnPropertyChanged(nameof(SourcesCountText));
+        OnPropertyChanged(nameof(FilteredSegmentsCountText));
+        OnPropertyChanged(nameof(SelectedCountText));
+        OnPropertyChanged(nameof(HiddenCountText));
+        OnPropertyChanged(nameof(ActiveSourceQuickStats));
+        RaiseQueueStatsChanged();
     }
 
     partial void OnSelectedNamingPresetChanged(NamingPreset? value)
@@ -352,7 +410,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         RebuildSegmentViewModels();
         RebuildAudioStreamsView();
         FilmstripItems.Clear();
-        FilmstripTiles.Clear();
         CutLastKeptBitmap = null;
         CutFirstExcludedBitmap = null;
         CurrentFrameBitmap = null;
@@ -380,7 +437,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ActiveDurationSeconds));
         OnPropertyChanged(nameof(HasLocalVideoFile));
         OnPropertyChanged(nameof(ShouldShowNativeVideoHost));
-        OnPropertyChanged(nameof(ShowDemoPreviewCard));
         OnPropertyChanged(nameof(HasFilmstripItems));
         OnPropertyChanged(nameof(ResolvedContainerExt));
         OnPropertyChanged(nameof(ResolvedContainerHint));
@@ -392,6 +448,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(HasSelectedSegment));
         OnPropertyChanged(nameof(SelectedSegmentId));
+        OnPropertyChanged(nameof(SelectedInTimecode));
+        OnPropertyChanged(nameof(SelectedOutTimecode));
+        OnPropertyChanged(nameof(SelectedDurationText));
         if (ActiveSource is not null)
             ActiveSource.ViewState.SelectedSegmentId = value?.Id;
         if (value is not null)
@@ -402,7 +461,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
-    // --- Environment Doctor & Diagnostics ---
+    // --- Environment Doctor, Mirror Selector & Real-Time Streaming Installer ---
     [RelayCommand]
     public async Task CheckEnvironmentAsync()
     {
@@ -413,18 +472,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (!res.FullAiReady)
             {
                 HasEnvWarning = true;
-                EnvWarningBanner = res.Summary;
+                EnvWarningBanner = !res.CoreReady
+                    ? Loc.F("Env.CoreMissing", res.Summary)
+                    : Loc.F("Env.AiDepsMissing", string.Join(", ", res.MissingAiPackages));
             }
             else
             {
                 HasEnvWarning = false;
-                EnvWarningBanner = res.Summary;
+                EnvWarningBanner = Loc.F("Env.ReadySummary", res.PythonVersion);
             }
         }
         catch (Exception ex)
         {
             HasEnvWarning = true;
-            EnvWarningBanner = $"Environment check failed: {ex.Message}";
+            EnvWarningBanner = Loc.F("Env.CheckError", ex.Message);
             EnvFullDetails = ex.ToString();
         }
     }
@@ -433,15 +494,39 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task InstallPythonDepsAsync()
     {
         if (IsInstallingDeps) return;
+        _installCts?.Cancel();
+        _installCts = new CancellationTokenSource();
+
         IsInstallingDeps = true;
         IsBusy = true;
-        StatusBanner = "Installing Python AI & Collage dependencies (numpy, opencv, Pillow, onnxruntime)...";
+        InstallProgressPercent = 5;
+        InstallProgressText = Loc.F("Env.InstallingFromMirror", SelectedPipMirror.Label);
+        _installLogBuilder.Clear();
+        InstallLogText = "";
+        StatusBanner = InstallProgressText;
+
         try
         {
-            var res = await _sidecar.InstallDependenciesAsync();
+            var res = await _sidecar.InstallDependenciesAsync(
+                indexUrl: SelectedPipMirror.IndexUrl,
+                onProgress: prog => Dispatcher.UIThread.Post(() =>
+                {
+                    InstallProgressPercent = prog.Percent;
+                    InstallProgressText = $"{Math.Round(prog.Percent):0}% · {prog.CurrentStep}";
+                    ActiveTaskPhase = InstallProgressText;
+                    _installLogBuilder.AppendLine(prog.LogLine);
+                    // Keep last ~4000 chars for smooth TextBox rendering
+                    if (_installLogBuilder.Length > 4000)
+                        _installLogBuilder.Remove(0, _installLogBuilder.Length - 4000);
+                    InstallLogText = _installLogBuilder.ToString();
+                }),
+                ct: _installCts.Token);
+
             if (res.ExitCode == 0)
             {
-                StatusBanner = "Dependencies installed successfully! Re-checking environment...";
+                InstallProgressPercent = 100;
+                InstallProgressText = Loc["Env.InstallSuccess"];
+                StatusBanner = Loc["Env.InstallSuccess"];
                 LastErrorDetails = "";
                 await CheckEnvironmentAsync();
             }
@@ -449,19 +534,29 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             {
                 var summary = SidecarClient.ExtractReadableError(res.StdErr, res.ExitCode);
                 LastErrorDetails = $"{res.StdOut}\n{res.StdErr}".Trim();
-                StatusBanner = $"Dependency install failed: {summary}";
+                InstallProgressText = Loc.F("Env.InstallFailed", summary);
+                StatusBanner = InstallProgressText;
             }
+        }
+        catch (OperationCanceledException)
+        {
+            InstallProgressText = Loc["Env.InstallCancelled"];
+            StatusBanner = Loc["Env.InstallCancelled"];
         }
         catch (Exception ex)
         {
-            RecordError("Dependency install failed", ex);
+            RecordError(Loc["Env.InstallFailedPrefix"], ex);
         }
         finally
         {
             IsInstallingDeps = false;
             IsBusy = false;
+            ActiveTaskPhase = "";
         }
     }
+
+    [RelayCommand]
+    private void CancelInstallDeps() => _installCts?.Cancel();
 
     [RelayCommand]
     private void SwitchStage(string stageName)
@@ -483,8 +578,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand] private void ToggleDiagnostics() => ShowDiagnosticsOverlay = !ShowDiagnosticsOverlay;
 
     /// <summary>
-    /// Auto-populates EventName, BroadcastDate, BroadcastPrefix, ProgramPreset,
-    /// and NamingPreset from filename heuristics + sidecar inferred_metadata.
+    /// Auto-detects show type, broadcast date, event name, prefix, naming preset,
+    /// and matching output container/codec without asking the user to pick show presets manually.
     /// </summary>
     private void ApplyInferredSourceMetadata(EventSource src, JsonElement? sidecarInferred = null, bool forceUpdate = false)
     {
@@ -511,28 +606,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 namingPresetId = npEl.GetString();
         }
 
+        _detectedProgramKey = string.IsNullOrWhiteSpace(preset) ? "auto" : preset;
+        OnPropertyChanged(nameof(DetectedShowBadge));
+
         if (!string.IsNullOrWhiteSpace(prefix) && (forceUpdate || string.IsNullOrWhiteSpace(src.BroadcastPrefix)))
             src.BroadcastPrefix = prefix;
 
         if (!string.IsNullOrWhiteSpace(date))
             BroadcastDate = date;
 
-        if (!string.IsNullOrWhiteSpace(showName))
-        {
-            var isPlaceholder = string.IsNullOrWhiteSpace(EventName) ||
-                                EventName.StartsWith("Untitled", StringComparison.OrdinalIgnoreCase);
-            if (forceUpdate || isPlaceholder || Sources.Count <= 1)
-                EventName = showName;
-        }
+        if (!string.IsNullOrWhiteSpace(showName) && (forceUpdate || string.IsNullOrWhiteSpace(EventName) || Sources.Count <= 1))
+            EventName = showName;
 
-        if (!string.IsNullOrWhiteSpace(preset) && preset != "auto" &&
-            (forceUpdate || SelectedProgramPreset == "auto"))
-        {
-            if (ProgramPresets.Contains(preset))
-                SelectedProgramPreset = preset;
-        }
-
-        // Auto-pick best matching naming preset
         if (forceUpdate || SelectedNamingPreset is null)
         {
             var matchedPreset = NamingPresets.FirstOrDefault(p => p.Id == namingPresetId);
@@ -540,7 +625,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 SelectedNamingPreset = matchedPreset;
         }
 
-        // Auto-pick video mode that preserves source extension on MP4/TS/MOV, or smart-render on MKV
+        // Auto-select codec preserving the source file extension on MP4/MOV/TS, or smart-render on MKV
         if (forceUpdate && !string.IsNullOrWhiteSpace(src.FilePath))
         {
             var srcExt = (Path.GetExtension(src.FilePath) ?? "").TrimStart('.').ToLowerInvariant();
@@ -552,7 +637,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 SelectedVideoCodec = "hevc-smart";
         }
 
-        // Fill empty segment Event fields with detected show name
         if (!string.IsNullOrWhiteSpace(EventName))
         {
             foreach (var seg in src.Segments)
@@ -566,130 +650,35 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ActiveSourceBroadcastPrefix = src.BroadcastPrefix;
     }
 
-    [RelayCommand]
-    private void LoadDemoProject()
+    /// <summary>
+    /// Internal-only in-memory fixture used exclusively by CI --smoke-test (never exposed in UI).
+    /// </summary>
+    internal void LoadInMemorySmokeFixture()
     {
-        var repoRoot = _sidecar.Options.RepositoryRoot;
-        var mbPath = Path.Combine(repoRoot, "samples", "music-bank-1315.json");
-        var mamaPath = Path.Combine(repoRoot, "samples", "mama-2026-hearts2hearts.json");
-
-        Sources.Clear();
-        Project.Sources.Clear();
-
-        if (File.Exists(mbPath))
-            LoadSampleManifestIntoSources(mbPath, "KBS2 Music Bank Ep.1315 (Demo)", "Part 1 · Weekly Show", "1080i", "mpeg2video", "tt");
-        if (File.Exists(mamaPath))
-            LoadSampleManifestIntoSources(mamaPath, "2026 MAMA Awards · Hearts2Hearts Medley (Demo)", "Award Stage · Chapters", "1080p", "h264", "progressive");
-
-        if (Sources.Count == 0)
-        {
-            var fallback = new EventSource
-            {
-                DisplayName = "261204 SBS Inkigayo Demo 1080p.mp4",
-                FrameCount = 108000,
-                DurationSeconds = 3600,
-                ResolutionLabel = "1080p",
-                VideoCodecName = "hevc",
-                BroadcastPrefix = "261204 SBS 인기가요",
-                AnalysisStatus = "demo",
-                Segments =
-                [
-                    new SegmentItem { Id = "mc-01", Kind = "mc", Title = "Opening MC", Event = "SBS Inkigayo", StartFrame = 0, EndFrame = 5400, StartSeconds = 0, EndSeconds = 180, State = "confirmed", KindVerified = true, BoundaryVerified = true, IdentityVerified = true },
-                    new SegmentItem { Id = "stage-01", Kind = "stage", Artist = "aespa", ArtistAliases = "에스파", Title = "Supernova", Event = "SBS Inkigayo", StartFrame = 5400, EndFrame = 12600, StartSeconds = 180, EndSeconds = 420, State = "needs_review" },
-                    new SegmentItem { Id = "stage-02", Kind = "stage", Artist = "IVE", ArtistAliases = "아이브", Title = "HEYA", Event = "SBS Inkigayo", StartFrame = 12600, EndFrame = 19800, StartSeconds = 420, EndSeconds = 660, State = "confirmed", KindVerified = true, BoundaryVerified = true, IdentityVerified = true },
-                    new SegmentItem { Id = "award-01", Kind = "award", Artist = "NCT DREAM", Title = "1위 수상", Event = "SBS Inkigayo", Award = "1st Place Trophy", StartFrame = 19800, EndFrame = 25200, StartSeconds = 660, EndSeconds = 840, State = "needs_review" },
-                    new SegmentItem { Id = "encore-01", Kind = "encore", Artist = "NCT DREAM", Title = "Boogie Woogie (Encore)", Event = "SBS Inkigayo", StartFrame = 25200, EndFrame = 108000, StartSeconds = 840, EndSeconds = 3600, SourceEndsDuringClip = true, State = "needs_review" }
-                ]
-            };
-            Sources.Add(fallback);
-            Project.Sources.Add(fallback);
-        }
-
-        // Auto-populate show metadata from the loaded demo source
-        var primary = Sources[0];
-        if (!string.IsNullOrWhiteSpace(primary.BroadcastPrefix))
-        {
-            var parts = primary.BroadcastPrefix.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 2 && parts[0].Length == 6 && parts[0].All(char.IsDigit))
-            {
-                BroadcastDate = parts[0];
-                EventName = parts[1];
-            }
-            else
-            {
-                EventName = primary.BroadcastPrefix;
-            }
-        }
-        else
-        {
-            EventName = "KBS2 Music Bank Ep.1315";
-        }
-        SelectedProgramPreset = "music-bank";
-
-        // Synthesize realistic demo waveform and smart-render preview spans
-        var rng = new Random(42);
-        WaveformPeaks = Enumerable.Range(0, 600).Select(i => 0.18 + 0.72 * Math.Abs(Math.Sin(i * 0.08)) * (0.5 + 0.5 * rng.NextDouble())).ToArray();
-        ActiveRenderRanges =
-        [
-            new VideoRangeSpan { Action = "encode", StartFrame = 0, EndFrame = 48 },
-            new VideoRangeSpan { Action = "copy", StartFrame = 48, EndFrame = 5048 },
-            new VideoRangeSpan { Action = "encode", StartFrame = 5048, EndFrame = 5097 }
-        ];
-
-        ActiveSource = primary;
-        OnPropertyChanged(nameof(HasSources));
-        SelectAllStages();
-        CurrentStage = WorkspaceStage.Cut;
-        StatusBanner = $"Loaded demo project ({EventName} · {BroadcastDate}) — ready to review, edit metadata, and test naming/render plans.";
-    }
-
-    private void LoadSampleManifestIntoSources(string manifestPath, string displayName, string partLabel, string res, string codec, string fieldOrder)
-    {
-        using var doc = JsonDocument.Parse(File.ReadAllText(manifestPath));
-        var root = doc.RootElement;
-        var frameCount = root.GetProperty("frame_count").GetInt32();
-        var prefix = root.TryGetProperty("broadcast_prefix", out var bp) ? bp.GetString() ?? "" : "";
-        var fps = fieldOrder == "tt" ? 29.97 : 30.0;
-        var segments = JsonSerializer.Deserialize(
-            root.GetProperty("segments").GetRawText(), AutoCutJsonContext.Default.ListSegmentItem) ?? new();
-
-        foreach (var seg in segments)
-        {
-            if (seg.EndSeconds <= 0 && seg.EndFrame > 0)
-            {
-                seg.StartSeconds = Math.Round(seg.StartFrame / fps, 3);
-                seg.EndSeconds = Math.Round(seg.EndFrame / fps, 3);
-            }
-            if (string.IsNullOrWhiteSpace(seg.Event) && !string.IsNullOrWhiteSpace(prefix))
-                seg.Event = prefix;
-            seg.State = "confirmed";
-            seg.KindVerified = true;
-            seg.BoundaryVerified = true;
-            seg.IdentityVerified = true;
-        }
-
         var src = new EventSource
         {
-            DisplayName = displayName,
-            FilePath = manifestPath,
-            PartLabel = partLabel,
-            BroadcastPrefix = prefix,
-            FrameCount = frameCount,
-            DurationSeconds = Math.Round(frameCount / fps, 2),
-            ResolutionLabel = res,
-            VideoCodecName = codec,
-            FieldOrder = fieldOrder,
-            AnalysisStatus = "reviewed-sample",
-            Segments = segments,
-            AudioStreams =
+            DisplayName = "260116 KBS2 SmokeTest.mp4",
+            FilePath = "260116 KBS2 SmokeTest.mp4",
+            FrameCount = 3000,
+            DurationSeconds = 100.0,
+            ResolutionLabel = "1080p",
+            VideoCodecName = "h264",
+            BroadcastPrefix = "260116 KBS2",
+            AnalysisStatus = "indexed",
+            AudioStreams = [new AudioStreamInfo { Index = 1, CodecName = "aac", Channels = 2, SampleRate = "48000", Language = "kor", Enabled = true }],
+            SelectedAudioStreams = [1],
+            Segments =
             [
-                new AudioStreamInfo { Index = 1, CodecName = "aac", Channels = 2, SampleRate = "48000", Language = "kor", Title = "Broadcast Stereo", Enabled = true },
-                new AudioStreamInfo { Index = 2, CodecName = "ac3", Channels = 6, SampleRate = "48000", Language = "kor", Title = "5.1 Surround", Enabled = false }
-            ],
-            SelectedAudioStreams = [1]
+                new SegmentItem { Id = "stage-01", Kind = "stage", Artist = "TestArtist", Title = "TestSong", StartFrame = 0, EndFrame = 1500, StartSeconds = 0, EndSeconds = 50 },
+                new SegmentItem { Id = "mc-01", Kind = "mc", Title = "Talk", StartFrame = 1500, EndFrame = 3000, StartSeconds = 50, EndSeconds = 100 }
+            ]
         };
         Sources.Add(src);
         Project.Sources.Add(src);
+        ApplyInferredSourceMetadata(src, null, forceUpdate: true);
+        ActiveSource = src;
+        OnPropertyChanged(nameof(HasSources));
+        SelectAllStages();
     }
 
     public async Task ImportMediaFileAsync(string filePath)
@@ -698,7 +687,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
 
         IsBusy = true;
-        StatusBanner = $"Inspecting {Path.GetFileName(filePath)}...";
+        StatusBanner = Loc.F("Status.Inspecting", Path.GetFileName(filePath));
         try
         {
             var workDir = Path.Combine(
@@ -763,13 +752,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ActiveSource = src;
             OnPropertyChanged(nameof(HasSources));
             LastErrorDetails = "";
-            StatusBanner = $"Loaded {src.DisplayName} ({src.ResolutionLabel} {src.VideoCodecName.ToUpperInvariant()}, {src.FrameCount:N0} frames) · Matched: {EventName} ({BroadcastDate}) · Output: {ResolvedContainerExt}";
+            StatusBanner = Loc.F("Status.LoadedSource",
+                src.DisplayName, src.ResolutionLabel, src.VideoCodecName.ToUpperInvariant(),
+                src.FrameCount, EventName, BroadcastDate, ResolvedContainerExt);
 
             _ = LoadSourceVisualsAsync(src);
         }
         catch (Exception ex)
         {
-            RecordError("Import failed", ex);
+            RecordError(Loc["Status.ImportFailed"], ex);
         }
         finally
         {
@@ -788,29 +779,31 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             if (!ReferenceEquals(ActiveSource, src)) return;
 
-            WaveformPeaks = await wfTask;
+            var peaks = await wfTask;
             var tiles = await stripTask;
-            FilmstripTiles.Clear();
-            FilmstripItems.Clear();
-            foreach (var t in tiles)
+
+            // Decode filmstrip bitmaps on background thread so Cut UI thread stays 100% smooth
+            var decodedItems = await Task.Run(() =>
             {
-                FilmstripTiles.Add(t);
-                Bitmap? bmp = null;
-                if (!string.IsNullOrWhiteSpace(t.Path) && File.Exists(t.Path))
+                var list = new List<FilmstripItemViewModel>(tiles.Count);
+                foreach (var t in tiles)
                 {
-                    try
+                    Bitmap? bmp = null;
+                    if (!string.IsNullOrWhiteSpace(t.Path) && File.Exists(t.Path))
                     {
-                        bmp = new Bitmap(t.Path);
+                        try { bmp = new Bitmap(t.Path); } catch { }
                     }
-                    catch { }
+                    list.Add(new FilmstripItemViewModel { Frame = t.Frame, Seconds = t.Seconds, Thumbnail = bmp });
                 }
-                FilmstripItems.Add(new FilmstripItemViewModel
-                {
-                    Frame = t.Frame,
-                    Seconds = t.Seconds,
-                    Thumbnail = bmp
-                });
-            }
+                return list;
+            });
+
+            if (!ReferenceEquals(ActiveSource, src)) return;
+
+            WaveformPeaks = peaks;
+            FilmstripItems.Clear();
+            foreach (var item in decodedItems)
+                FilmstripItems.Add(item);
             OnPropertyChanged(nameof(HasFilmstripItems));
         }
         catch { /* Non-fatal background visual enrichment */ }
@@ -821,7 +814,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (ActiveSource is null || !HasLocalVideoFile)
         {
-            StatusBanner = "Import a local video file first to run AI analysis.";
+            StatusBanner = Loc["Status.ImportVideoFirst"];
             return;
         }
 
@@ -831,14 +824,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ActiveSource.AnalysisStatus = "analyzing";
         ProgressLog.Clear();
         var evidenceTicks = new List<double>();
-        StatusBanner = $"Analyzing {ActiveSource.DisplayName} ({SelectedProgramPreset})...";
+        StatusBanner = Loc.F("Status.Analyzing", ActiveSource.DisplayName);
 
         try
         {
+            // Always run fully automatic show recognition ("auto")
             using var det = await _sidecar.AnalyzeAsync(
                 ActiveSource.FilePath,
                 ActiveSource.WorkspaceDir,
-                programPreset: SelectedProgramPreset,
+                programPreset: "auto",
                 onProgress: ev => Dispatcher.UIThread.Post(() =>
                 {
                     ProgressLog.Add(ev);
@@ -860,7 +854,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             ActiveSource.Segments = segments;
             ActiveSource.UnresolvedCandidates = unresolved;
 
-            // Auto-match broadcast prefix, event name, date, and program preset from detection + draft output!
             if (draftRoot.TryGetProperty("broadcast_prefix", out var bpEl) && !string.IsNullOrWhiteSpace(bpEl.GetString()))
                 ActiveSource.BroadcastPrefix = bpEl.GetString()!;
 
@@ -872,17 +865,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             SelectAllStages();
             RefreshFilenamePreviews();
             LastErrorDetails = "";
-            StatusBanner = $"Analysis complete ({EventName} · {BroadcastDate}): {segments.Count(s => s.Kind == "stage")} stages, {segments.Count(s => s.Kind == "mc")} MCs, {unresolved.Count} unresolved.";
+            StatusBanner = Loc.F("Status.AnalysisComplete",
+                EventName, BroadcastDate, segments.Count(s => s.Kind == "stage"),
+                segments.Count(s => s.Kind == "mc"), unresolved.Count);
         }
         catch (OperationCanceledException)
         {
             ActiveSource.AnalysisStatus = "cancelled";
-            StatusBanner = "Analysis cancelled.";
+            StatusBanner = Loc["Status.AnalysisCancelled"];
         }
         catch (Exception ex)
         {
             ActiveSource.AnalysisStatus = "failed";
-            RecordError("Analysis error", ex);
+            RecordError(Loc["Status.AnalysisError"], ex);
         }
         finally
         {
@@ -896,7 +891,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (ActiveSource is null || !HasLocalVideoFile)
         {
-            StatusBanner = "Import a local video file first to run One-Click Auto Cut.";
+            StatusBanner = Loc["Status.ImportVideoFirst"];
             return;
         }
 
@@ -904,7 +899,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         CurrentStage = WorkspaceStage.Output;
         ProgressLog.Clear();
         Directory.CreateDirectory(OutputDirectory);
-        StatusBanner = $"Running One-Click Auto Cut & Collage on {ActiveSource.DisplayName} ({ResolvedContainerExt})...";
+        StatusBanner = Loc.F("Status.OneClickRunning", ActiveSource.DisplayName, ResolvedContainerExt);
 
         try
         {
@@ -913,7 +908,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 ActiveSource.WorkspaceDir,
                 OutputDirectory,
                 kinds: ["stage", "award", "encore"],
-                programPreset: SelectedProgramPreset,
+                programPreset: "auto",
                 codec: SelectedVideoCodec,
                 audioCodec: SelectedAudioCodec,
                 filenameTemplate: string.IsNullOrWhiteSpace(FilenameTemplate) ? null : FilenameTemplate,
@@ -960,11 +955,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var failCount = root.TryGetProperty("failed_jobs", out var fj) ? fj.GetArrayLength() : 0;
             var unresolvedCount = root.TryGetProperty("unresolved_candidates", out var uc) ? uc.GetArrayLength() : 0;
             LastErrorDetails = "";
-            StatusBanner = $"One-Click finished: {okCount} exported, {failCount} failed, {unresolvedCount} to review.";
+            StatusBanner = Loc.F("Status.OneClickDone", okCount, failCount, unresolvedCount);
         }
         catch (Exception ex)
         {
-            RecordError("Auto cut error", ex);
+            RecordError(Loc["Status.AutoCutError"], ex);
         }
         finally
         {
@@ -993,7 +988,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             Project.Sources = Sources.ToList();
         }
         ActiveSource = source;
-        StatusBanner = $"Set '{source.DisplayName}' as primary broadcast feed.";
+        StatusBanner = Loc.F("Status.SetPrimary", source.DisplayName);
     }
 
     [RelayCommand]
@@ -1005,10 +1000,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (ReferenceEquals(ActiveSource, source))
             ActiveSource = Sources.FirstOrDefault();
         OnPropertyChanged(nameof(HasSources));
-        StatusBanner = $"Removed source: {source.DisplayName}";
+        StatusBanner = Loc.F("Status.RemovedSource", source.DisplayName);
     }
 
-    // --- Playback & Frame-Exact Editing Commands ---
+    // --- TMPGEnc-grade Playback & Frame-Exact Editing Commands ---
     [RelayCommand] private void TogglePlayPause() => _player.TogglePlayPause();
 
     [RelayCommand]
@@ -1066,13 +1061,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             var res = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, frame, 960, DeinterlacePreview, ActiveSource.VideoStreamIndex);
-            if (res is null)
-                return;
-            using var ms = new MemoryStream(res.Value.PngBytes);
-            CurrentFrameBitmap = new Bitmap(ms);
-            OnPropertyChanged(nameof(ShowDemoPreviewCard));
+            if (res is null) return;
+            var bmp = await Task.Run(() =>
+            {
+                using var ms = new MemoryStream(res.Value.PngBytes);
+                return new Bitmap(ms);
+            });
+            CurrentFrameBitmap = bmp;
         }
-        catch { /* ignore preview errors on sample manifests without local video */ }
+        catch { }
     }
 
     [RelayCommand]
@@ -1087,61 +1084,66 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var kept = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, lastKept, 480, DeinterlacePreview, ActiveSource.VideoStreamIndex);
             var excl = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, firstExcluded, 480, DeinterlacePreview, ActiveSource.VideoStreamIndex);
             if (kept is not null)
-            {
-                using var ms = new MemoryStream(kept.Value.PngBytes);
-                CutLastKeptBitmap = new Bitmap(ms);
-            }
+                CutLastKeptBitmap = await Task.Run(() => { using var ms = new MemoryStream(kept.Value.PngBytes); return new Bitmap(ms); });
             if (excl is not null)
-            {
-                using var ms = new MemoryStream(excl.Value.PngBytes);
-                CutFirstExcludedBitmap = new Bitmap(ms);
-            }
-            StatusBanner = $"A/B Cut Verify: Last Kept #{lastKept} vs First Excluded #{firstExcluded}";
+                CutFirstExcludedBitmap = await Task.Run(() => { using var ms = new MemoryStream(excl.Value.PngBytes); return new Bitmap(ms); });
+            StatusBanner = Loc.F("Status.BoundaryCheckDone", lastKept, firstExcluded);
         }
         catch (Exception ex)
         {
-            RecordError("Boundary verify error", ex);
+            RecordError(Loc["Status.BoundaryCheckError"], ex);
         }
     }
 
     [RelayCommand]
     private void SetInPoint()
     {
-        if (ActiveSource is null || SelectedSegment is null)
-            return;
+        if (ActiveSource is null || SelectedSegment is null) return;
         ApplyTimelineEdit(segs => TimelineOperations.SetSegmentInPoint(segs, SelectedSegment.Id, CurrentFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds));
+        OnPropertyChanged(nameof(SelectedInTimecode));
+        OnPropertyChanged(nameof(SelectedDurationText));
     }
 
     [RelayCommand]
     private void SetOutPoint()
     {
-        if (ActiveSource is null || SelectedSegment is null)
-            return;
+        if (ActiveSource is null || SelectedSegment is null) return;
         ApplyTimelineEdit(segs => TimelineOperations.SetSegmentOutPoint(segs, SelectedSegment.Id, CurrentFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds));
+        OnPropertyChanged(nameof(SelectedOutTimecode));
+        OnPropertyChanged(nameof(SelectedDurationText));
     }
 
     [RelayCommand]
     private void SplitAtPlayhead()
     {
-        if (ActiveSource is null)
-            return;
+        if (ActiveSource is null) return;
         ApplyTimelineEdit(segs => TimelineOperations.SplitAtFrame(segs, CurrentFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds));
     }
 
     [RelayCommand]
     private void MergeWithNext()
     {
-        if (ActiveSource is null || SelectedSegment is null)
-            return;
+        if (ActiveSource is null || SelectedSegment is null) return;
         ApplyTimelineEdit(segs => TimelineOperations.MergeWithNext(segs, SelectedSegment.Id));
     }
 
-    // --- Complete PRD Metadata, Chapters, Roles, Custom Container Tags ---
+    [RelayCommand]
+    private void MarkSelectedAsSkip()
+    {
+        if (SelectedSegment is null) return;
+        SelectedSegment.Kind = "ad";
+        SelectedSegment.IsSelectedForExport = false;
+        SelectedSegment.SyncBackToModel();
+        SyncSelectionCounts();
+        RefreshFilenamePreviews();
+        StatusBanner = Loc.F("Status.MarkedAsSkip", SelectedSegment.DisplayTitle);
+    }
+
+    // --- Full PRD Metadata, Chapters, Roles, Custom Container Tags ---
     [RelayCommand]
     private void AddChapterToSelected()
     {
-        if (ActiveSource is null || SelectedSegment is null)
-            return;
+        if (ActiveSource is null || SelectedSegment is null) return;
         var s = Math.Clamp(CurrentFrame, SelectedSegment.StartFrame, Math.Max(SelectedSegment.StartFrame, SelectedSegment.EndFrame - 2));
         var e = SelectedSegment.EndFrame;
         ApplyTimelineEdit(segs => TimelineOperations.AddChapter(
@@ -1154,8 +1156,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void DeleteChapter(ChapterItem? chapter)
     {
-        if (SelectedSegment is null || chapter is null)
-            return;
+        if (SelectedSegment is null || chapter is null) return;
         SelectedSegment.Chapters.Remove(chapter);
         SelectedSegment.SyncBackToModel();
         OnPropertyChanged(nameof(TimelineSegments));
@@ -1172,8 +1173,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void AddParticipantRole()
     {
-        if (SelectedSegment is null || string.IsNullOrWhiteSpace(NewRoleName))
-            return;
+        if (SelectedSegment is null || string.IsNullOrWhiteSpace(NewRoleName)) return;
         SelectedSegment.Roles.Add(new ParticipantRole { Name = NewRoleName.Trim(), Role = NewRoleType });
         SelectedSegment.SyncBackToModel();
         NewRoleName = "";
@@ -1183,8 +1183,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void RemoveParticipantRole(ParticipantRole? role)
     {
-        if (SelectedSegment is null || role is null)
-            return;
+        if (SelectedSegment is null || role is null) return;
         SelectedSegment.Roles.Remove(role);
         SelectedSegment.SyncBackToModel();
         AutoSaveProjectSafe();
@@ -1193,8 +1192,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void AddCustomMetadataTag()
     {
-        if (SelectedSegment is null || string.IsNullOrWhiteSpace(NewTagKey) || string.IsNullOrWhiteSpace(NewTagValue))
-            return;
+        if (SelectedSegment is null || string.IsNullOrWhiteSpace(NewTagKey) || string.IsNullOrWhiteSpace(NewTagValue)) return;
         var key = NewTagKey.Trim();
         var existing = SelectedSegment.CustomMetadataEntries.FirstOrDefault(e => e.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
@@ -1210,8 +1208,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void RemoveCustomMetadataTag(MetadataTagItem? tag)
     {
-        if (SelectedSegment is null || tag is null)
-            return;
+        if (SelectedSegment is null || tag is null) return;
         SelectedSegment.CustomMetadataEntries.Remove(tag);
         SelectedSegment.SyncBackToModel();
         AutoSaveProjectSafe();
@@ -1220,8 +1217,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ApplyEventMetadataToAllSegments()
     {
-        if (ActiveSource is null || AllSegments.Count == 0)
-            return;
+        if (ActiveSource is null || AllSegments.Count == 0) return;
         foreach (var row in AllSegments)
         {
             row.EventName = EventName;
@@ -1229,14 +1225,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         RefreshFilenamePreviews();
         AutoSaveProjectSafe();
-        StatusBanner = $"Applied event metadata '{EventName}' to all {AllSegments.Count} segments.";
+        StatusBanner = Loc.F("Status.AppliedEventAll", EventName, AllSegments.Count);
     }
 
     [RelayCommand]
     private void ConfirmSelectedSegment()
     {
-        if (SelectedSegment is null)
-            return;
+        if (SelectedSegment is null) return;
         SelectedSegment.KindVerified = true;
         SelectedSegment.BoundaryVerified = true;
         SelectedSegment.IdentityVerified = true;
@@ -1244,7 +1239,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         SelectedSegment.SyncBackToModel();
         OnPropertyChanged(nameof(ActiveSourceQuickStats));
         AutoSaveProjectSafe();
-        StatusBanner = $"Confirmed & locked manual edits for {SelectedSegment.DisplayTitle}.";
+        StatusBanner = Loc.F("Status.ConfirmedSegment", SelectedSegment.DisplayTitle);
     }
 
     [RelayCommand]
@@ -1299,7 +1294,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanRedo));
     }
 
-    // --- Audio Track Manager (PRD: Select, Reorder, Language, Title, No-Audio) ---
+    // --- Audio Track Manager ---
     [RelayCommand]
     private void MoveAudioTrackUp(AudioStreamInfo? track)
     {
@@ -1396,14 +1391,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var selected = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Model).ToList();
         if (selected.Count == 0)
         {
-            PreflightSummary = "Select at least one segment or chapter to preflight.";
+            PreflightSummary = Loc["Status.SelectSegmentFirst"];
             return;
         }
 
         RefreshFilenamePreviews();
         if (!HasLocalVideoFile || string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
         {
-            PreflightSummary = $"Client preview ready for {selected.Count} items ({ResolvedContainerHint}) — link local media file for live FFmpeg preflight.";
+            PreflightSummary = Loc.F("Status.PreflightLocalMissing", selected.Count, ResolvedContainerHint);
             return;
         }
 
@@ -1430,12 +1425,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 PlannedJobs.Add(job);
             if (jobs.Count > 0)
                 ActiveRenderRanges = jobs[0].VideoRanges;
-            PreflightSummary = $"Preflight OK: {jobs.Count} jobs verified ({SelectedVideoCodec} + {SelectedAudioCodec} -> {ResolvedContainerExt}).";
+            PreflightSummary = Loc.F("Status.PreflightOk", jobs.Count, SelectedVideoCodec, SelectedAudioCodec, ResolvedContainerExt);
         }
         catch (Exception ex)
         {
-            RecordError("Preflight failed", ex);
-            PreflightSummary = $"Preflight failed: {ex.Message}";
+            RecordError(Loc["Status.PreflightFailed"], ex);
+            PreflightSummary = $"{Loc["Status.PreflightFailed"]}: {ex.Message}";
         }
         finally
         {
@@ -1451,7 +1446,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var selected = AllSegments.Where(s => s.IsSelectedForExport).ToList();
         if (selected.Count == 0)
         {
-            StatusBanner = "Select at least one segment before exporting.";
+            StatusBanner = Loc["Status.SelectSegmentFirst"];
             return;
         }
 
@@ -1494,10 +1489,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private async Task StartExportQueueAsync()
-    {
+    private async Task StartExportQueueAsync() =>
         await _queueService.RunPendingAsync(Project, ExportQueue.ToList(), AutoSaveProjectSafe);
-    }
 
     [RelayCommand]
     private void CancelExportQueue() => _queueService.CancelCurrentRun();
@@ -1517,13 +1510,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         await _queueService.RetryItemAsync(Project, item, AutoSaveProjectSafe);
     }
 
-    // --- Additional Studio Features: Collage, Metadata Sidecars, Setlist, Reference, Internal Trainer ---
+    // --- Studio Tools: Quick Collage, Audio Reference, Internal Dataset Trainer ---
     [RelayCommand]
     private async Task GenerateQuickCollageAsync()
     {
         if (ActiveSource is null || !HasLocalVideoFile)
         {
-            StatusBanner = "Import a local video file to generate a studio contact-sheet collage.";
+            StatusBanner = Loc["Status.ImportVideoFirst"];
             return;
         }
         IsBusy = true;
@@ -1545,143 +1538,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 artist: SelectedSegment?.Artist,
                 subtitle: EventName);
             LastCollagePath = doc.RootElement.GetProperty("output").GetString() ?? outPath;
-            StatusBanner = $"Collage generated: {Path.GetFileName(LastCollagePath)}";
+            StatusBanner = Loc.F("Status.CollageDone", Path.GetFileName(LastCollagePath));
         }
         catch (Exception ex)
         {
-            RecordError("Collage failed", ex);
+            RecordError(Loc["Status.CollageFailed"], ex);
         }
         finally
         {
             IsBusy = false;
-        }
-    }
-
-    [RelayCommand]
-    private async Task ExportMetadataSidecarAsync(string format)
-    {
-        if (ActiveSource is null || !HasLocalVideoFile || string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
-        {
-            StatusBanner = "Link a local video file to export metadata sidecars.";
-            return;
-        }
-        try
-        {
-            Directory.CreateDirectory(OutputDirectory);
-            var reviewedPath = await _sidecar.ReviewAndSaveAsync(
-                ActiveSource.FilePath, ActiveSource.WorkspaceDir, ActiveSource.Segments,
-                ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
-            var ext = format switch { "chapters-xml" => ".chapters.xml", "edl" => ".edl", _ => ".csv" };
-            var dest = Path.Combine(OutputDirectory, $"{Path.GetFileNameWithoutExtension(ActiveSource.FilePath)}{ext}");
-            await _sidecar.ExportMetadataSidecarAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, dest, format);
-            StatusBanner = $"Exported {format.ToUpperInvariant()} -> {Path.GetFileName(dest)}";
-        }
-        catch (Exception ex)
-        {
-            RecordError("Metadata export error", ex);
-        }
-    }
-
-    public async Task ImportSetlistCsvAsync(string csvPath)
-    {
-        if (ActiveSource is null || !File.Exists(csvPath))
-            return;
-        try
-        {
-            if (HasLocalVideoFile && !string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
-            {
-                var reviewedPath = await _sidecar.ReviewAndSaveAsync(
-                    ActiveSource.FilePath, ActiveSource.WorkspaceDir, ActiveSource.Segments,
-                    ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
-                using var doc = await _sidecar.ReconcileSetlistAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, csvPath);
-                var r = doc.RootElement;
-                var matchedCount = r.GetProperty("matched_count").GetInt32();
-                var missingCount = r.GetProperty("missing_count").GetInt32();
-                var extraCount = r.GetProperty("extra_count").GetInt32();
-
-                SetlistEntries.Clear();
-                if (r.TryGetProperty("matched", out var mArr))
-                {
-                    foreach (var m in mArr.EnumerateArray())
-                    {
-                        SetlistEntries.Add(new SetlistEntry
-                        {
-                            Order = SetlistEntries.Count + 1,
-                            Artist = m.TryGetProperty("artist", out var a) ? a.GetString() ?? "" : "",
-                            Title = m.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "",
-                            Kind = "stage",
-                            MatchedSegmentId = m.TryGetProperty("segment_id", out var sid) ? sid.GetString() : null,
-                            MatchStatus = "matched"
-                        });
-                    }
-                }
-                if (r.TryGetProperty("missing", out var missArr))
-                {
-                    foreach (var m in missArr.EnumerateArray())
-                    {
-                        SetlistEntries.Add(new SetlistEntry
-                        {
-                            Order = SetlistEntries.Count + 1,
-                            Artist = m.TryGetProperty("artist", out var a) ? a.GetString() ?? "" : "",
-                            Title = m.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "",
-                            Kind = "stage",
-                            MatchStatus = "missing"
-                        });
-                    }
-                }
-                if (r.TryGetProperty("extra", out var extArr))
-                {
-                    foreach (var m in extArr.EnumerateArray())
-                    {
-                        SetlistEntries.Add(new SetlistEntry
-                        {
-                            Order = SetlistEntries.Count + 1,
-                            Artist = m.TryGetProperty("artist", out var a) ? a.GetString() ?? "" : "",
-                            Title = m.TryGetProperty("title", out var t) ? t.GetString() ?? "" : "",
-                            Kind = "stage",
-                            MatchedSegmentId = m.TryGetProperty("segment_id", out var sid) ? sid.GetString() : null,
-                            MatchStatus = "extra"
-                        });
-                    }
-                }
-
-                SetlistSummary = $"Matched: {matchedCount} · Missing: {missingCount} · Extra: {extraCount}";
-                StatusBanner = $"Setlist reconciled — {SetlistSummary}";
-            }
-            else
-            {
-                // Local CSV reconciliation even in Demo/offline mode
-                var lines = await File.ReadAllLinesAsync(csvPath);
-                SetlistEntries.Clear();
-                var matched = 0;
-                var missing = 0;
-                foreach (var line in lines.Skip(1))
-                {
-                    var cols = line.Split(',');
-                    if (cols.Length < 2) continue;
-                    var artist = cols[0].Trim().Trim('"');
-                    var title = cols[1].Trim().Trim('"');
-                    var seg = AllSegments.FirstOrDefault(s =>
-                        s.Artist.Contains(artist, StringComparison.OrdinalIgnoreCase) &&
-                        s.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
-                    if (seg is not null) matched++; else missing++;
-                    SetlistEntries.Add(new SetlistEntry
-                    {
-                        Order = SetlistEntries.Count + 1,
-                        Artist = artist,
-                        Title = title,
-                        Kind = "stage",
-                        MatchedSegmentId = seg?.Id,
-                        MatchStatus = seg is not null ? "matched" : "missing"
-                    });
-                }
-                SetlistSummary = $"Matched: {matched} · Missing: {missing}";
-                StatusBanner = $"Setlist checked — {SetlistSummary}";
-            }
-        }
-        catch (Exception ex)
-        {
-            RecordError("Setlist import error", ex);
         }
     }
 
@@ -1697,11 +1562,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
             var refDir = Path.Combine(OutputDirectory, $"ref-{SelectedSegment.Id}-{DateTime.UtcNow:HHmmss}");
             await _sidecar.SaveAudioReferenceAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, SelectedSegment.Id, refDir);
-            StatusBanner = $"Saved reusable audio reference -> {refDir}";
+            StatusBanner = Loc.F("Status.RefSaved", refDir);
         }
         catch (Exception ex)
         {
-            RecordError("Reference save error", ex);
+            RecordError(Loc["Status.RefFailed"], ex);
         }
     }
 
@@ -1721,11 +1586,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
             using var res = await _sidecar.ExportTrainingDatasetAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, targetDir);
             var count = res.RootElement.GetProperty("samples").GetInt32();
-            StatusBanner = $"[INTERNAL] Exported {count} labeled frames to {targetDir}";
+            StatusBanner = Loc.F("Status.DatasetExported", count, targetDir);
         }
         catch (Exception ex)
         {
-            RecordError("Dataset export error", ex);
+            RecordError(Loc["Status.DatasetFailed"], ex);
         }
         finally
         {
@@ -1742,7 +1607,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _projectFilePath = path;
         Project.EventName = EventName;
         Project.BroadcastDate = BroadcastDate;
-        Project.ProgramPreset = SelectedProgramPreset;
+        Project.ProgramPreset = "auto";
         Project.OutputDirectory = OutputDirectory;
         Project.OutputContainer = OutputContainer;
         Project.FilenameTemplate = FilenameTemplate;
@@ -1759,7 +1624,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         };
         Project.ExportQueue = ExportQueue.ToList();
         ProjectStorage.Save(Project, path);
-        StatusBanner = $"Saved project -> {Path.GetFileName(path)}";
+        StatusBanner = Loc.F("Status.ProjectSaved", Path.GetFileName(path));
     }
 
     public void OpenProjectFrom(string path)
@@ -1769,7 +1634,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         Project = loaded;
         EventName = loaded.EventName;
         BroadcastDate = loaded.BroadcastDate;
-        SelectedProgramPreset = loaded.ProgramPreset;
         OutputDirectory = loaded.OutputDirectory;
         OutputContainer = string.IsNullOrWhiteSpace(loaded.OutputContainer) ? "auto" : loaded.OutputContainer;
         FilenameTemplate = loaded.FilenameTemplate;
@@ -1790,7 +1654,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         ActiveSource = Sources.FirstOrDefault(s => s.Id == loaded.ActiveSourceId) ?? Sources.FirstOrDefault();
         OnPropertyChanged(nameof(HasSources));
-        StatusBanner = $"Opened project: {Path.GetFileName(path)}";
+        StatusBanner = Loc.F("Status.ProjectOpened", Path.GetFileName(path));
     }
 
     public void SelectSegmentById(string id)
@@ -1804,16 +1668,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         StatusBanner = $"{prefix}: {ex.Message}";
         LastErrorDetails = ex is SidecarException se
-            ? $"{prefix} (exit {se.ExitCode}):\n{se.Message}\n\n--- Full Sidecar Output ---\n{se.FullDetails}"
+            ? $"{prefix} (exit {se.ExitCode}):\n{se.Message}\n\n--- Sidecar Log ---\n{se.FullDetails}"
             : $"{prefix}:\n{ex}";
     }
 
     private void RaiseQueueStatsChanged()
     {
-        OnPropertyChanged(nameof(CompletedQueueCount));
-        OnPropertyChanged(nameof(FailedQueueCount));
-        OnPropertyChanged(nameof(PendingQueueCount));
-        OnPropertyChanged(nameof(CollageQueueCount));
+        OnPropertyChanged(nameof(CompletedQueueText));
+        OnPropertyChanged(nameof(PendingQueueText));
+        OnPropertyChanged(nameof(FailedQueueText));
+        OnPropertyChanged(nameof(CollageQueueText));
     }
 
     private void ApplyTimelineEdit(Func<IReadOnlyList<SegmentItem>, List<SegmentItem>> mutator)
@@ -1895,6 +1759,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var visible = FilteredSegments.Count(s => s.IsSelectedForExport);
         TotalSelectedExportCount = total;
         HiddenSelectedExportCount = Math.Max(0, total - visible);
+        OnPropertyChanged(nameof(SelectedCountText));
+        OnPropertyChanged(nameof(HiddenCountText));
         if (ActiveSource is not null)
             ActiveSource.SelectedClipIds = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Id).ToList();
     }
@@ -2000,6 +1866,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         _analysisCts?.Cancel();
+        _installCts?.Cancel();
         _queueService.CancelCurrentRun();
         _player.Dispose();
     }

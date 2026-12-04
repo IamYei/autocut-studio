@@ -121,11 +121,11 @@ public partial class CutStageView : UserControl
         if (top is null) return;
         var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Import Broadcast Video",
+            Title = AutoCut.Desktop.Localization.LocalizationService.Instance["Source.AddFile"],
             AllowMultiple = true,
             FileTypeFilter =
             [
-                new FilePickerFileType("Video Files") { Patterns = ["*.mkv", "*.mp4", "*.ts", "*.m2ts", "*.mov", "*.webm"] },
+                new FilePickerFileType(AutoCut.Desktop.Localization.LocalizationService.Instance["Common.VideoFiles"]) { Patterns = ["*.mkv", "*.mp4", "*.ts", "*.m2ts", "*.mov", "*.webm"] },
                 FilePickerFileTypes.All
             ]
         });

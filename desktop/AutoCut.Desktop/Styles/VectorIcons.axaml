@@ -22,4 +22,10 @@
   <StreamGeometry x:Key="IconKeyboard">M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z</StreamGeometry>
   <StreamGeometry x:Key="IconCheck">M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z</StreamGeometry>
   <StreamGeometry x:Key="IconCpu">M9 3v2H7a2 2 0 0 0-2 2v2H3v2h2v2H3v2h2v2a2 2 0 0 0 2 2h2v2h2v-2h2v2h2v-2h2a2 2 0 0 0 2-2v-2h2v-2h-2v-2h2V9h-2V7a2 2 0 0 0-2-2h-2V3h-2v2h-2V3H9zm0 6h6v6H9V9z</StreamGeometry>
+  <StreamGeometry x:Key="IconSkipStart">M6 6h2v12H6zm3.5 6l8.5 6V6z</StreamGeometry>
+  <StreamGeometry x:Key="IconSkipEnd">M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z</StreamGeometry>
+  <StreamGeometry x:Key="IconRewind">M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z</StreamGeometry>
+  <StreamGeometry x:Key="IconFastForward">M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z</StreamGeometry>
+  <StreamGeometry x:Key="IconTrash">M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z</StreamGeometry>
+  <StreamGeometry x:Key="IconDownload">M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z</StreamGeometry>
 </ResourceDictionary>

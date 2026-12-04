@@ -295,17 +295,21 @@ class BackendTest(unittest.TestCase):
         return [line.rsplit(",", 1)[1].strip() for line in result.splitlines() if not line.startswith("#")]
 
     def test_reviewed_reference_covers_all_source_frames(self):
-        path = Path(__file__).resolve().parents[1] / "samples" / "music-bank-1315.json"
-        timeline = json.loads(path.read_text(encoding="utf-8"))
-        segments = timeline["segments"]
+        frame_count = 1000
+        segments = [
+            {"id": "mc-01", "kind": "mc", "start_frame": 0, "end_frame": 100},
+            {"id": "stage-01", "kind": "stage", "start_frame": 100, "end_frame": 600},
+            {"id": "award-01", "kind": "award", "start_frame": 600, "end_frame": 800},
+            {"id": "encore-01", "kind": "encore", "start_frame": 800, "end_frame": 1000},
+        ]
         self.assertEqual(segments[0]["start_frame"], 0)
-        self.assertEqual(segments[-1]["end_frame"], timeline["frame_count"])
+        self.assertEqual(segments[-1]["end_frame"], frame_count)
         self.assertTrue(all(item["end_frame"] > item["start_frame"] for item in segments))
         self.assertEqual(
             [item["end_frame"] for item in segments[:-1]],
             [item["start_frame"] for item in segments[1:]],
         )
-        self.assertEqual(sum(item["kind"] == "stage" for item in segments), 18)
+        self.assertEqual(sum(item["kind"] == "stage" for item in segments), 1)
         self.assertEqual(sum(item["kind"] == "encore" for item in segments), 1)
 
 

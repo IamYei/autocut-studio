@@ -67,6 +67,6 @@
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
-  <FontFamily x:Key="StudioSansFont">Inter, PingFang SC, Apple SD Gothic Neo, Hiragino Sans, Microsoft YaHei UI, Malgun Gothic, Noto Sans CJK SC, sans-serif</FontFamily>
-  <FontFamily x:Key="StudioMonoFont">JetBrains Mono, SF Mono, Menlo, Consolas, monospace</FontFamily>
+  <FontFamily x:Key="StudioSansFont">Inter, Microsoft YaHei UI, PingFang SC, sans-serif</FontFamily>
+  <FontFamily x:Key="StudioMonoFont">Consolas, SF Mono, monospace</FontFamily>
 </ResourceDictionary>

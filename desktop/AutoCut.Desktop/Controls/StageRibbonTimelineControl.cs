@@ -8,9 +8,8 @@ using AutoCut.Core.Models;
 namespace AutoCut.Desktop.Controls;
 
 /// <summary>
-/// AutoCut's signature Unified Stage-Ribbon Timeline:
-/// renders Time Ruler, Audio Waveform, Color-coded Segment & Chapter Ribbons,
-/// AI Evidence ticks, and a 1:1 draggable broadcast playhead on a single frame axis.
+/// AutoCut's Unified Stage-Ribbon Timeline with static cached brushes & typefaces
+/// for instant first-frame paint and smooth 60fps scrubbing on Windows/macOS/Linux.
 /// </summary>
 public sealed class StageRibbonTimelineControl : Control
 {
@@ -37,6 +36,21 @@ public sealed class StageRibbonTimelineControl : Control
 
     public static readonly StyledProperty<IReadOnlyList<double>?> EvidenceTicksSecondsProperty =
         AvaloniaProperty.Register<StageRibbonTimelineControl, IReadOnlyList<double>?>(nameof(EvidenceTicksSeconds));
+
+    // Cached static brushes, pens, and single-family typefaces (avoids DirectWrite font-chain scan stalls!)
+    private static readonly SolidColorBrush BgBrush = new(Color.Parse("#0E1118"));
+    private static readonly SolidColorBrush RulerBgBrush = new(Color.Parse("#141925"));
+    private static readonly SolidColorBrush WaveBgBrush = new(Color.Parse("#111622"));
+    private static readonly SolidColorBrush RulerTextBrush = new(Color.Parse("#8A96AC"));
+    private static readonly SolidColorBrush WaveBrush = new(Color.Parse("#38BDF8"), 0.72);
+    private static readonly SolidColorBrush EvidenceBrush = new(Color.Parse("#FFB020"), 0.85);
+    private static readonly SolidColorBrush ChapterBrush = new(Color.Parse("#EDE9FE"), 0.85);
+    private static readonly SolidColorBrush PlayheadBrush = new(Color.Parse("#FFB020"));
+    private static readonly Pen GridPen = new(new SolidColorBrush(Color.Parse("#1E2534")), 1);
+    private static readonly Pen SelectedPen = new(Brushes.White, 1.6);
+    private static readonly Pen PlayheadPen = new(PlayheadBrush, 2);
+    private static readonly Typeface MonoType = new(FontFamily.Default, FontStyle.Normal, FontWeight.Medium);
+    private static readonly Typeface SansBoldType = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
 
     private bool _isDragging;
 
@@ -125,9 +139,7 @@ public sealed class StageRibbonTimelineControl : Control
 
         var totalFrames = Math.Max(1, FrameCount);
         var safeDur = SafeDuration(DurationSeconds);
-        var bgBrush = new SolidColorBrush(Color.Parse("#0E1118"));
-        var gridPen = new Pen(new SolidColorBrush(Color.Parse("#1E2534")), 1);
-        ctx.FillRectangle(bgBrush, new Rect(0, 0, w, h));
+        ctx.FillRectangle(BgBrush, new Rect(0, 0, w, h));
 
         const double rulerH = 22;
         var waveTop = rulerH + 4;
@@ -136,54 +148,51 @@ public sealed class StageRibbonTimelineControl : Control
         var ribbonH = Math.Max(20, h - ribbonTop - 8);
 
         // 1. Time Ruler
-        ctx.FillRectangle(new SolidColorBrush(Color.Parse("#141925")), new Rect(0, 0, w, rulerH));
-        var ticks = Math.Clamp((int)(w / 110), 4, 24);
-        var monoType = new Typeface("JetBrains Mono, SF Mono, Consolas, monospace");
+        ctx.FillRectangle(RulerBgBrush, new Rect(0, 0, w, rulerH));
+        var ticks = Math.Clamp((int)(w / 120), 4, 18);
         for (var i = 0; i <= ticks; i++)
         {
             var ratio = (double)i / ticks;
             var x = ratio * w;
-            ctx.DrawLine(gridPen, new Point(x, 0), new Point(x, h));
+            ctx.DrawLine(GridPen, new Point(x, 0), new Point(x, h));
             var sec = ratio * safeDur;
             var label = TimeSpan.FromSeconds(sec).ToString(@"hh\:mm\:ss");
             var ft = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                monoType, 10, new SolidColorBrush(Color.Parse("#8A96AC")));
+                MonoType, 10, RulerTextBrush);
             ctx.DrawText(ft, new Point(Math.Max(2, Math.Min(x + 4, w - 58)), 4));
         }
 
         // 2. Audio Waveform Lane
-        ctx.FillRectangle(new SolidColorBrush(Color.Parse("#111622")), new Rect(0, waveTop, w, waveH));
+        ctx.FillRectangle(WaveBgBrush, new Rect(0, waveTop, w, waveH));
         var peaks = WaveformPeaks;
         if (peaks is { Length: > 0 })
         {
             var midY = waveTop + waveH / 2.0;
-            var waveBrush = new SolidColorBrush(Color.Parse("#38BDF8"), 0.72);
-            var barStep = Math.Max(1.5, w / peaks.Length);
-            for (var i = 0; i < peaks.Length; i++)
+            var step = Math.Max(1, peaks.Length / Math.Max(1, (int)(w / 2.5)));
+            var barW = Math.Max(1.2, w / (peaks.Length / (double)step) * 0.72);
+            for (var i = 0; i < peaks.Length; i += step)
             {
                 var peak = double.IsFinite(peaks[i]) ? Math.Clamp(peaks[i], 0.0, 1.0) : 0.0;
                 var x = (double)i / peaks.Length * w;
                 var amp = peak * (waveH * 0.45);
-                ctx.FillRectangle(waveBrush, new Rect(x, midY - amp, Math.Max(1.0, barStep * 0.75), Math.Max(1.0, amp * 2)));
+                ctx.FillRectangle(WaveBrush, new Rect(x, midY - amp, barW, Math.Max(1.0, amp * 2)));
             }
         }
 
-        // 3. AI Evidence Ticks (Title Card / OCR Hits)
+        // 3. AI Evidence Ticks
         if (EvidenceTicksSeconds is { Count: > 0 } && safeDur > 0)
         {
-            var evBrush = new SolidColorBrush(Color.Parse("#FFB020"), 0.85);
             foreach (var sec in EvidenceTicksSeconds)
             {
                 if (!double.IsFinite(sec)) continue;
                 var x = Math.Clamp(sec / safeDur, 0, 1) * w;
-                ctx.FillRectangle(evBrush, new Rect(Math.Max(0, x - 1), waveTop, 2, 6));
+                ctx.FillRectangle(EvidenceBrush, new Rect(Math.Max(0, x - 1), waveTop, 2, 6));
             }
         }
 
         // 4. Segment & Chapter Ribbons
         if (Segments is { Count: > 0 })
         {
-            var sansType = new Typeface("Inter, PingFang SC, Apple SD Gothic Neo, sans-serif", FontStyle.Normal, FontWeight.SemiBold);
             foreach (var seg in Segments)
             {
                 if (seg is null) continue;
@@ -198,17 +207,16 @@ public sealed class StageRibbonTimelineControl : Control
                 ctx.FillRectangle(fill, rect, 4);
 
                 if (isSelected)
-                    ctx.DrawRectangle(null, new Pen(Brushes.White, 1.6), rect, 4, 4);
+                    ctx.DrawRectangle(null, SelectedPen, rect, 4, 4);
 
                 if (seg.Chapters is { Count: > 0 })
                 {
-                    var chBrush = new SolidColorBrush(Color.Parse("#EDE9FE"), 0.85);
                     foreach (var ch in seg.Chapters)
                     {
                         if (ch is null) continue;
                         var cx1 = Math.Clamp((double)ch.StartFrame / totalFrames, 0, 1) * w;
                         var cx2 = Math.Clamp((double)ch.EndFrame / totalFrames, 0, 1) * w;
-                        ctx.FillRectangle(chBrush, new Rect(cx1 + 1, ribbonTop + ribbonH - 6, Math.Max(2, cx2 - cx1 - 2), 4), 2);
+                        ctx.FillRectangle(ChapterBrush, new Rect(cx1 + 1, ribbonTop + ribbonH - 6, Math.Max(2, cx2 - cx1 - 2), 4), 2);
                     }
                 }
 
@@ -218,7 +226,7 @@ public sealed class StageRibbonTimelineControl : Control
                     if (text.Length > 26)
                         text = text[..25] + "…";
                     var ft = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                        sansType, 11, Brushes.White);
+                        SansBoldType, 11, Brushes.White);
                     ctx.DrawText(ft, new Point(x1 + 6, ribbonTop + 6));
                 }
             }
@@ -226,12 +234,11 @@ public sealed class StageRibbonTimelineControl : Control
 
         // 5. Broadcast Amber Playhead
         var playX = Math.Clamp((double)CurrentFrame / totalFrames, 0, 1) * w;
-        var playBrush = new SolidColorBrush(Color.Parse("#FFB020"));
-        ctx.DrawLine(new Pen(playBrush, 2), new Point(playX, 0), new Point(playX, h));
+        ctx.DrawLine(PlayheadPen, new Point(playX, 0), new Point(playX, h));
         var head = new PolylineGeometry(
             [new Point(playX - 6, 0), new Point(playX + 6, 0), new Point(playX, 9)],
             isFilled: true);
-        ctx.DrawGeometry(playBrush, null, head);
+        ctx.DrawGeometry(PlayheadBrush, null, head);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

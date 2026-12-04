@@ -4,6 +4,7 @@
         xmlns:views="using:AutoCut.Desktop.Views"
         xmlns:loc="using:AutoCut.Desktop.Localization"
         xmlns:services="using:AutoCut.Core.Services"
+        xmlns:sidecar="using:AutoCut.Media.Sidecar"
         x:Class="AutoCut.Desktop.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding Edition.AppDisplayName}"
@@ -12,7 +13,7 @@
         DragDrop.AllowDrop="True">
 
   <Grid RowDefinitions="56,*,32">
-    <!-- TOP STUDIO CHROME: Brand + 4-Stage Navigation + Edition + Language + Utility Actions -->
+    <!-- TOP STUDIO CHROME -->
     <Border Grid.Row="0" Background="{DynamicResource BgSurfaceBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
             Padding="16,0">
@@ -34,7 +35,7 @@
           </StackPanel>
         </StackPanel>
 
-        <!-- Center TMPGEnc-inspired 4-Stage Navigation Pills -->
+        <!-- Center 4-Stage Navigation Pills -->
         <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
                 Background="{DynamicResource BgElevatedBrush}" CornerRadius="10" Padding="4"
                 BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
@@ -54,7 +55,7 @@
           </StackPanel>
         </Border>
 
-        <!-- Right Controls: Project I/O, Env Diagnostics, Language, Theme, Shortcuts, Licenses -->
+        <!-- Right Controls -->
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button Classes="StudioTool" Click="OnOpenProjectClick" ToolTip.Tip="{Binding Loc[TopBar.OpenProject]}">
             <StackPanel Orientation="Horizontal" Spacing="6">
@@ -103,61 +104,94 @@
 
       <!-- MODAL OVERLAY: KEYBOARD SHORTCUTS -->
       <Border IsVisible="{Binding ShowShortcutsOverlay}" Background="#A0000000" ZIndex="50">
-        <Border Classes="StudioCard" Width="580" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24">
+        <Border Classes="StudioCard" Width="620" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24">
           <StackPanel Spacing="14">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="{Binding Loc[TopBar.Shortcuts]}" FontSize="17" FontWeight="Bold" />
-              <Button Classes="StudioTool" Command="{Binding ToggleShortcutsCommand}" Content="Esc" />
+              <Button Classes="StudioTool" Command="{Binding ToggleShortcutsCommand}" Content="{Binding Loc[Common.Close]}" />
             </Grid>
             <UniformGrid Columns="2" Rows="6" VerticalAlignment="Top">
-              <TextBlock Text="Space  —  Play / Pause" Margin="0,4" Classes="MonoTimecode" />
-              <TextBlock Text="← / →  —  Step -1 / +1 Frame" Margin="0,4" Classes="MonoTimecode" />
-              <TextBlock Text="Shift+← / →  —  Step ±1s" Margin="0,4" Classes="MonoTimecode" />
-              <TextBlock Text="I / O  —  Set In / Out Point" Margin="0,4" Classes="MonoTimecode" />
-              <TextBlock Text="S / M  —  Split / Merge Next" Margin="0,4" Classes="MonoTimecode" />
-              <TextBlock Text="C / L  —  Add Chapter / Loop" Margin="0,4" Classes="MonoTimecode" />
-              <TextBlock Text="[ / ]  —  Prev / Next Review" Margin="0,4" Classes="MonoTimecode" />
-              <TextBlock Text="Ctrl/Cmd+Z  —  Undo" Margin="0,4" Classes="MonoTimecode" />
-              <TextBlock Text="Ctrl/Cmd+Shift+Z  —  Redo" Margin="0,4" Classes="MonoTimecode" />
-              <TextBlock Text="1 / 2 / 3 / 4  —  Switch Stage" Margin="0,4" Classes="MonoTimecode" />
-              <TextBlock Text="?  —  Toggle Shortcuts" Margin="0,4" Classes="MonoTimecode" />
+              <TextBlock Text="{Binding Loc[Shortcut.PlayPause]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.StepFrame]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.StepSec]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.InOut]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.SplitMerge]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.ChapterLoop]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.ReviewNav]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.Undo]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.Redo]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.Stages]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
+              <TextBlock Text="{Binding Loc[Shortcut.Help]}" Margin="0,4" Classes="MonoTimecode" FontSize="12" />
             </UniformGrid>
           </StackPanel>
         </Border>
       </Border>
 
-      <!-- MODAL OVERLAY: ENVIRONMENT DOCTOR & FULL ERROR LOGS -->
+      <!-- MODAL OVERLAY: ENVIRONMENT DOCTOR, MIRROR SELECTOR & LIVE INSTALL PROGRESS -->
       <Border IsVisible="{Binding ShowDiagnosticsOverlay}" Background="#A0000000" ZIndex="55">
-        <Border Classes="StudioCard" Width="740" MaxHeight="660" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24">
-          <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
+        <Border Classes="StudioCard" Width="760" MaxHeight="700" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24">
+          <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="10">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
               <StackPanel Spacing="2">
                 <TextBlock Text="{Binding Loc[TopBar.Diagnostics]}" FontSize="18" FontWeight="Bold" />
                 <TextBlock Text="{Binding EnvWarningBanner}" Classes="MutedCaption" TextWrapping="Wrap" />
               </StackPanel>
-              <Button Classes="StudioTool" Command="{Binding ToggleDiagnosticsCommand}" Content="Close" />
+              <Button Classes="StudioTool" Command="{Binding ToggleDiagnosticsCommand}" Content="{Binding Loc[Common.Close]}" />
             </Grid>
 
-            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
-              <TextBlock Grid.Column="0" Text="Python:" VerticalAlignment="Center" Classes="MutedCaption" />
-              <TextBox Grid.Column="1" Text="{Binding PythonExecutablePath}" Classes="MonoTimecode" Watermark="python / python3 / full path to python.exe" />
+            <!-- Python Path & Mirror Source Selector -->
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Text="{Binding Loc[Env.PythonPath]}" VerticalAlignment="Center" Classes="MutedCaption" />
+              <TextBox Grid.Column="1" Text="{Binding PythonExecutablePath}" Classes="MonoTimecode" Watermark="{Binding Loc[Env.PythonWatermark]}" />
               <Button Grid.Column="2" Classes="StudioTool" Command="{Binding CheckEnvironmentCommand}" Content="{Binding Loc[Env.Check]}" />
-              <Button Grid.Column="3" Classes="PrimaryCta" Command="{Binding InstallPythonDepsCommand}" IsEnabled="{Binding !IsInstallingDeps}" Content="{Binding Loc[Env.InstallDeps]}" />
             </Grid>
 
-            <Border Grid.Row="2" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10">
-              <TextBlock Text="{Binding EnvFullDetails}" Classes="MonoTimecode" FontSize="11.5" TextWrapping="Wrap" />
+            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Text="{Binding Loc[Env.MirrorSource]}" VerticalAlignment="Center" Classes="MutedCaption" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding PipMirrors}" SelectedItem="{Binding SelectedPipMirror}" HorizontalAlignment="Stretch">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="sidecar:PipMirrorOption">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Button Grid.Column="2" Classes="PrimaryCta" Command="{Binding InstallPythonDepsCommand}"
+                      IsEnabled="{Binding !IsInstallingDeps}" Content="{Binding Loc[Env.InstallDeps]}" />
+              <Button Grid.Column="3" Classes="StudioTool" Command="{Binding CancelInstallDepsCommand}"
+                      IsVisible="{Binding IsInstallingDeps}" Content="{Binding Loc[Common.Cancel]}" />
+            </Grid>
+
+            <!-- Real-time Download & Install Progress Bar -->
+            <Border Grid.Row="3" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10"
+                    IsVisible="{Binding IsInstallingDeps}">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding InstallProgressText}" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="1" Text="{Binding InstallPercentText}" Classes="MonoTimecode" FontSize="11.5"
+                             Foreground="{DynamicResource AccentEmeraldBrush}" />
+                </Grid>
+                <ProgressBar Minimum="0" Maximum="100" Value="{Binding InstallProgressPercent}" Height="8" />
+              </StackPanel>
             </Border>
 
-            <Border Grid.Row="3" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10" MinHeight="140">
-              <ScrollViewer>
-                <SelectableTextBlock Text="{Binding LastErrorDetails}" Classes="MonoTimecode" FontSize="11"
-                                     Foreground="{DynamicResource AccentDangerBrush}" TextWrapping="Wrap" />
-              </ScrollViewer>
-            </Border>
+            <!-- Live Pip Log & Diagnostics Details -->
+            <Grid Grid.Row="4" RowDefinitions="Auto,*" RowSpacing="8">
+              <Border Grid.Row="0" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10">
+                <TextBlock Text="{Binding EnvFullDetails}" Classes="MonoTimecode" FontSize="11.5" TextWrapping="Wrap" />
+              </Border>
+              <Border Grid.Row="1" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10" MinHeight="140">
+                <ScrollViewer>
+                  <StackPanel Spacing="8">
+                    <SelectableTextBlock IsVisible="{Binding HasInstallLog}" Text="{Binding InstallLogText}"
+                                         Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource AccentCyanBrush}" TextWrapping="Wrap" />
+                    <SelectableTextBlock IsVisible="{Binding HasLastError}" Text="{Binding LastErrorDetails}"
+                                         Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource AccentDangerBrush}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </ScrollViewer>
+              </Border>
+            </Grid>
 
-            <TextBlock Grid.Row="4" Classes="MutedCaption"
-                       Text="Tip: On Windows, install Python 3.10+ and FFmpeg on PATH, then click 'Install AI Dependencies' above." />
+            <TextBlock Grid.Row="5" Classes="MutedCaption" Text="{Binding Loc[Env.MirrorTip]}" TextWrapping="Wrap" />
           </Grid>
         </Border>
       </Border>
@@ -169,12 +203,12 @@
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
               <StackPanel Spacing="2">
                 <TextBlock Text="{Binding Edition.AppDisplayName}" FontSize="18" FontWeight="Bold" />
-                <TextBlock Text="v1.1.0 · Cross-Platform Avalonia + Hardware Decode + Python AI Sidecar" Classes="MutedCaption" />
+                <TextBlock Text="{Binding Loc[About.Subtitle]}" Classes="MutedCaption" />
               </StackPanel>
-              <Button Classes="StudioTool" Command="{Binding ToggleLicensesCommand}" Content="Close" />
+              <Button Classes="StudioTool" Command="{Binding ToggleLicensesCommand}" Content="{Binding Loc[Common.Close]}" />
             </Grid>
             <TextBlock Grid.Row="1" Margin="0,12,0,8" TextWrapping="Wrap" Classes="MutedCaption"
-                       Text="AutoCut Studio is licensed under the MIT License. Bundled and dynamically loaded third-party runtimes and AI models retain their respective licenses below (see THIRD_PARTY_LICENSES.md)." />
+                       Text="{Binding Loc[About.Notice]}" />
             <ScrollViewer Grid.Row="2">
               <ItemsControl ItemsSource="{Binding Licenses}">
                 <ItemsControl.ItemTemplate>
@@ -192,8 +226,7 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
-            <TextBlock Grid.Row="3" Margin="0,10,0,0" Classes="MutedCaption"
-                       Text="Clean-room codebase · Zero GPL code contamination · Offline local processing." />
+            <TextBlock Grid.Row="3" Margin="0,10,0,0" Classes="MutedCaption" Text="{Binding Loc[About.Footer]}" />
           </Grid>
         </Border>
       </Border>

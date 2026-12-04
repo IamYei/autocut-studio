@@ -62,6 +62,18 @@ public sealed class LocalizationService : INotifyPropertyChanged
         }
     }
 
+    public string F(string key, params object[] args)
+    {
+        try
+        {
+            return string.Format(this[key], args);
+        }
+        catch
+        {
+            return this[key];
+        }
+    }
+
     private void LoadEmbeddedCatalogs()
     {
         var asm = Assembly.GetExecutingAssembly();

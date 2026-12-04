@@ -4,11 +4,12 @@ namespace AutoCut.Media.Player;
 
 /// <summary>
 /// Cross-platform hardware-accelerated video player backed by libmpv
-/// (VideoToolbox / D3D11VA / VA-API / NVDEC) with automatic fallback to
-/// exact source-frame stepping when libmpv is unavailable.
+/// (VideoToolbox / D3D11VA / VA-API / NVDEC) with non-blocking background initialization
+/// so attaching a window handle or loading media NEVER stalls the UI thread.
 /// </summary>
 public sealed class LibMpvPlayer : IMediaPlayer
 {
+    private readonly object _mpvGate = new();
     private nint _ctx;
     private nint _wid;
     private Timer? _pollTimer;
@@ -16,8 +17,10 @@ public sealed class LibMpvPlayer : IMediaPlayer
     private bool _isPlaying;
     private double _positionSeconds;
     private double _durationSeconds;
+    private double _playbackSpeed = 1.0;
     private double? _loopStart;
     private double? _loopEnd;
+    private string? _pendingFilePath;
     private bool _disposed;
 
     public PlayerCapabilities Capabilities { get; }
@@ -25,6 +28,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
     public bool IsPlaying => _isPlaying;
     public double PositionSeconds => _positionSeconds;
     public double DurationSeconds => _durationSeconds;
+    public double PlaybackSpeed => _playbackSpeed;
 
     public bool Deinterlace
     {
@@ -32,8 +36,11 @@ public sealed class LibMpvPlayer : IMediaPlayer
         set
         {
             _deinterlace = value;
-            if (_ctx != 0)
-                LibMpvNative.SetPropertyString?.Invoke(_ctx, "deinterlace", value ? "yes" : "no");
+            RunMpvAsync(() =>
+            {
+                if (_ctx != 0)
+                    LibMpvNative.SetPropertyString?.Invoke(_ctx, "deinterlace", value ? "yes" : "no");
+            });
         }
     }
 
@@ -54,8 +61,8 @@ public sealed class LibMpvPlayer : IMediaPlayer
         {
             Capabilities = new PlayerCapabilities(
                 HardwareDecodeAvailable: false,
-                EngineName: "Exact-Frame Fallback",
-                HardwareApi: "FFmpeg Source-Frame Preview",
+                EngineName: "FFmpeg",
+                HardwareApi: "FFmpeg Exact-Frame",
                 StatusMessage: "libmpv not detected; using exact source-frame preview mode.");
         }
     }
@@ -63,12 +70,21 @@ public sealed class LibMpvPlayer : IMediaPlayer
     public void AttachWindowHandle(nint nativeHandle)
     {
         _wid = nativeHandle;
-        EnsureInitialized();
+        RunMpvAsync(() =>
+        {
+            EnsureInitializedCore();
+            if (!string.IsNullOrWhiteSpace(_pendingFilePath) && _ctx != 0)
+            {
+                var p = _pendingFilePath;
+                _pendingFilePath = null;
+                LoadFileCore(p);
+            }
+        });
     }
 
-    private void EnsureInitialized()
+    private void EnsureInitializedCore()
     {
-        if (_ctx != 0 || !LibMpvNative.IsAvailable || LibMpvNative.Create is null)
+        if (_disposed || _ctx != 0 || !LibMpvNative.IsAvailable || LibMpvNative.Create is null)
             return;
 
         _ctx = LibMpvNative.Create();
@@ -94,37 +110,56 @@ public sealed class LibMpvPlayer : IMediaPlayer
         }
 
         LibMpvNative.Initialize?.Invoke(_ctx);
-        _pollTimer = new Timer(PollPlaybackState, null, 40, 40);
+        _pollTimer = new Timer(PollPlaybackState, null, 60, 60);
     }
 
     public void LoadFile(string path)
     {
-        EnsureInitialized();
         IsLoaded = true;
         _positionSeconds = 0;
-        if (_ctx != 0)
-        {
-            var escaped = path.Replace("\\", "\\\\").Replace("\"", "\\\"");
-            LibMpvNative.CommandString?.Invoke(_ctx, $"loadfile \"{escaped}\" replace");
-            LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "yes");
-        }
         _isPlaying = false;
         PlaybackStateChanged?.Invoke(false);
         PositionChanged?.Invoke(0);
+
+        RunMpvAsync(() =>
+        {
+            if (_ctx == 0 && _wid == 0 && LibMpvNative.IsAvailable)
+            {
+                _pendingFilePath = path;
+                return;
+            }
+            EnsureInitializedCore();
+            LoadFileCore(path);
+        });
+    }
+
+    private void LoadFileCore(string path)
+    {
+        if (_ctx == 0) return;
+        var escaped = path.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        LibMpvNative.CommandString?.Invoke(_ctx, $"loadfile \"{escaped}\" replace");
+        LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "yes");
+        LibMpvNative.SetPropertyString?.Invoke(_ctx, "speed", _playbackSpeed.ToString("F2", CultureInfo.InvariantCulture));
     }
 
     public void Play()
     {
-        if (_ctx != 0)
-            LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "no");
         SetPlaying(true);
+        RunMpvAsync(() =>
+        {
+            if (_ctx != 0)
+                LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "no");
+        });
     }
 
     public void Pause()
     {
-        if (_ctx != 0)
-            LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "yes");
         SetPlaying(false);
+        RunMpvAsync(() =>
+        {
+            if (_ctx != 0)
+                LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "yes");
+        });
     }
 
     public void TogglePlayPause()
@@ -133,33 +168,53 @@ public sealed class LibMpvPlayer : IMediaPlayer
         else Play();
     }
 
+    public void SetPlaybackSpeed(double speed)
+    {
+        _playbackSpeed = Math.Clamp(speed, 0.25, 4.0);
+        var speedStr = _playbackSpeed.ToString("F2", CultureInfo.InvariantCulture);
+        RunMpvAsync(() =>
+        {
+            if (_ctx != 0)
+                LibMpvNative.SetPropertyString?.Invoke(_ctx, "speed", speedStr);
+        });
+    }
+
     public void SeekSeconds(double seconds)
     {
         var clamped = Math.Max(0, seconds);
         _positionSeconds = clamped;
-        if (_ctx != 0)
-        {
-            var s = clamped.ToString("F6", CultureInfo.InvariantCulture);
-            LibMpvNative.CommandString?.Invoke(_ctx, $"seek {s} absolute exact");
-        }
         PositionChanged?.Invoke(clamped);
+        RunMpvAsync(() =>
+        {
+            if (_ctx != 0)
+            {
+                var s = clamped.ToString("F6", CultureInfo.InvariantCulture);
+                LibMpvNative.CommandString?.Invoke(_ctx, $"seek {s} absolute exact");
+            }
+        });
     }
 
     public void StepFrames(int delta)
     {
-        if (_ctx != 0)
-        {
-            var cmd = delta >= 0 ? "frame-step" : "frame-back-step";
-            for (var i = 0; i < Math.Abs(delta); i++)
-                LibMpvNative.CommandString?.Invoke(_ctx, cmd);
-        }
         SetPlaying(false);
+        RunMpvAsync(() =>
+        {
+            if (_ctx != 0)
+            {
+                var cmd = delta >= 0 ? "frame-step" : "frame-back-step";
+                for (var i = 0; i < Math.Abs(delta); i++)
+                    LibMpvNative.CommandString?.Invoke(_ctx, cmd);
+            }
+        });
     }
 
     public void SetAudioTrack(int mpvTrackId)
     {
-        if (_ctx != 0)
-            LibMpvNative.SetPropertyString?.Invoke(_ctx, "aid", mpvTrackId <= 0 ? "no" : mpvTrackId.ToString(CultureInfo.InvariantCulture));
+        RunMpvAsync(() =>
+        {
+            if (_ctx != 0)
+                LibMpvNative.SetPropertyString?.Invoke(_ctx, "aid", mpvTrackId <= 0 ? "no" : mpvTrackId.ToString(CultureInfo.InvariantCulture));
+        });
     }
 
     public void SetLoopRange(double? startSeconds, double? endSeconds)
@@ -168,56 +223,79 @@ public sealed class LibMpvPlayer : IMediaPlayer
         _loopEnd = endSeconds;
     }
 
+    private void RunMpvAsync(Action action)
+    {
+        if (_disposed) return;
+        _ = Task.Run(() =>
+        {
+            lock (_mpvGate)
+            {
+                if (_disposed) return;
+                try { action(); } catch { }
+            }
+        });
+    }
+
     private void PollPlaybackState(object? state)
     {
-        if (_disposed || _ctx == 0 || !IsLoaded)
-            return;
-
-        if (LibMpvNative.GetPropertyDouble is not null &&
-            LibMpvNative.GetPropertyDouble(_ctx, "time-pos", LibMpvNative.MpvFormatDouble, out var pos) == 0)
+        if (_disposed || !IsLoaded) return;
+        if (!Monitor.TryEnter(_mpvGate)) return;
+        try
         {
-            if (Math.Abs(pos - _positionSeconds) > 0.005)
+            if (_disposed || _ctx == 0) return;
+
+            if (LibMpvNative.GetPropertyDouble is not null &&
+                LibMpvNative.GetPropertyDouble(_ctx, "time-pos", LibMpvNative.MpvFormatDouble, out var pos) == 0)
             {
-                _positionSeconds = pos;
-                PositionChanged?.Invoke(pos);
+                if (Math.Abs(pos - _positionSeconds) > 0.01)
+                {
+                    _positionSeconds = pos;
+                    PositionChanged?.Invoke(pos);
+                }
+                if (_loopStart.HasValue && _loopEnd.HasValue && _isPlaying && pos >= _loopEnd.Value)
+                {
+                    var s = _loopStart.Value.ToString("F6", CultureInfo.InvariantCulture);
+                    LibMpvNative.CommandString?.Invoke(_ctx, $"seek {s} absolute exact");
+                }
             }
-            if (_loopStart.HasValue && _loopEnd.HasValue && _isPlaying && pos >= _loopEnd.Value)
+
+            if (LibMpvNative.GetPropertyDouble is not null &&
+                LibMpvNative.GetPropertyDouble(_ctx, "duration", LibMpvNative.MpvFormatDouble, out var dur) == 0)
             {
-                SeekSeconds(_loopStart.Value);
+                _durationSeconds = dur;
+            }
+
+            if (LibMpvNative.GetPropertyFlag is not null &&
+                LibMpvNative.GetPropertyFlag(_ctx, "pause", LibMpvNative.MpvFormatFlag, out var paused) == 0)
+            {
+                SetPlaying(paused == 0);
             }
         }
-
-        if (LibMpvNative.GetPropertyDouble is not null &&
-            LibMpvNative.GetPropertyDouble(_ctx, "duration", LibMpvNative.MpvFormatDouble, out var dur) == 0)
+        finally
         {
-            _durationSeconds = dur;
-        }
-
-        if (LibMpvNative.GetPropertyFlag is not null &&
-            LibMpvNative.GetPropertyFlag(_ctx, "pause", LibMpvNative.MpvFormatFlag, out var paused) == 0)
-        {
-            SetPlaying(paused == 0);
+            Monitor.Exit(_mpvGate);
         }
     }
 
     private void SetPlaying(bool value)
     {
-        if (_isPlaying == value)
-            return;
+        if (_isPlaying == value) return;
         _isPlaying = value;
         PlaybackStateChanged?.Invoke(value);
     }
 
     public void Dispose()
     {
-        if (_disposed)
-            return;
-        _disposed = true;
-        _pollTimer?.Dispose();
-        if (_ctx != 0)
+        lock (_mpvGate)
         {
-            LibMpvNative.TerminateDestroy?.Invoke(_ctx);
-            _ctx = 0;
+            if (_disposed) return;
+            _disposed = true;
+            _pollTimer?.Dispose();
+            if (_ctx != 0)
+            {
+                LibMpvNative.TerminateDestroy?.Invoke(_ctx);
+                _ctx = 0;
+            }
         }
     }
 }

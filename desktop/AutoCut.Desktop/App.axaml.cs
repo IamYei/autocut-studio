@@ -50,10 +50,10 @@ public partial class App : Application
                                 await Task.Delay(90);
                             }
 
-                            // 3. Load demo project, verify auto-matched metadata, edit PRD fields, and re-cycle all stages
-                            vm.LoadDemoProjectCommand.Execute(null);
+                            // 3. Load in-memory test fixture (zero demo files!), edit PRD fields, and re-cycle all stages
+                            vm.LoadInMemorySmokeFixture();
                             if (vm.AllSegments.Count == 0 || vm.SelectedSegment is null)
-                                throw new InvalidOperationException("Demo project failed to populate segments.");
+                                throw new InvalidOperationException("In-memory smoke fixture failed to populate segments.");
 
                             vm.NewRoleName = "Karina";
                             vm.AddParticipantRoleCommand.Execute(null);

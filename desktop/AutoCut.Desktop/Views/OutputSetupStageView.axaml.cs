@@ -54,7 +54,7 @@ public partial class OutputSetupStageView : UserControl
         if (top is null) return;
         var folders = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Title = "Choose Export Output Folder",
+            Title = AutoCut.Desktop.Localization.LocalizationService.Instance["OutputSetup.PickFolderTitle"],
             AllowMultiple = false
         });
         var path = folders.FirstOrDefault()?.TryGetLocalPath();

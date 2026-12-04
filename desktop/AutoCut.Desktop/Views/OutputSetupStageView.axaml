@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:AutoCut.Desktop.ViewModels"
+             xmlns:loc="using:AutoCut.Desktop.Localization"
              xmlns:models="using:AutoCut.Core.Models"
              xmlns:services="using:AutoCut.Core.Services"
              xmlns:controls="using:AutoCut.Desktop.Controls"
@@ -8,16 +9,14 @@
              x:DataType="vm:MainWindowViewModel">
 
   <Grid ColumnDefinitions="360,*" Margin="16" ColumnSpacing="16">
-    <!-- LEFT: CONTENT SELECTION WITH FILTER-INDEPENDENT COUNTERS -->
+    <!-- LEFT: EXPORT SELECTION (ZERO CSV/EDL BLOAT) -->
     <Border Grid.Column="0" Classes="StudioCard">
-      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
+      <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
         <StackPanel Grid.Row="0" Spacing="4">
           <TextBlock Text="{Binding Loc[OutputSetup.Selection]}" Classes="SectionTitle" />
           <StackPanel Orientation="Horizontal" Spacing="10">
-            <TextBlock Text="{Binding TotalSelectedExportCount, StringFormat='Selected: {0}'}"
-                       Classes="MonoTimecode" FontSize="12" Foreground="{DynamicResource AccentEmeraldBrush}" />
-            <TextBlock Text="{Binding HiddenSelectedExportCount, StringFormat='Hidden: {0}'}"
-                       Classes="MonoTimecode" FontSize="12" Foreground="{DynamicResource AccentSecondaryBrush}" />
+            <TextBlock Text="{Binding SelectedCountText}" Classes="MonoTimecode" FontSize="12" Foreground="{DynamicResource AccentEmeraldBrush}" />
+            <TextBlock Text="{Binding HiddenCountText}" Classes="MonoTimecode" FontSize="12" Foreground="{DynamicResource AccentSecondaryBrush}" />
           </StackPanel>
         </StackPanel>
 
@@ -32,7 +31,7 @@
             <Button Classes="StudioTool" Padding="8,4" Margin="0,0,5,5" Command="{Binding SelectNoneCommand}"
                     Content="{Binding Loc[OutputSetup.SelectNone]}" FontSize="11" />
           </WrapPanel>
-          <CheckBox IsChecked="{Binding ExcludeTruncatedEncore}" Content="Auto-exclude EOF truncated encores" FontSize="12" />
+          <CheckBox IsChecked="{Binding ExcludeTruncatedEncore}" Content="{Binding Loc[OutputSetup.ExcludeTruncatedEncore]}" FontSize="12" />
         </StackPanel>
 
         <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8">
@@ -40,7 +39,7 @@
             <x:String>segment</x:String>
             <x:String>chapter</x:String>
           </ComboBox>
-          <TextBlock Grid.Column="1" Text="Unit: segment / chapter" Classes="MutedCaption" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Text="{Binding Loc[OutputSetup.UnitHint]}" Classes="MutedCaption" VerticalAlignment="Center" />
         </Grid>
 
         <ListBox Grid.Row="3" ItemsSource="{Binding AllSegments}" Background="Transparent" BorderThickness="0">
@@ -60,30 +59,20 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-
-        <!-- Sidecar Metadata Exporters -->
-        <StackPanel Grid.Row="4" Spacing="6">
-          <TextBlock Text="{Binding Loc[OutputSetup.SidecarExports]}" Classes="MutedCaption" />
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <Button Classes="StudioTool" Command="{Binding ExportMetadataSidecarCommand}" CommandParameter="csv" Content="CSV" FontSize="11.5" />
-            <Button Classes="StudioTool" Command="{Binding ExportMetadataSidecarCommand}" CommandParameter="chapters-xml" Content="MKV Chapters XML" FontSize="11.5" />
-            <Button Classes="StudioTool" Command="{Binding ExportMetadataSidecarCommand}" CommandParameter="edl" Content="CMX 3600 EDL" FontSize="11.5" />
-          </StackPanel>
-        </StackPanel>
       </Grid>
     </Border>
 
-    <!-- RIGHT: RENDER ANALYZER + VIDEO/AUDIO/CONTAINER + AUDIO TRACK MANAGER + NAMING STUDIO + COLLAGE -->
+    <!-- RIGHT: RENDER ANALYZER + VIDEO/AUDIO/CONTAINER + AUDIO MANAGER + NAMING STUDIO + COLLAGE -->
     <ScrollViewer Grid.Column="1">
       <StackPanel Spacing="14" Margin="0,0,6,0">
-        <!-- TMPGEnc-inspired Visual Smart-Render Analyzer -->
+        <!-- TMPGEnc Visual Smart-Render Analyzer -->
         <Border Classes="StudioCard">
           <StackPanel Spacing="10">
             <Grid ColumnDefinitions="*,Auto">
               <TextBlock Text="{Binding Loc[OutputSetup.RenderAnalyzer]}" Classes="SectionTitle" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="■ Smart Copy (Lossless)" FontSize="11.5" Foreground="{DynamicResource AccentEmeraldBrush}" />
-                <TextBlock Text="■ Boundary / Full Encode" FontSize="11.5" Foreground="{DynamicResource AccentCyanBrush}" />
+                <TextBlock Text="{Binding Loc[OutputSetup.LegendCopy]}" FontSize="11.5" Foreground="{DynamicResource AccentEmeraldBrush}" />
+                <TextBlock Text="{Binding Loc[OutputSetup.LegendEncode]}" FontSize="11.5" Foreground="{DynamicResource AccentCyanBrush}" />
               </StackPanel>
             </Grid>
             <controls:RenderAnalyzerBarControl x:Name="RenderAnalyzerBar" Height="36" Ranges="{Binding ActiveRenderRanges}" />
@@ -113,7 +102,7 @@
               </StackPanel>
             </Grid>
 
-            <!-- PRD Audio Track Manager (Select, Reorder, Language, Title, No-Audio) -->
+            <!-- Audio Track Manager -->
             <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10">
               <StackPanel Spacing="8">
                 <Grid ColumnDefinitions="*,Auto">
@@ -127,8 +116,8 @@
                         <Grid ColumnDefinitions="Auto,76,72,*,Auto,Auto" ColumnSpacing="8">
                           <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" VerticalAlignment="Center" />
                           <TextBlock Grid.Column="1" Text="{Binding CodecName}" Classes="MonoTimecode" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource AccentCyanBrush}" />
-                          <TextBox Grid.Column="2" Text="{Binding Language}" Watermark="lang" FontSize="11" Classes="MonoTimecode" />
-                          <TextBox Grid.Column="3" Text="{Binding Title}" Watermark="Track title (e.g. Stereo / 5.1)" FontSize="11.5" />
+                          <TextBox Grid.Column="2" Text="{Binding Language}" Watermark="{Binding [OutputSetup.AudioLangHint], Source={x:Static loc:LocalizationService.Instance}}" FontSize="11" Classes="MonoTimecode" />
+                          <TextBox Grid.Column="3" Text="{Binding Title}" Watermark="{Binding [OutputSetup.AudioTitleHint], Source={x:Static loc:LocalizationService.Instance}}" FontSize="11.5" />
                           <Button Grid.Column="4" Classes="StudioTool" Padding="6,2" FontSize="11" Content="↑" Click="OnAudioTrackUpClick" Tag="{Binding}" />
                           <Button Grid.Column="5" Classes="StudioTool" Padding="6,2" FontSize="11" Content="↓" Click="OnAudioTrackDownClick" Tag="{Binding}" />
                         </Grid>
@@ -140,8 +129,8 @@
             </Border>
 
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox Grid.Column="0" Text="{Binding OutputDirectory}" Watermark="Output directory path..." />
-              <Button Grid.Column="1" Classes="StudioTool" Click="OnPickOutputFolderClick" Content="Browse..." />
+              <TextBox Grid.Column="0" Text="{Binding OutputDirectory}" Watermark="{Binding Loc[OutputSetup.OutputDirHint]}" />
+              <Button Grid.Column="1" Classes="StudioTool" Click="OnPickOutputFolderClick" Content="{Binding Loc[Common.Browse]}" />
             </Grid>
           </StackPanel>
         </Border>
@@ -158,13 +147,12 @@
                   </DataTemplate>
                 </ComboBox.ItemTemplate>
               </ComboBox>
-              <TextBox Grid.Column="2" Text="{Binding BroadcastDate}" Classes="MonoTimecode" Watermark="YYMMDD" />
-              <TextBox Grid.Column="3" Text="{Binding ReleaseTag}" Watermark="Release tag" />
+              <TextBox Grid.Column="2" Text="{Binding BroadcastDate}" Classes="MonoTimecode" Watermark="{Binding Loc[Source.DateHint]}" />
+              <TextBox Grid.Column="3" Text="{Binding ReleaseTag}" Watermark="{Binding Loc[OutputSetup.ReleaseTagHint]}" />
             </Grid>
 
-            <TextBox Text="{Binding FilenameTemplate}" Classes="MonoTimecode" Watermark="Filename template (extension auto-matched)" />
+            <TextBox Text="{Binding FilenameTemplate}" Classes="MonoTimecode" Watermark="{Binding Loc[OutputSetup.TemplateHint]}" />
 
-            <!-- Clickable Token Chips -->
             <ItemsControl ItemsSource="{Binding NamingTokens}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
@@ -179,7 +167,6 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <!-- Live Batch Filename Preview with Jump-to-Fix -->
             <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10" MaxHeight="175">
               <ScrollViewer>
                 <ItemsControl ItemsSource="{Binding FilenamePreviews}">
@@ -192,7 +179,8 @@
                                    TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         <TextBlock Grid.Column="2" Text="{Binding Error}" FontSize="11"
                                    Foreground="{DynamicResource AccentDangerBrush}" VerticalAlignment="Center" />
-                        <Button Grid.Column="3" Classes="StudioTool" Padding="6,1" FontSize="10.5" Content="Edit"
+                        <Button Grid.Column="3" Classes="StudioTool" Padding="6,1" FontSize="10.5"
+                                Content="{Binding [Common.EditBtn], Source={x:Static loc:LocalizationService.Instance}}"
                                 Click="OnJumpToPreviewClipClick" Tag="{Binding ClipId}" />
                       </Grid>
                     </DataTemplate>
@@ -208,15 +196,15 @@
           <Grid ColumnDefinitions="Auto,*,*,*" ColumnSpacing="14" VerticalAlignment="Center">
             <CheckBox Grid.Column="0" IsChecked="{Binding AutoGenerateCollage}" Content="{Binding Loc[OutputSetup.CollageStudio]}" FontWeight="SemiBold" />
             <StackPanel Grid.Column="1" Spacing="4">
-              <TextBlock Text="Grid (Cols × Rows)" Classes="MutedCaption" />
+              <TextBlock Text="{Binding Loc[OutputSetup.CollageGrid]}" Classes="MutedCaption" />
               <ComboBox ItemsSource="{Binding CollageGrids}" SelectedItem="{Binding CollageGrid}" HorizontalAlignment="Stretch" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="4">
-              <TextBlock Text="Collage Theme" Classes="MutedCaption" />
+              <TextBlock Text="{Binding Loc[OutputSetup.CollageTheme]}" Classes="MutedCaption" />
               <ComboBox ItemsSource="{Binding CollageThemes}" SelectedItem="{Binding CollageTheme}" HorizontalAlignment="Stretch" />
             </StackPanel>
             <StackPanel Grid.Column="3" Spacing="4">
-              <TextBlock Text="Tile Width (px)" Classes="MutedCaption" />
+              <TextBlock Text="{Binding Loc[OutputSetup.CollageTileWidth]}" Classes="MutedCaption" />
               <NumericUpDown Value="{Binding CollageTileWidth}" Minimum="200" Maximum="960" Increment="40" />
             </StackPanel>
           </Grid>

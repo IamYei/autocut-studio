@@ -108,6 +108,10 @@ public sealed class SidecarException : InvalidOperationException
     }
 }
 
+public sealed record PipMirrorOption(string Id, string Label, string IndexUrl);
+
+public sealed record PipInstallProgress(double Percent, string CurrentStep, string LogLine);
+
 public sealed record EnvironmentCheckResult(
     bool PythonOk,
     string PythonVersion,
@@ -246,13 +250,124 @@ public sealed class SidecarClient
         }
     }
 
-    public async Task<SidecarProcessResult> InstallDependenciesAsync(CancellationToken ct = default)
+    public static readonly IReadOnlyList<PipMirrorOption> PipMirrors =
+    [
+        new("tsinghua", "清华 TUNA (推荐/中国大陆)", "https://pypi.tuna.tsinghua.edu.cn/simple"),
+        new("aliyun", "阿里云镜像 (Aliyun)", "https://mirrors.aliyun.com/pypi/simple/"),
+        new("tencent", "腾讯云镜像 (Tencent)", "https://mirrors.cloud.tencent.com/pypi/simple"),
+        new("ustc", "中科大镜像 (USTC)", "https://pypi.mirrors.ustc.edu.cn/simple"),
+        new("official", "PyPI 官方源 (Global)", "https://pypi.org/simple"),
+    ];
+
+    public async Task<SidecarProcessResult> InstallDependenciesAsync(
+        string? indexUrl = null,
+        Action<PipInstallProgress>? onProgress = null,
+        CancellationToken ct = default)
     {
         var reqFile = Path.Combine(_options.RepositoryRoot, "requirements.txt");
-        List<string> args = File.Exists(reqFile)
-            ? ["-m", "pip", "install", "-r", reqFile, "onnxruntime"]
-            : ["-m", "pip", "install", "numpy", "opencv-python-headless", "Pillow", "onnxruntime"];
-        return await RunPythonRawAsync(args, null, null, ct);
+        var args = new List<string> { "-m", "pip", "install", "--disable-pip-version-check", "--progress-bar", "off" };
+        if (!string.IsNullOrWhiteSpace(indexUrl))
+        {
+            args.AddRange(["-i", indexUrl.Trim()]);
+            if (Uri.TryCreate(indexUrl.Trim(), UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
+                args.AddRange(["--trusted-host", uri.Host]);
+        }
+        if (File.Exists(reqFile))
+            args.AddRange(["-r", reqFile, "onnxruntime"]);
+        else
+            args.AddRange(["numpy", "opencv-python-headless", "Pillow", "onnxruntime"]);
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = _options.PythonExecutable,
+            WorkingDirectory = Directory.Exists(_options.RepositoryRoot) ? _options.RepositoryRoot : Environment.CurrentDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        psi.Environment["PYTHONUTF8"] = "1";
+        psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        psi.Environment["PYTHONUNBUFFERED"] = "1";
+        foreach (var a in args)
+            psi.ArgumentList.Add(a);
+
+        using var process = new Process { StartInfo = psi };
+        try
+        {
+            process.Start();
+        }
+        catch (Exception ex)
+        {
+            throw new SidecarException(
+                $"Cannot start Python ('{_options.PythonExecutable}'): {ex.Message}",
+                ex.ToString(),
+                -1);
+        }
+
+        var stdoutBuf = new StringBuilder();
+        var stderrBuf = new StringBuilder();
+        double percent = 5;
+        var sync = new object();
+
+        void HandleLine(string line, bool isErr)
+        {
+            lock (sync)
+            {
+                if (isErr) stderrBuf.AppendLine(line);
+                else stdoutBuf.AppendLine(line);
+
+                var trimmed = line.Trim();
+                if (string.IsNullOrEmpty(trimmed)) return;
+
+                if (trimmed.StartsWith("Looking in indexes:", StringComparison.OrdinalIgnoreCase))
+                    percent = Math.Max(percent, 10);
+                else if (trimmed.StartsWith("Collecting ", StringComparison.OrdinalIgnoreCase))
+                    percent = Math.Min(45, Math.Max(percent + 6, 15));
+                else if (trimmed.StartsWith("Downloading ", StringComparison.OrdinalIgnoreCase))
+                    percent = Math.Min(78, Math.Max(percent + 8, 35));
+                else if (trimmed.StartsWith("Requirement already satisfied:", StringComparison.OrdinalIgnoreCase))
+                    percent = Math.Min(75, percent + 5);
+                else if (trimmed.StartsWith("Installing collected packages:", StringComparison.OrdinalIgnoreCase))
+                    percent = Math.Max(percent, 84);
+                else if (trimmed.StartsWith("Successfully installed", StringComparison.OrdinalIgnoreCase))
+                    percent = 100;
+
+                onProgress?.Invoke(new PipInstallProgress(percent, trimmed, trimmed));
+            }
+        }
+
+        onProgress?.Invoke(new PipInstallProgress(5, $"pip install ({indexUrl ?? "default"})...", $"> {_options.PythonExecutable} {string.Join(' ', args)}"));
+
+        var readOut = Task.Run(async () =>
+        {
+            while (await process.StandardOutput.ReadLineAsync(ct) is { } line)
+                HandleLine(line, isErr: false);
+        }, ct);
+
+        var readErr = Task.Run(async () =>
+        {
+            while (await process.StandardError.ReadLineAsync(ct) is { } line)
+                HandleLine(line, isErr: true);
+        }, ct);
+
+        try
+        {
+            await process.WaitForExitAsync(ct);
+            await Task.WhenAll(readOut, readErr);
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+            throw;
+        }
+
+        if (process.ExitCode == 0)
+            onProgress?.Invoke(new PipInstallProgress(100, "Done", "Successfully completed."));
+
+        return new SidecarProcessResult(process.ExitCode, stdoutBuf.ToString(), stderrBuf.ToString());
     }
 
     public async Task<JsonDocument> GetPresetsAsync(CancellationToken ct = default)

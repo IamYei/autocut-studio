@@ -115,7 +115,7 @@ jobs:
           mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
           cp -R dist/publish/* "$APP_DIR/Contents/MacOS/"
           chmod +x "$APP_DIR/Contents/MacOS/$EXEC_NAME"
-          cp -R autocut programs requirements.txt samples LICENSE THIRD_PARTY_LICENSES.md "$APP_DIR/Contents/Resources/"
+          cp -R autocut programs requirements.txt LICENSE THIRD_PARTY_LICENSES.md "$APP_DIR/Contents/Resources/"
           printf '%s\n' \
             '<?xml version="1.0" encoding="UTF-8"?>' \
             '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
@@ -143,7 +143,7 @@ jobs:
           $pkg = "dist/pkg/AutoCutStudio-${{ matrix.edition }}"
           New-Item -ItemType Directory -Force -Path $pkg, "dist/artifacts" | Out-Null
           Copy-Item -Recurse -Force "dist/publish/*" $pkg
-          Copy-Item -Recurse -Force "autocut", "programs", "requirements.txt", "samples", "LICENSE", "THIRD_PARTY_LICENSES.md" $pkg
+          Copy-Item -Recurse -Force "autocut", "programs", "requirements.txt", "LICENSE", "THIRD_PARTY_LICENSES.md" $pkg
           $zipPath = "dist/artifacts/AutoCutStudio-${{ matrix.target.platform }}-${{ matrix.edition }}.zip"
           Compress-Archive -Path "$pkg/*" -DestinationPath $zipPath -Force
           (Get-FileHash -Algorithm SHA256 $zipPath).Hash | Out-File "$zipPath.sha256" -Encoding ascii
@@ -157,7 +157,7 @@ jobs:
           PKG_DIR="dist/pkg/${PKG_NAME}"
           mkdir -p "$PKG_DIR" dist/artifacts
           cp -R dist/publish/* "$PKG_DIR/"
-          cp -R autocut programs requirements.txt samples LICENSE THIRD_PARTY_LICENSES.md "$PKG_DIR/"
+          cp -R autocut programs requirements.txt LICENSE THIRD_PARTY_LICENSES.md "$PKG_DIR/"
           tar -czf "dist/artifacts/${PKG_NAME}.tar.gz" -C dist/pkg "${PKG_NAME}"
           sha256sum "dist/artifacts/${PKG_NAME}.tar.gz" > "dist/artifacts/${PKG_NAME}.tar.gz.sha256"
 

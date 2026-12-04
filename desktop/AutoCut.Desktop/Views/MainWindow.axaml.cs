@@ -28,8 +28,6 @@ public partial class MainWindow : Window
             if (string.IsNullOrWhiteSpace(local)) continue;
             if (local.EndsWith(".autocutproj", StringComparison.OrdinalIgnoreCase))
                 Vm.OpenProjectFrom(local);
-            else if (local.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
-                await Vm.ImportSetlistCsvAsync(local);
             else
                 await Vm.ImportMediaFileAsync(local);
         }
@@ -135,7 +133,7 @@ public partial class MainWindow : Window
         if (Vm is null) return;
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Open AutoCut Project",
+            Title = AutoCut.Desktop.Localization.LocalizationService.Instance["TopBar.OpenProject"],
             AllowMultiple = false,
             FileTypeFilter = [new FilePickerFileType("AutoCut Project") { Patterns = ["*.autocutproj"] }]
         });
@@ -149,9 +147,9 @@ public partial class MainWindow : Window
         if (Vm is null) return;
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
-            Title = "Save AutoCut Project",
+            Title = AutoCut.Desktop.Localization.LocalizationService.Instance["TopBar.SaveProject"],
             DefaultExtension = "autocutproj",
-            SuggestedFileName = $"{Vm.EventName}.autocutproj"
+            SuggestedFileName = $"{(string.IsNullOrWhiteSpace(Vm.EventName) ? "AutoCutProject" : Vm.EventName)}.autocutproj"
         });
         var path = file?.TryGetLocalPath();
         if (!string.IsNullOrWhiteSpace(path))
