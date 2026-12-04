@@ -334,7 +334,7 @@ public sealed class StageRibbonTimelineControl : Control
                 if (segW >= 6)
                 {
                     var stripeBrush = new SolidColorBrush(baseColor, isKept ? 1.0 : 0.45);
-                    ctx.FillRectangle(stripeBrush, new Rect(x1 + 0.5, ribbonTop + 2, 3, Math.Max(4, ribbonH - 4)), 1.5);
+                    ctx.FillRectangle(stripeBrush, new Rect(x1 + 0.5, ribbonTop + 2, 3, Math.Max(4, ribbonH - 4)), 1.5f);
                 }
 
                 if (isLight && !isSelected)
@@ -345,7 +345,7 @@ public sealed class StageRibbonTimelineControl : Control
                     // Direct trim grip hints on left/right borders when wide enough
                     if (segW >= 18)
                     {
-                        var gripBrush = isLight ? LightLabelTextBrush : Brushes.White;
+                        IBrush gripBrush = isLight ? LightLabelTextBrush : Brushes.White;
                         if (seg.StartFrame > 0 && seg.StartFrame >= viewStartF)
                             ctx.FillRectangle(gripBrush, new Rect(x1 + 2, ribbonTop + ribbonH * 0.28, 2, ribbonH * 0.44), 1);
                         if (seg.EndFrame < totalFrames && seg.EndFrame <= viewEndF)
@@ -397,7 +397,7 @@ public sealed class StageRibbonTimelineControl : Control
             var spanRatio = 1.0 / ClampedZoom;
             var thumbW = Math.Max(18.0, spanRatio * w);
             var thumbX = Math.Clamp(_viewStartRatio * w, 0.0, Math.Max(0.0, w - thumbW));
-            ctx.FillRectangle(ScrollThumbBrush, new Rect(thumbX, h - 3.5, thumbW, 2.5), 1.2);
+            ctx.FillRectangle(ScrollThumbBrush, new Rect(thumbX, h - 3.5, thumbW, 2.5), 1.2f);
         }
     }
 
