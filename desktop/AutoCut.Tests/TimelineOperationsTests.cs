@@ -73,4 +73,31 @@ public sealed class TimelineOperationsTests
         Assert.NotNull(redone);
         Assert.Equal(2, redone!.Count);
     }
+
+    [Fact]
+    public void CarveSegmentAtFramePreservesContinuousTimelineAtAllPositions()
+    {
+        const int totalFrames = 1200;
+        const double duration = 40.0;
+        var baseSegs = TimelineOperations.CreateManualTimeline(totalFrames, duration);
+
+        // Carve at frame 0 (head)
+        var (atStart, idStart) = TimelineOperations.CarveSegmentAtFrame(baseSegs, 0, 150, totalFrames, duration, "stage");
+        Assert.True(TimelineOperations.ValidateContinuous(atStart, totalFrames).IsValid);
+        Assert.Equal(2, atStart.Count);
+        Assert.Equal(idStart, atStart[0].Id);
+        Assert.Equal("stage", atStart[0].Kind);
+        Assert.Equal(150, atStart[0].EndFrame);
+
+        // Carve in middle
+        var (atMid, idMid) = TimelineOperations.CarveSegmentAtFrame(atStart, 400, 200, totalFrames, duration, "mc");
+        Assert.True(TimelineOperations.ValidateContinuous(atMid, totalFrames).IsValid);
+        Assert.Equal(4, atMid.Count);
+        Assert.Contains(atMid, s => s.Id == idMid && s.Kind == "mc" && s.StartFrame == 400 && s.EndFrame == 600);
+
+        // Carve near tail clamping to end of range
+        var (atTail, idTail) = TimelineOperations.CarveSegmentAtFrame(atMid, 1100, 300, totalFrames, duration, "encore");
+        Assert.True(TimelineOperations.ValidateContinuous(atTail, totalFrames).IsValid);
+        Assert.Contains(atTail, s => s.Id == idTail && s.Kind == "encore" && s.StartFrame == 1100 && s.EndFrame == totalFrames);
+    }
 }

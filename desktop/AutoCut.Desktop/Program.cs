@@ -16,22 +16,32 @@ internal static class Program
     public static int Main(string[] args)
     {
         IsSmokeTest = args.Any(a => string.Equals(a, "--smoke-test", StringComparison.OrdinalIgnoreCase));
+        TaskScheduler.UnobservedTaskException += (_, ev) =>
+        {
+            WriteCrashLog("UnobservedTaskException", ev.Exception);
+            ev.SetObserved();
+        };
         try
         {
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)
         {
-            var report = $"[{DateTime.UtcNow:O}] AutoCut Studio fatal startup error:\n{ex}\n";
-            try { Console.Error.WriteLine(report); } catch { }
-            try
-            {
-                var logPath = Path.Combine(Path.GetTempPath(), "autocut-studio-crash.log");
-                File.WriteAllText(logPath, report);
-            }
-            catch { }
+            WriteCrashLog("Fatal startup error", ex);
             return 1;
         }
+    }
+
+    internal static void WriteCrashLog(string context, Exception ex)
+    {
+        var report = $"[{DateTime.UtcNow:O}] AutoCut Studio ({context}):\n{ex}\n";
+        try { Console.Error.WriteLine(report); } catch { }
+        try
+        {
+            var logPath = Path.Combine(Path.GetTempPath(), "autocut-studio-crash.log");
+            File.AppendAllText(logPath, report + "\n");
+        }
+        catch { }
     }
 
     public static AppBuilder BuildAvaloniaApp() =>

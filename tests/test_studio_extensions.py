@@ -483,6 +483,29 @@ class StudioExtensionsTests(unittest.TestCase):
         self.assertTrue(short_out.is_file())
         self.assertIn("exact-", res["mode"])
 
+    def test_universal_voting_ticker_rejection_and_inkigayo_box_split(self) -> None:
+        from autocut.inkigayo import _split_inkigayo_card_lines
+        from autocut.universal import _parse_ocr_title_artist
+
+        voting_lines = [
+            {"text": "3", "x": 0.78, "y": 0.22, "confidence": 0.92},
+            {"text": "생방송 앱 투표", "x": 0.81, "y": 0.25, "confidence": 0.94},
+            {"text": "투모로우바이투게더", "x": 0.80, "y": 0.16, "confidence": 0.95},
+        ]
+        self.assertEqual(_parse_ocr_title_artist(voting_lines, reject_voting_context=True), (None, None))
+
+        show_card = [
+            {"text": "SHOW 음중 Critical Love", "x": 0.18, "y": 0.82, "confidence": 0.95},
+            {"text": "이예지", "x": 0.20, "y": 0.65, "confidence": 0.93},
+        ]
+        self.assertEqual(_parse_ocr_title_artist(show_card), ("이예지", "Critical Love"))
+
+        inki_boxes = [
+            {"text": "King's Way", "x": 0.14, "y": 0.50, "confidence": 0.95},
+            {"text": "앰퍼샌드원 (AMPERS&ONE)", "x": 0.62, "y": 0.50, "confidence": 0.93},
+        ]
+        self.assertEqual(_split_inkigayo_card_lines(inki_boxes), ("King's Way", "앰퍼샌드원 (AMPERS&ONE)"))
+
 
 if __name__ == "__main__":
     unittest.main()

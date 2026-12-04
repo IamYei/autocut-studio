@@ -304,5 +304,12 @@
   "Export.TabClips": "Clips ({0})",
   "Export.TabQueue": "Queue ({0})",
   "Output.ClearDone": "Clear Done",
-  "Status.NoMcSegments": "No MC segments found to merge."
+  "Status.NoMcSegments": "No MC segments found to merge.",
+  "Status.Cancelled": "Task cancelled.",
+  "Cut.SelectVisible": "All",
+  "Cut.AddSegment": "+ New",
+  "Cut.JumpInShort": "IN ↗",
+  "Cut.JumpOutShort": "OUT ↗",
+  "Cut.LoopShort": "Loop",
+  "Cut.MergeShort": "Merge"
 }

@@ -86,6 +86,14 @@ public partial class MainWindow : Window
                     Vm.AnalyzeActiveSourceCommand.Execute(null);
                 e.Handled = true;
                 break;
+            case Key.I when shift:
+                Vm.JumpToInPointCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.O when shift:
+                Vm.JumpToOutPointCommand.Execute(null);
+                e.Handled = true;
+                break;
             case Key.I:
                 Vm.SetInPointCommand.Execute(null);
                 e.Handled = true;
@@ -96,6 +104,10 @@ public partial class MainWindow : Window
                 break;
             case Key.S when !ctrlOrCmd:
                 Vm.SplitAtPlayheadCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.N when !ctrlOrCmd:
+                Vm.AddSegmentAtPlayheadCommand.Execute(null);
                 e.Handled = true;
                 break;
             case Key.M:

@@ -28,6 +28,22 @@ public partial class App : Application
             desktop.MainWindow = win;
             desktop.ShutdownRequested += (_, _) => vm.Dispose();
 
+            if (!Program.IsSmokeTest)
+            {
+                Dispatcher.UIThread.UnhandledException += (_, args) =>
+                {
+                    Program.WriteCrashLog("UIThread.UnhandledException", args.Exception);
+                    args.Handled = true;
+                    try
+                    {
+                        vm.StatusBanner = args.Exception is OperationCanceledException
+                            ? LocalizationService.Instance["Status.Cancelled"]
+                            : $"Handled UI error: {args.Exception.Message}";
+                    }
+                    catch { }
+                };
+            }
+
             if (Program.IsSmokeTest)
             {
                 win.Opened += (_, _) =>

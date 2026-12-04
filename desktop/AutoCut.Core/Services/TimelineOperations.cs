@@ -112,6 +112,75 @@ public static class TimelineOperations
         return copy;
     }
 
+    /// <summary>
+    /// Carves a new kept segment starting at <paramref name="startFrame"/> with length
+    /// up to <paramref name="defaultDurationFrames"/> inside its enclosing segment,
+    /// maintaining continuous [0, frameCount) timeline coverage.
+    /// </summary>
+    public static (List<SegmentItem> Segments, string CreatedId) CarveSegmentAtFrame(
+        IReadOnlyList<SegmentItem> segments,
+        int startFrame,
+        int defaultDurationFrames,
+        int frameCount,
+        double durationSeconds,
+        string kind = "stage")
+    {
+        if (frameCount <= 1)
+        {
+            var empty = segments.Select(s => s.DeepClone()).ToList();
+            return (empty, empty.FirstOrDefault()?.Id ?? "");
+        }
+
+        var clampedStart = Math.Clamp(startFrame, 0, frameCount - 2);
+        var copy = segments.Select(s => s.DeepClone()).OrderBy(s => s.StartFrame).ToList();
+        var idx = copy.FindIndex(s => clampedStart >= s.StartFrame && clampedStart < s.EndFrame);
+        if (idx < 0)
+            return (copy, copy.LastOrDefault()?.Id ?? "");
+
+        var enclosing = copy[idx];
+        var len = Math.Max(2, defaultDurationFrames);
+        var clampedEnd = Math.Min(enclosing.EndFrame, Math.Max(clampedStart + 1, clampedStart + len));
+
+        if (clampedStart == enclosing.StartFrame && clampedEnd == enclosing.EndFrame)
+        {
+            enclosing.Kind = string.IsNullOrWhiteSpace(kind) ? "stage" : kind;
+            enclosing.State = "needs_review";
+            return (copy, enclosing.Id);
+        }
+
+        if (clampedStart > enclosing.StartFrame)
+        {
+            copy = SplitAtFrame(copy, clampedStart, frameCount, durationSeconds, kind);
+            var createdIdx = copy.FindIndex(s => s.StartFrame == clampedStart);
+            if (createdIdx < 0)
+                return (copy, enclosing.Id);
+            var middle = copy[createdIdx];
+            if (clampedEnd < middle.EndFrame)
+            {
+                var tailKind = string.IsNullOrWhiteSpace(enclosing.Kind) ? "unclassified" : enclosing.Kind;
+                copy = SplitAtFrame(copy, clampedEnd, frameCount, durationSeconds, tailKind);
+                middle = copy.First(s => s.StartFrame == clampedStart);
+            }
+            middle.Kind = string.IsNullOrWhiteSpace(kind) ? "stage" : kind;
+            middle.State = "needs_review";
+            return (copy, middle.Id);
+        }
+        else
+        {
+            // Starts right on enclosing.StartFrame and ends before enclosing.EndFrame
+            var tailKind = string.IsNullOrWhiteSpace(enclosing.Kind) ? "unclassified" : enclosing.Kind;
+            copy = SplitAtFrame(copy, clampedEnd, frameCount, durationSeconds, tailKind);
+            var head = copy.First(s => s.StartFrame == enclosing.StartFrame);
+            var newId = GenerateUniqueId(copy, string.IsNullOrWhiteSpace(kind) ? "stage" : kind);
+            head.Id = newId;
+            head.Kind = string.IsNullOrWhiteSpace(kind) ? "stage" : kind;
+            head.State = "needs_review";
+            foreach (var ch in head.Chapters)
+                ch.ParentId = newId;
+            return (copy, newId);
+        }
+    }
+
     public static List<SegmentItem> MergeWithNext(
         IReadOnlyList<SegmentItem> segments,
         string segmentId)

@@ -304,5 +304,12 @@
   "Export.TabClips": "クリップ ({0})",
   "Export.TabQueue": "キュー ({0})",
   "Output.ClearDone": "完了を削除",
-  "Status.NoMcSegments": "結合可能な MC 区間がありません。"
+  "Status.NoMcSegments": "結合可能な MC 区間がありません。",
+  "Status.Cancelled": "タスクをキャンセルしました。",
+  "Cut.SelectVisible": "全選択",
+  "Cut.AddSegment": "+ 新規",
+  "Cut.JumpInShort": "IN ↗",
+  "Cut.JumpOutShort": "OUT ↗",
+  "Cut.LoopShort": "ループ",
+  "Cut.MergeShort": "結合"
 }

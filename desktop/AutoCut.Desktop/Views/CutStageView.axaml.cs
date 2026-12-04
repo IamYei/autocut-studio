@@ -23,6 +23,11 @@ public partial class CutStageView : UserControl
             if (DataContext is MainWindowViewModel vm)
                 vm.SelectSegmentById(segId, jumpToStart: false);
         };
+        RibbonTimeline.SegmentEdgeTrimRequested += (segId, isStart, frame, commit) =>
+        {
+            if (DataContext is MainWindowViewModel vm)
+                vm.TrimSegmentEdge(segId, isStart, frame, commit);
+        };
     }
 
     private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;

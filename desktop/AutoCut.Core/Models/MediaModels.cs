@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace AutoCut.Core.Models;
@@ -542,8 +543,13 @@ public sealed class ExportPlanJob
     public List<AudioTrackPlan> AudioTracks { get; set; } = new();
 }
 
-public sealed class ExportQueueItem
+public sealed class ExportQueueItem : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public void NotifyUpdated() =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+
     [JsonPropertyName("taskId")]
     public string TaskId { get; set; } = Guid.NewGuid().ToString("N")[..12];
 

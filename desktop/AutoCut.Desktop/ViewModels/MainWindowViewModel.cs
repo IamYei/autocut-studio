@@ -25,13 +25,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly ExportQueueService _queueService;
     private readonly LibMpvPlayer _player;
     private readonly UndoRedoManager<List<SegmentItem>> _undoRedo;
+    private readonly object _ctsLock = new();
     private CancellationTokenSource? _analysisCts;
     private CancellationTokenSource? _installCts;
     private DispatcherTimer? _fallbackPlayTimer;
     private string? _projectFilePath;
     private string _detectedProgramKey = "auto";
     private bool _suppressJumpOnSegmentSelect;
+    private bool _edgeTrimUndoRecorded;
     private long _lastPreviewLoadTicks;
+    private HashSet<string> _selectedExportIds = new(StringComparer.Ordinal);
     private readonly StringBuilder _installLogBuilder = new();
 
     // Navigation & Shell state
@@ -183,6 +186,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public string ExportNowButtonText => Loc.F("Export.ExportCount", TotalSelectedExportCount);
     public string ClipsTabLabel => Loc.F("Export.TabClips", AllSegments.Count);
     public string QueueTabLabel => Loc.F("Export.TabQueue", ExportQueue.Count);
+    public IReadOnlySet<string> SelectedExportIds => _selectedExportIds;
+    public string SelectedKeepSummaryText => $"{TotalSelectedExportCount} · {TotalKeptDurationText}";
+    public bool AllVisibleSelected => FilteredSegments.Count > 0 && FilteredSegments.All(s => s.IsSelectedForExport);
+    public bool IsSelectedKindStage => string.Equals(SelectedSegment?.Kind, "stage", StringComparison.OrdinalIgnoreCase);
+    public bool IsSelectedKindMc => string.Equals(SelectedSegment?.Kind, "mc", StringComparison.OrdinalIgnoreCase);
+    public bool IsSelectedKindAward => string.Equals(SelectedSegment?.Kind, "award", StringComparison.OrdinalIgnoreCase);
+    public bool IsSelectedKindEncore => string.Equals(SelectedSegment?.Kind, "encore", StringComparison.OrdinalIgnoreCase);
+    public bool IsSelectedKindAd => string.Equals(SelectedSegment?.Kind, "ad", StringComparison.OrdinalIgnoreCase);
     public bool IsNotPlaying => !IsPlaying;
     public string PlayPauseLabel => IsPlaying ? Loc["Cut.Pause"] : Loc["Cut.Play"];
     public bool HasSources => Sources.Count > 0;
@@ -348,9 +359,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             Dispatcher.UIThread.Post(() =>
             {
-                var idx = ExportQueue.IndexOf(item);
-                if (idx >= 0)
-                    ExportQueue[idx] = item;
+                item.NotifyUpdated();
                 if (!string.IsNullOrWhiteSpace(item.CollagePath))
                     LastCollagePath = item.CollagePath;
                 RaiseQueueStatsChanged();
@@ -590,6 +599,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectedOutTimecode));
         OnPropertyChanged(nameof(SelectedDurationText));
         OnPropertyChanged(nameof(SelectedKeepBadge));
+        RaiseSelectedKindPropertiesChanged();
         if (ActiveSource is not null)
             ActiveSource.ViewState.SelectedSegmentId = value?.Id;
         if (value is not null)
@@ -634,8 +644,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private async Task InstallPythonDepsAsync()
     {
         if (IsInstallingDeps) return;
-        _installCts?.Cancel();
-        _installCts = new CancellationTokenSource();
+        CancellationTokenSource? prevCts;
+        var cts = new CancellationTokenSource();
+        lock (_ctsLock)
+        {
+            prevCts = _installCts;
+            _installCts = cts;
+        }
+        SafeCancel(prevCts);
 
         IsInstallingDeps = true;
         IsBusy = true;
@@ -660,7 +676,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                         _installLogBuilder.Remove(0, _installLogBuilder.Length - 4000);
                     InstallLogText = _installLogBuilder.ToString();
                 }),
-                ct: _installCts.Token);
+                ct: cts.Token);
 
             if (res.ExitCode == 0)
             {
@@ -689,6 +705,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         finally
         {
+            lock (_ctsLock)
+            {
+                if (ReferenceEquals(_installCts, cts))
+                    _installCts = null;
+            }
+            cts.Dispose();
             IsInstallingDeps = false;
             IsBusy = false;
             ActiveTaskPhase = "";
@@ -696,7 +718,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void CancelInstallDeps() => _installCts?.Cancel();
+    private void CancelInstallDeps()
+    {
+        CancellationTokenSource? cts;
+        lock (_ctsLock) { cts = _installCts; }
+        SafeCancel(cts);
+        StatusBanner = Loc["Env.InstallCancelled"];
+    }
 
     [RelayCommand]
     private void SwitchStage(string stageName)
@@ -964,7 +992,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void CancelAnalysis() => _analysisCts?.Cancel();
+    private void CancelAnalysis()
+    {
+        CancellationTokenSource? cts;
+        lock (_ctsLock) { cts = _analysisCts; }
+        SafeCancel(cts);
+        StatusBanner = Loc["Status.AnalysisCancelled"];
+    }
 
     [RelayCommand]
     private async Task AnalyzeActiveSourceAsync()
@@ -975,8 +1009,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        _analysisCts?.Cancel();
-        _analysisCts = new CancellationTokenSource();
+        CancellationTokenSource? prevCts;
+        var cts = new CancellationTokenSource();
+        lock (_ctsLock)
+        {
+            prevCts = _analysisCts;
+            _analysisCts = cts;
+        }
+        SafeCancel(prevCts);
         IsBusy = true;
         IsAnalyzing = true;
         AnalysisProgressPercent = 2.0;
@@ -1007,10 +1047,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                     UpdateLiveAnalysisTelemetry(ev, evidenceTicks);
                 }),
                 videoStream: ActiveSource.VideoStreamIndex,
-                ct: _analysisCts.Token);
+                ct: cts.Token);
 
             AnalysisProgressPercent = 99.0;
-            using var draftDoc = await _sidecar.DraftAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, false, ActiveSource.VideoStreamIndex, _analysisCts.Token);
+            using var draftDoc = await _sidecar.DraftAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, false, ActiveSource.VideoStreamIndex, cts.Token);
             var draftRoot = draftDoc.RootElement;
             var segments = JsonSerializer.Deserialize(
                 draftRoot.GetProperty("segments").GetRawText(), AutoCutJsonContext.Default.ListSegmentItem) ?? new();
@@ -1039,16 +1079,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         catch (OperationCanceledException)
         {
-            ActiveSource.AnalysisStatus = "cancelled";
+            if (ActiveSource is not null)
+                ActiveSource.AnalysisStatus = "cancelled";
             StatusBanner = Loc["Status.AnalysisCancelled"];
         }
         catch (Exception ex)
         {
-            ActiveSource.AnalysisStatus = "failed";
+            if (ActiveSource is not null)
+                ActiveSource.AnalysisStatus = "failed";
             RecordError(Loc["Status.AnalysisError"], ex);
         }
         finally
         {
+            lock (_ctsLock)
+            {
+                if (ReferenceEquals(_analysisCts, cts))
+                    _analysisCts = null;
+            }
+            cts.Dispose();
             IsBusy = false;
             IsAnalyzing = false;
             ActiveTaskPhase = "";
@@ -1290,8 +1338,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
     [RelayCommand] private void SetRangeListMode(string mode) => ShowKeptRangesMode = mode == "keep";
-    [RelayCommand] private void ZoomIn() => ZoomLevel = Math.Clamp(ZoomLevel * 1.4, 1.0, 16.0);
-    [RelayCommand] private void ZoomOut() => ZoomLevel = Math.Clamp(ZoomLevel / 1.4, 1.0, 16.0);
+    [RelayCommand] private void ZoomIn() => ZoomLevel = Math.Clamp(ZoomLevel * 1.4, 1.0, 32.0);
+    [RelayCommand] private void ZoomOut() => ZoomLevel = Math.Clamp(ZoomLevel / 1.4, 1.0, 32.0);
 
     [RelayCommand]
     private void SeekKeyframe(string dirStr)
@@ -1487,9 +1535,110 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         SelectedSegment.Kind = "ad";
         SelectedSegment.IsSelectedForExport = false;
         SelectedSegment.SyncBackToModel();
+        RaiseSelectedKindPropertiesChanged();
         SyncSelectionCounts();
         RefreshFilenamePreviews();
+        OnPropertyChanged(nameof(TimelineSegments));
         StatusBanner = Loc.F("Status.MarkedAsSkip", SelectedSegment.DisplayTitle);
+    }
+
+    [RelayCommand]
+    private void SetSelectedKind(string? kind)
+    {
+        if (SelectedSegment is null || string.IsNullOrWhiteSpace(kind)) return;
+        var norm = kind.Trim().ToLowerInvariant();
+        SelectedSegment.Kind = norm;
+        SelectedSegment.KindVerified = true;
+        SelectedSegment.IsSelectedForExport = norm is not ("ad" or "unclassified");
+        SelectedSegment.SyncBackToModel();
+        RaiseSelectedKindPropertiesChanged();
+        SyncSelectionCounts();
+        RefreshFilenamePreviews();
+        OnPropertyChanged(nameof(TimelineSegments));
+        AutoSaveProjectSafe();
+    }
+
+    [RelayCommand]
+    private void AddSegmentAtPlayhead()
+    {
+        if (ActiveSource is null || ActiveSource.FrameCount <= 1) return;
+        var fps = ActiveSource.DurationSeconds > 0 ? ActiveSource.FrameCount / ActiveSource.DurationSeconds : 30.0;
+        var defaultLen = Math.Clamp((int)Math.Round(fps * 30.0), 1, Math.Max(2, ActiveSource.FrameCount / 4));
+        var createdId = "";
+        ApplyTimelineEdit(segs =>
+        {
+            var res = TimelineOperations.CarveSegmentAtFrame(
+                segs, CurrentFrame, defaultLen, ActiveSource.FrameCount, ActiveSource.DurationSeconds, "stage");
+            createdId = res.CreatedId;
+            return res.Segments;
+        });
+        if (!string.IsNullOrEmpty(createdId))
+        {
+            var row = AllSegments.FirstOrDefault(s => s.Id == createdId);
+            if (row is not null)
+            {
+                row.IsSelectedForExport = true;
+                _suppressJumpOnSegmentSelect = true;
+                try { SelectedSegment = row; }
+                finally { _suppressJumpOnSegmentSelect = false; }
+                SyncSelectionCounts();
+            }
+        }
+    }
+
+    public void TrimSegmentEdge(string segmentId, bool isStartEdge, int targetFrame, bool isCommit)
+    {
+        if (ActiveSource is null || string.IsNullOrWhiteSpace(segmentId)) return;
+        if (!_edgeTrimUndoRecorded)
+        {
+            _undoRedo.Record(ActiveSource.Segments);
+            _edgeTrimUndoRecorded = true;
+        }
+
+        ActiveSource.Segments = isStartEdge
+            ? TimelineOperations.SetSegmentInPoint(ActiveSource.Segments, segmentId, targetFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds)
+            : TimelineOperations.SetSegmentOutPoint(ActiveSource.Segments, segmentId, targetFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
+
+        _suppressJumpOnSegmentSelect = true;
+        try
+        {
+            RebuildSegmentViewModels();
+            var target = AllSegments.FirstOrDefault(s => s.Id == segmentId);
+            if (target is not null)
+                SelectedSegment = target;
+        }
+        finally
+        {
+            _suppressJumpOnSegmentSelect = false;
+        }
+
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(TimelineSegments));
+        OnPropertyChanged(nameof(SelectedInTimecode));
+        OnPropertyChanged(nameof(SelectedOutTimecode));
+        OnPropertyChanged(nameof(SelectedDurationText));
+
+        var previewFrame = Math.Clamp(targetFrame, 0, Math.Max(0, ActiveSource.FrameCount - 1));
+        var sec = TimelineOperations.FrameToSeconds(previewFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
+        CurrentFrame = previewFrame;
+        _player.SeekSeconds(sec);
+
+        if (isCommit)
+        {
+            _edgeTrimUndoRecorded = false;
+            RefreshFilenamePreviews();
+            AutoSaveProjectSafe();
+        }
+    }
+
+    private void RaiseSelectedKindPropertiesChanged()
+    {
+        OnPropertyChanged(nameof(IsSelectedKindStage));
+        OnPropertyChanged(nameof(IsSelectedKindMc));
+        OnPropertyChanged(nameof(IsSelectedKindAward));
+        OnPropertyChanged(nameof(IsSelectedKindEncore));
+        OnPropertyChanged(nameof(IsSelectedKindAd));
     }
 
     // --- Full PRD Metadata, Chapters, Roles, Custom Container Tags ---
@@ -1728,6 +1877,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void ToggleSelectVisibleSegments()
+    {
+        if (FilteredSegments.Count == 0) return;
+        var selectAll = !FilteredSegments.All(r => r.IsSelectedForExport);
+        foreach (var row in FilteredSegments)
+            row.IsSelectedForExport = selectAll;
+        SyncSelectionCounts();
+        RefreshFilenamePreviews();
+    }
+
+    [RelayCommand]
     private void JumpToClipById(string? clipId)
     {
         if (string.IsNullOrWhiteSpace(clipId)) return;
@@ -1812,52 +1972,85 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task EnqueueAndStartExportAsync()
     {
-        if (!AddSelectedToQueue()) return;
-        IsExportQueueTab = true;
-        CurrentStage = WorkspaceStage.OutputSetup;
-        await StartExportQueueAsync();
+        try
+        {
+            if (!AddSelectedToQueue()) return;
+            IsExportQueueTab = true;
+            CurrentStage = WorkspaceStage.OutputSetup;
+            await StartExportQueueAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            StatusBanner = Loc["Status.Cancelled"];
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.AutoCutError"], ex);
+        }
     }
 
     [RelayCommand]
     private async Task MergeAllMcNowAsync()
     {
         if (ActiveSource is null) return;
-        var mcRows = AllSegments
-            .Where(s => string.Equals(s.Kind, "mc", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(s => s.StartFrame)
-            .ToList();
-        if (mcRows.Count == 0)
+        try
         {
-            StatusBanner = Loc["Status.NoMcSegments"];
-            return;
+            var mcRows = AllSegments
+                .Where(s => string.Equals(s.Kind, "mc", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(s => s.StartFrame)
+                .ToList();
+            if (mcRows.Count == 0)
+            {
+                StatusBanner = Loc["Status.NoMcSegments"];
+                return;
+            }
+            await EnqueueMergedAndStartAsync(mcRows, "MC Cut", "mc");
         }
-        await EnqueueMergedAndStartAsync(mcRows, "MC Cut", "mc");
+        catch (OperationCanceledException)
+        {
+            StatusBanner = Loc["Status.Cancelled"];
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.AutoCutError"], ex);
+        }
     }
 
     [RelayCommand]
     private async Task MergeSelectedNowAsync()
     {
         if (ActiveSource is null) return;
-        var rows = AllSegments
-            .Where(s => s.IsSelectedForExport)
-            .OrderBy(s => s.StartFrame)
-            .ToList();
-        if (rows.Count == 0)
+        try
         {
-            StatusBanner = Loc["Status.SelectSegmentFirst"];
-            return;
+            var rows = AllSegments
+                .Where(s => s.IsSelectedForExport)
+                .OrderBy(s => s.StartFrame)
+                .ToList();
+            if (rows.Count == 0)
+            {
+                StatusBanner = Loc["Status.SelectSegmentFirst"];
+                return;
+            }
+            var kinds = rows.Select(r => (r.Kind ?? "merged").ToLowerInvariant()).Distinct().ToList();
+            var mergedKind = kinds.Count == 1 ? kinds[0] : "merged";
+            var label = mergedKind switch
+            {
+                "mc" => "MC Cut",
+                "award" => "Award Cut",
+                "stage" => "Stage Medley",
+                "encore" => "Encore Cut",
+                _ => "Merged Cut"
+            };
+            await EnqueueMergedAndStartAsync(rows, label, mergedKind);
         }
-        var kinds = rows.Select(r => (r.Kind ?? "merged").ToLowerInvariant()).Distinct().ToList();
-        var mergedKind = kinds.Count == 1 ? kinds[0] : "merged";
-        var label = mergedKind switch
+        catch (OperationCanceledException)
         {
-            "mc" => "MC Cut",
-            "award" => "Award Cut",
-            "stage" => "Stage Medley",
-            "encore" => "Encore Cut",
-            _ => "Merged Cut"
-        };
-        await EnqueueMergedAndStartAsync(rows, label, mergedKind);
+            StatusBanner = Loc["Status.Cancelled"];
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.AutoCutError"], ex);
+        }
     }
 
     private async Task EnqueueMergedAndStartAsync(List<SegmentRowViewModel> rows, string label, string kind)
@@ -2002,25 +2195,71 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private async Task StartExportQueueAsync() =>
-        await _queueService.RunPendingAsync(Project, ExportQueue.ToList(), AutoSaveProjectSafe);
+    private async Task StartExportQueueAsync()
+    {
+        try
+        {
+            await _queueService.RunPendingAsync(Project, ExportQueue.ToList(), AutoSaveProjectSafe);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusBanner = Loc["Status.Cancelled"];
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.AutoCutError"], ex);
+        }
+    }
 
     [RelayCommand]
-    private void CancelExportQueue() => _queueService.CancelCurrentRun();
+    private void CancelExportQueue()
+    {
+        try
+        {
+            _queueService.CancelCurrentRun();
+            StatusBanner = Loc["Status.Cancelled"];
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.AutoCutError"], ex);
+        }
+    }
 
     [RelayCommand]
     private async Task RetryFailedJobsAsync()
     {
-        var failed = ExportQueue.Where(j => j.Status == ExportTaskStatus.Failed).ToList();
-        foreach (var job in failed)
-            await _queueService.RetryItemAsync(Project, job, AutoSaveProjectSafe);
+        try
+        {
+            var failed = ExportQueue.Where(j => j.Status == ExportTaskStatus.Failed).ToList();
+            foreach (var job in failed)
+                await _queueService.RetryItemAsync(Project, job, AutoSaveProjectSafe);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusBanner = Loc["Status.Cancelled"];
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.AutoCutError"], ex);
+        }
     }
 
     [RelayCommand]
     private async Task RetrySingleQueueItemAsync(ExportQueueItem? item)
     {
         if (item is null) return;
-        await _queueService.RetryItemAsync(Project, item, AutoSaveProjectSafe);
+        try
+        {
+            await _queueService.RetryItemAsync(Project, item, AutoSaveProjectSafe);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusBanner = Loc["Status.Cancelled"];
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.AutoCutError"], ex);
+        }
     }
 
     // --- Studio Tools: Quick Collage, Audio Reference, Internal Dataset Trainer ---
@@ -2269,6 +2508,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                              or nameof(SegmentRowViewModel.EventName))
                     {
                         RefreshFilenamePreviews();
+                        if (args.PropertyName == nameof(SegmentRowViewModel.Kind))
+                        {
+                            RaiseSelectedKindPropertiesChanged();
+                            OnPropertyChanged(nameof(TimelineSegments));
+                        }
                     }
                 };
                 AllSegments.Add(vm);
@@ -2304,10 +2548,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void SyncSelectionCounts()
     {
-        var total = AllSegments.Count(s => s.IsSelectedForExport);
+        var selectedIds = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+        _selectedExportIds = selectedIds;
+        var total = selectedIds.Count;
         var visible = FilteredSegments.Count(s => s.IsSelectedForExport);
         TotalSelectedExportCount = total;
         HiddenSelectedExportCount = Math.Max(0, total - visible);
+        OnPropertyChanged(nameof(SelectedExportIds));
+        OnPropertyChanged(nameof(SelectedKeepSummaryText));
+        OnPropertyChanged(nameof(AllVisibleSelected));
         OnPropertyChanged(nameof(SelectedCountText));
         OnPropertyChanged(nameof(HiddenCountText));
         OnPropertyChanged(nameof(SelectedKeepBadge));
@@ -2318,7 +2567,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(McMergeButtonText));
         OnPropertyChanged(nameof(ClipsTabLabel));
         if (ActiveSource is not null)
-            ActiveSource.SelectedClipIds = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Id).ToList();
+            ActiveSource.SelectedClipIds = selectedIds.ToList();
     }
 
     private void RefreshFilenamePreviews()
@@ -2426,11 +2675,25 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         catch { }
     }
 
+    private static void SafeCancel(CancellationTokenSource? cts)
+    {
+        if (cts is null) return;
+        try { cts.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
     public void Dispose()
     {
         StopFallbackPlayTimer();
-        _analysisCts?.Cancel();
-        _installCts?.Cancel();
+        CancellationTokenSource? aCts;
+        CancellationTokenSource? iCts;
+        lock (_ctsLock)
+        {
+            aCts = _analysisCts;
+            iCts = _installCts;
+        }
+        SafeCancel(aCts);
+        SafeCancel(iCts);
         _queueService.CancelCurrentRun();
         _player.Dispose();
     }

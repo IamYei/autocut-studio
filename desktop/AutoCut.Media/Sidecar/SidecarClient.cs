@@ -839,8 +839,8 @@ public sealed class SidecarClient
         if (!string.IsNullOrWhiteSpace(progressJsonlPath) && onProgress is not null)
             tailTask = TailJsonlAsync(progressJsonlPath, onProgress, tailCts.Token);
 
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
-        var stderrTask = process.StandardError.ReadToEndAsync(ct);
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
 
         try
         {
@@ -848,7 +848,31 @@ public sealed class SidecarClient
         }
         catch (OperationCanceledException)
         {
-            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
+            try
+            {
+                if (!process.HasExited)
+                    process.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+                try
+                {
+                    if (!process.HasExited)
+                        process.Kill();
+                }
+                catch { }
+            }
+            try
+            {
+                using var exitTimeout = new CancellationTokenSource(1000);
+                await process.WaitForExitAsync(exitTimeout.Token);
+            }
+            catch { }
+            try
+            {
+                await Task.WhenAll(stdoutTask, stderrTask).WaitAsync(TimeSpan.FromMilliseconds(500));
+            }
+            catch { }
             throw;
         }
         finally

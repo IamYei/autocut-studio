@@ -63,6 +63,41 @@ def stage_card_split(image: Image.Image) -> int | None:
     return left + margin + int((song[-1] + artist[0]) // 2)
 
 
+def _split_inkigayo_card_lines(lines: list[dict]) -> tuple[str, str]:
+    """Split a fallback unsplit Inkigayo stage card into (title, artist) by horizontal/vertical box layout."""
+    valid = [
+        line for line in lines
+        if (line.get("text") or "").strip() and float(line.get("confidence", 1.0)) >= 0.25
+    ]
+    if not valid:
+        return "", ""
+    if len(valid) >= 2:
+        xs = [float(line.get("x", 0.0)) for line in valid]
+        ys = [float(line.get("y", 0.5)) for line in valid]
+        if max(xs) - min(xs) >= 0.18:
+            by_x = sorted(valid, key=lambda line: float(line.get("x", 0.0)))
+            gaps = [float(by_x[i + 1].get("x", 0.0)) - float(by_x[i].get("x", 0.0)) for i in range(len(by_x) - 1)]
+            split_idx = int(np.argmax(gaps)) + 1
+            title = " ".join(line["text"].strip() for line in by_x[:split_idx]).strip()
+            artist = " ".join(line["text"].strip() for line in by_x[split_idx:]).strip()
+            if title and artist:
+                return title, artist
+        elif max(ys) - min(ys) >= 0.22:
+            by_y = sorted(valid, key=lambda line: float(line.get("y", 0.5)), reverse=True)
+            title = by_y[0]["text"].strip()
+            artist = " ".join(line["text"].strip() for line in by_y[1:]).strip()
+            if title and artist:
+                return title, artist
+
+    joined = " ".join(line["text"].strip() for line in valid).strip()
+    for sep in (" - ", " — ", " – ", " | ", " / "):
+        if sep in joined:
+            left_part, right_part = [p.strip() for p in joined.split(sep, 1)]
+            if left_part and right_part:
+                return left_part, right_part
+    return joined, ""
+
+
 def read_graphics(work: Path, frames: Path, jobs: list[tuple[int, tuple[int, int, int, int]]],
                   ocr: OCR, *, crop_folder: str = "inkigayo-ocr", scale: float = 4,
                   single_line: bool = False) -> tuple[dict, int, int, str | None]:
@@ -494,15 +529,25 @@ def analyze_inkigayo(
     stage_jobs = []
     left, top, right, bottom = STAGE_CARD_BOX
     for start, stop in cards:
-        second = (start + stop) // 2
-        with Image.open(frames / f"{second:06d}.jpg") as image:
-            split = stage_card_split(image)
+        mid = (start + stop) // 2
+        best_second = mid
+        split = None
+        for cand_sec in (mid, min(stop, start + 1), max(start, stop - 1)):
+            frame_path = frames / f"{cand_sec:06d}.jpg"
+            if not frame_path.is_file():
+                continue
+            with Image.open(frame_path) as image:
+                cand_split = stage_card_split(image)
+            if cand_split is not None:
+                best_second = cand_sec
+                split = cand_split
+                break
         title_job = len(jobs)
         if split is None:
-            jobs.append((second, STAGE_CARD_BOX))
+            jobs.append((best_second, STAGE_CARD_BOX))
             stage_jobs.append((title_job, None))
         else:
-            jobs.extend(((second, (left, top, split, bottom)), (second, (split, top, right, bottom))))
+            jobs.extend(((best_second, (left, top, split, bottom)), (best_second, (split, top, right, bottom))))
             stage_jobs.append((title_job, title_job + 1))
 
     winner = None
@@ -551,8 +596,11 @@ def analyze_inkigayo(
         window = [max(0.0, card - 9), card - .3]
         edge = content_boundary(source, index, *window, min(card - .6, onset - .7))
         title_job, artist_job = stage_jobs[number]
-        name = " ".join(line["text"] for line in reads.get(title_job, [])).strip()
-        artist = " ".join(line["text"] for line in reads.get(artist_job, [])).strip()
+        if artist_job is not None:
+            name = " ".join(line["text"] for line in reads.get(title_job, [])).strip()
+            artist = " ".join(line["text"] for line in reads.get(artist_job, [])).strip()
+        else:
+            name, artist = _split_inkigayo_card_lines(reads.get(title_job, []))
         if edge is None:
             warnings.append({"phase": "stage_start", "title_card": [card, card_end], "detail": "No credible nearby cut."})
         candidates.append({

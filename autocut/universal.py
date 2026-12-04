@@ -97,10 +97,14 @@ _OCR_NOISE_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 _LEADING_SHOW_PREFIX = re.compile(
-    r"^(?:(?:쇼!?\s*)?음\s*중|쇼!?\s*음악중심|인기가요|뮤직뱅크|엠카운트다운|쇼챔피언|더쇼|SHOW!?\s*)\s*",
+    r"^(?:(?:(?:쇼!?\s*)?음\s*중|쇼!?\s*음악중심|인기가요|뮤직뱅크|엠카운트다운|쇼챔피언|더쇼|SHOW!?\s*)\s*)+",
     re.IGNORECASE,
 )
 _LEADING_OCR_GARBAGE = re.compile(r"^(?:유[⑥6]|E[o0]주|[①-⑳◉◎○●@©®]+\s*|O[ㅈ즈xXzZ]\s+|@Z[sS]?\s+|®\s*Z\s+)+")
+_VOTING_TICKER_PATTERN = re.compile(
+    r"(?:생방송\s*앱\s*투표|실시간\s*앱\s*투표|문자\s*투표|1위\s*후보|투표\s*현황|앱\s*투표)",
+    re.IGNORECASE,
+)
 
 
 def _clean_ocr_text(raw: str) -> str:
@@ -280,7 +284,7 @@ def _extract_keyframes_stream(
     kf_dir = workspace / "universal-keyframes"
     kf_dir.mkdir(parents=True, exist_ok=True)
     duration = max(1.0, float(index.duration))
-    step_sec = 4 if duration >= 1200 else (2 if duration >= 180 else 1)
+    step_sec = 2 if duration >= 180 else 1
 
     meta_marker = kf_dir / ".done.txt"
     existing = sorted(kf_dir.glob("kf_*.jpg"))
@@ -434,13 +438,18 @@ def _compute_visual_features(kf_map: dict[int, Path]) -> tuple[list[int], np.nda
     return secs, feats
 
 
-def _parse_ocr_title_artist(lines: list[dict]) -> tuple[str | None, str | None]:
-    """Parse artist and song title from K-pop top-left badges or lower-third cards, filtering channel noise."""
+def _parse_ocr_title_artist(lines: list[dict], *, reject_voting_context: bool = False) -> tuple[str | None, str | None]:
+    """Parse artist and song title from K-pop top-left badges or lower-third cards, filtering voting/channel noise."""
+    if reject_voting_context:
+        joined_raw = " ".join((line.get("text") or "") for line in lines)
+        if _VOTING_TICKER_PATTERN.search(joined_raw):
+            return None, None
+
     cleaned: list[tuple[str, float, float]] = []
     for line in lines:
         raw = line.get("text") or ""
         conf = float(line.get("confidence", 1.0))
-        if conf < 0.22:
+        if conf < 0.28:
             continue
         text = _clean_ocr_text(raw)
         if _is_broadcast_noise(text):
@@ -483,15 +492,14 @@ def _scan_title_cards(
     if ocr is None or not kf_map:
         return {}
 
-    secs_all = sorted(kf_map.keys())
-    step_stride = 2 if duration > 600 else 1
-    sampled_secs = secs_all[::step_stride]
+    secs_arr = sorted(kf_map.keys())
+    sampled_secs = secs_arr
     crop_dir = workspace / "universal-ocr-crops"
     crop_dir.mkdir(parents=True, exist_ok=True)
 
     jobs: list[dict] = []
     job_meta: list[tuple[int, int, str]] = []  # (job_id, sec, region)
-    alias_to_prev: dict[int, int] = {}
+    alias_to_prev: dict[tuple[int, str], int] = {}
     prev_sig: dict[str, tuple[int, np.ndarray]] = {}
     job_id = 0
 
@@ -504,10 +512,10 @@ def _scan_title_cards(
             continue
 
         # 1) top_left_trimmed skips the far-left show logo bug (e.g. SHOW 음중 / Mnet)
-        # 2) lower_third captures Inkigayo / Music Bank / Gayo / Award banners
+        # 2) lower_third captures Inkigayo / Music Bank / Gayo banners while excluding bottom-right voting box
         regions = (
             ("top_left", img[int(h * 0.025):int(h * 0.22), int(w * 0.115):int(w * 0.45)]),
-            ("lower_third", img[int(h * 0.68):int(h * 0.92), int(w * 0.08):int(w * 0.92)]),
+            ("lower_third", img[int(h * 0.68):int(h * 0.92), int(w * 0.06):int(w * 0.72)]),
         )
         for region_name, crop_bgr in regions:
             if crop_bgr.size == 0:
@@ -520,7 +528,7 @@ def _scan_title_cards(
             if prev is not None and (sec - prev[0]) <= 16:
                 diff = float(np.mean(np.abs(sig - prev[1])))
                 if diff < 5.5:
-                    alias_to_prev[sec] = prev[0]
+                    alias_to_prev[(sec, region_name)] = prev[0]
                     continue
             prev_sig[region_name] = (sec, sig)
             up = cv2.resize(crop_bgr, (crop_bgr.shape[1] * 2, crop_bgr.shape[0] * 2), interpolation=cv2.INTER_CUBIC)
@@ -547,10 +555,11 @@ def _scan_title_cards(
             per_sec_regions.setdefault(sec, {})[region_name] = lines
             total_lines += len(lines)
 
-    # Propagate cached alias crops so card durations reflect true on-screen persistence
-    for sec, src_sec in alias_to_prev.items():
-        if src_sec in per_sec_regions and sec not in per_sec_regions:
-            per_sec_regions[sec] = per_sec_regions[src_sec]
+    # Propagate per-region cached alias crops accurately without overwriting other regions
+    for (sec, region_name), src_sec in alias_to_prev.items():
+        src_lines = per_sec_regions.get(src_sec, {}).get(region_name)
+        if src_lines and region_name not in per_sec_regions.get(sec, {}):
+            per_sec_regions.setdefault(sec, {})[region_name] = src_lines
 
     parsed_by_sec: dict[int, tuple[str | None, str | None, list[dict]]] = {}
     for sec in sorted(per_sec_regions.keys()):
@@ -562,7 +571,7 @@ def _scan_title_cards(
             lines = reg_map.get(region_name, [])
             if not lines:
                 continue
-            art, tit = _parse_ocr_title_artist(lines)
+            art, tit = _parse_ocr_title_artist(lines, reject_voting_context=(region_name == "lower_third"))
             score = (2 if (art and tit) else (1 if (art or tit) else 0)) + (1 if region_name == "top_left" else 0)
             if score > best_score and (art or tit):
                 best_score = score
@@ -857,8 +866,8 @@ def _locate_xray_stage_edges(
         likeness = np.clip((raw_like - lo_p) / span_p, 0.0, 1.0)
         w_secs = secs_arr[w_idxs]
 
-        # 1) Find Start Cliff inside [max(prev_end_limit, cf - 34s), cf + 4s]
-        start_cands = np.flatnonzero((w_secs >= max(prev_end_limit, cf - 34.0)) & (w_secs <= cf + 4.0))
+        # 1) Find Start Cliff inside [max(prev_end_limit, cf - 28s), cf + 2s]
+        start_cands = np.flatnonzero((w_secs >= max(prev_end_limit, cf - 28.0)) & (w_secs <= cf + 2.0))
         best_start_sec = max(prev_end_limit, cf - 4.0)
         best_start_jump = 0.0
         for pos in start_cands:
@@ -867,9 +876,11 @@ def _locate_xray_stage_edges(
             before_mean = float(np.mean(likeness[max(0, pos - 3):pos]))
             after_mean = float(np.mean(likeness[pos:min(len(likeness), pos + 3)]))
             jump = after_mean - before_mean
+            music_rise = max(0.0, float(kf_music[w_idxs[pos]]) - float(kf_music[w_idxs[max(0, pos - 1)]]))
+            speech_drop = max(0.0, float(kf_speech[w_idxs[max(0, pos - 1)]]) - float(kf_speech[w_idxs[pos]]))
             # Small proximity preference for starts 1..16s before card appearance
             dist_penalty = 0.008 * max(0.0, (cf - float(w_secs[pos])) - 18.0)
-            score = jump - dist_penalty
+            score = jump + 0.25 * music_rise + 0.15 * speech_drop - dist_penalty
             if score > best_start_jump:
                 best_start_jump = score
                 best_start_sec = float(w_secs[pos])
@@ -897,7 +908,7 @@ def _locate_xray_stage_edges(
                 continue
             speech_after = float(kf_speech[w_idxs[min(len(w_idxs) - 1, pos + 1)]])
             music_drop = max(0.0, float(kf_music[w_idxs[pos - 1]]) - float(kf_music[w_idxs[min(len(w_idxs) - 1, pos + 1)]]))
-            edge_score = drop + 0.30 * max(0.0, speech_after - 0.28) + 0.25 * music_drop
+            edge_score = drop + 0.40 * max(0.0, speech_after - 0.25) + 0.35 * music_drop
             if edge_score > best_end_drop:
                 best_end_drop = edge_score
                 best_end_sec = float(w_secs[pos])
@@ -929,11 +940,16 @@ def _refine_visual_boundary(
     approx_second: float,
     *,
     window: float = 1.6,
+    edge: str = "start",
+    step_sec: float = 2.0,
+    audio_scores: np.ndarray | None = None,
 ) -> tuple[int, str]:
-    """Refine a cliff keyframe boundary using 10x faster GPU-downscaled 96x54 grayscale frame diffs."""
+    """Refine a cliff keyframe boundary using fast GPU-downscaled grayscale shot cuts + audio slope."""
     center_frame = index.frame_at(max(0.0, min(index.duration, approx_second)))
-    start_f = index.frame_at(max(0.0, approx_second - window))
-    end_f = min(len(index.pts), index.frame_at(min(index.duration, approx_second + window)) + 1)
+    back_win = max(window, step_sec + 0.6) if edge == "start" else min(1.4, window)
+    fwd_win = min(1.4, window) if edge == "start" else max(window, step_sec + 0.6)
+    start_f = index.frame_at(max(0.0, approx_second - back_win))
+    end_f = min(len(index.pts), index.frame_at(min(index.duration, approx_second + fwd_win)) + 1)
     if end_f - start_f <= 2:
         return center_frame, "audio_anchor"
 
@@ -990,8 +1006,35 @@ def _refine_visual_boundary(
     if black_idxs.size > 0:
         best_local = int(black_idxs[len(black_idxs) // 2])
         return min(len(index.pts), start_f + best_local), "black_transition"
+
+    strong_cuts = np.flatnonzero(diffs >= 16.0)
+    if strong_cuts.size > 0:
+        if audio_scores is not None and audio_scores.size > 0 and strong_cuts.size > 1:
+            stimes = audio_scores[:, 0]
+            smusic = np.maximum(audio_scores[:, 1], audio_scores[:, 3])
+            sspeech = audio_scores[:, 2]
+            best_pos = int(strong_cuts[0])
+            best_weight = -1e9
+            for local_i in strong_cuts:
+                t_cut = index.seconds(min(len(index.pts) - 1, start_f + int(local_i) + 1))
+                m_before = (stimes >= t_cut - 1.2) & (stimes < t_cut)
+                m_after = (stimes >= t_cut) & (stimes <= t_cut + 1.2)
+                if m_before.any() and m_after.any():
+                    dm = float(smusic[m_after].mean() - smusic[m_before].mean())
+                    ds = float(sspeech[m_after].mean() - sspeech[m_before].mean())
+                    audio_bonus = (dm - 0.8 * ds) if edge == "start" else (-dm + 0.8 * ds)
+                else:
+                    audio_bonus = 0.0
+                weight = min(2.0, float(diffs[local_i]) / 22.0) + 1.4 * audio_bonus
+                if weight > best_weight:
+                    best_weight = weight
+                    best_pos = int(local_i)
+            return min(len(index.pts), start_f + best_pos + 1), "visual_shot_cut"
+        peak = int(np.argmax(diffs))
+        return min(len(index.pts), start_f + peak + 1), "visual_shot_cut"
+
     peak = int(np.argmax(diffs))
-    if float(diffs[peak]) >= 18.0:
+    if float(diffs[peak]) >= 14.0:
         return min(len(index.pts), start_f + peak + 1), "visual_shot_cut"
     return center_frame, "audio_anchor"
 
@@ -1090,10 +1133,16 @@ def analyze_universal(
     total_stages = max(1, len(xray_stages))
     emit(progress, "boundaries", "started", count=len(xray_stages) + len(speech_spans), percent=81.0)
 
+    step_sec = 2.0 if index.duration >= 180 else 1.0
+
     def refine_stage(item: tuple[int, dict[str, Any]]) -> tuple[int, dict[str, Any], int, str, int, str]:
         idx_num, st = item
-        sf, sev = _refine_visual_boundary(source, index, st["approx_start"], window=1.6)
-        ef, eev = _refine_visual_boundary(source, index, st["approx_end"], window=1.6)
+        sf, sev = _refine_visual_boundary(
+            source, index, st["approx_start"], window=1.6, edge="start", step_sec=step_sec, audio_scores=scores,
+        )
+        ef, eev = _refine_visual_boundary(
+            source, index, st["approx_end"], window=1.6, edge="end", step_sec=step_sec, audio_scores=scores,
+        )
         return idx_num, st, sf, sev, ef, eev
 
     with ThreadPoolExecutor(max_workers=2) as pool:

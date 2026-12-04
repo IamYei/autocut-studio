@@ -89,7 +89,7 @@
               </StackPanel>
             </Grid>
 
-            <!-- Search + Color-Graded Category Dots (No Cluttering Text Badges) -->
+            <!-- Search + Color-Graded Category Dots + Quick Select/Count -->
             <StackPanel Grid.Row="1" Spacing="6">
               <TextBox Text="{Binding SegmentSearchQuery}" Watermark="{Binding Loc[Cut.SearchHint]}" FontSize="11.5" />
               <WrapPanel Orientation="Horizontal">
@@ -119,6 +119,12 @@
                   </StackPanel>
                 </Button>
               </WrapPanel>
+              <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,0">
+                <Button Grid.Column="0" Classes="GhostTool" Padding="5,2" FontSize="10.5"
+                        Command="{Binding ToggleSelectVisibleSegmentsCommand}" Content="{Binding Loc[Cut.SelectVisible]}" />
+                <TextBlock Grid.Column="2" Text="{Binding SelectedKeepSummaryText}" Classes="MonoTimecode" FontSize="10.5"
+                           Foreground="{DynamicResource AccentPrimaryBrush}" VerticalAlignment="Center" />
+              </Grid>
             </StackPanel>
 
             <!-- Segment List (Color-Coded 3.5px Left Stripe — Zero Noisy Text Tags) -->
@@ -161,8 +167,8 @@
           </Grid>
         </Border>
 
-        <!-- CENTER STAGE: VU METER + INLINE LIBMPV + LIVE GPU TELEMETRY + TIMELINE + FILMSTRIP + TRANSPORT -->
-        <Grid Grid.Column="1" RowDefinitions="*,Auto,Auto,Auto,Auto,56" Background="{DynamicResource BgCanvasBrush}">
+        <!-- CENTER STAGE: VU METER + INLINE LIBMPV + LIVE GPU TELEMETRY + INLINE EDIT + TIMELINE + FILMSTRIP + TRANSPORT -->
+        <Grid Grid.Column="1" RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,56" Background="{DynamicResource BgCanvasBrush}">
           <Grid Grid.Row="0" ColumnDefinitions="16,*" Margin="8,8,8,4" ColumnSpacing="6">
             <controls:StereoVuMeterControl Grid.Column="0" Level="{Binding CurrentVuLevel}" />
 
@@ -262,8 +268,63 @@
             </Grid>
           </Border>
 
+          <!-- INLINE QUICK-EDIT BAR (1-CLICK CATEGORY DOTS, ARTIST/TITLE, JUMP IN/OUT, LOOP, MERGE, +NEW) -->
+          <Border Grid.Row="3" Margin="8,2,8,2" IsVisible="{Binding HasSelectedSegment}"
+                  Background="{DynamicResource BgSurfaceBrush}"
+                  BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                  CornerRadius="6" Padding="8,4">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindStage}" Command="{Binding SetSelectedKindCommand}" CommandParameter="stage" ToolTip.Tip="{Binding Loc[Cut.FilterStage]}">
+                  <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource CatStageBrush}" />
+                </Button>
+                <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindMc}" Command="{Binding SetSelectedKindCommand}" CommandParameter="mc" ToolTip.Tip="{Binding Loc[Cut.FilterMc]}">
+                  <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource CatMcBrush}" />
+                </Button>
+                <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindAward}" Command="{Binding SetSelectedKindCommand}" CommandParameter="award" ToolTip.Tip="{Binding Loc[Cut.FilterAward]}">
+                  <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource CatAwardBrush}" />
+                </Button>
+                <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindEncore}" Command="{Binding SetSelectedKindCommand}" CommandParameter="encore" ToolTip.Tip="{Binding Loc[Cut.FilterEncore]}">
+                  <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource CatEncoreBrush}" />
+                </Button>
+                <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindAd}" Command="{Binding SetSelectedKindCommand}" CommandParameter="ad" ToolTip.Tip="{Binding Loc[Cut.FilterAd]}">
+                  <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource CatAdBrush}" />
+                </Button>
+              </StackPanel>
+
+              <Grid Grid.Column="1" ColumnDefinitions="*,*" ColumnSpacing="6" VerticalAlignment="Center">
+                <TextBox Grid.Column="0" Text="{Binding SelectedSegment.Artist, FallbackValue=''}" Watermark="{Binding Loc[Meta.ArtistHint]}"
+                         FontSize="11.5" Padding="7,3" />
+                <TextBox Grid.Column="1" Text="{Binding SelectedSegment.Title, FallbackValue=''}" Watermark="{Binding Loc[Meta.TitleHint]}"
+                         FontSize="11.5" Padding="7,3" />
+              </Grid>
+
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding JumpToInPointCommand}" ToolTip.Tip="{Binding Loc[Cut.JumpIn]}"
+                        Content="{Binding Loc[Cut.JumpInShort]}" />
+                <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding JumpToOutPointCommand}" ToolTip.Tip="{Binding Loc[Cut.JumpOut]}"
+                        Content="{Binding Loc[Cut.JumpOutShort]}" />
+                <Button Classes="SegmentPill" Padding="7,3" FontSize="11" Classes.Active="{Binding IsLooping}"
+                        Command="{Binding ToggleLoopCommand}" ToolTip.Tip="{Binding Loc[Cut.Loop]}">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <PathIcon Data="{StaticResource IconLoop}" Width="11" Height="11" />
+                    <TextBlock Text="{Binding Loc[Cut.LoopShort]}" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding MergeWithNextCommand}" ToolTip.Tip="{Binding Loc[Cut.Merge]}">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <PathIcon Data="{StaticResource IconMerge}" Width="11" Height="11" />
+                    <TextBlock Text="{Binding Loc[Cut.MergeShort]}" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding AddSegmentAtPlayheadCommand}"
+                        Content="{Binding Loc[Cut.AddSegment]}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+
           <!-- TIMELINE -->
-          <Border Grid.Row="3" Margin="8,4,8,2" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="6" Padding="3"
+          <Border Grid.Row="4" Margin="8,2,8,2" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="6" Padding="3"
                   BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" Height="116">
             <controls:StageRibbonTimelineControl
                 x:Name="RibbonTimeline"
@@ -273,12 +334,13 @@
                 DurationSeconds="{Binding ActiveDurationSeconds}"
                 CurrentFrame="{Binding CurrentFrame}"
                 SelectedSegmentId="{Binding SelectedSegmentId}"
+                SelectedExportIds="{Binding SelectedExportIds}"
                 ZoomLevel="{Binding ZoomLevel, Mode=TwoWay}"
                 EvidenceTicksSeconds="{Binding EvidenceTicksSeconds}" />
           </Border>
 
           <!-- FILMSTRIP -->
-          <Border Grid.Row="4" Margin="8,2,8,4" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="5" Padding="3"
+          <Border Grid.Row="5" Margin="8,2,8,4" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="5" Padding="3"
                   BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
                   IsVisible="{Binding HasFilmstripItems}">
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
@@ -307,7 +369,7 @@
           </Border>
 
           <!-- TRANSPORT & CUT DOCK -->
-          <Border Grid.Row="5" Background="{DynamicResource BgSurfaceBrush}"
+          <Border Grid.Row="6" Background="{DynamicResource BgSurfaceBrush}"
                   BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
                   Padding="10,0">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">

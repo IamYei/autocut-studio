@@ -11,6 +11,7 @@ namespace AutoCut.Media.Queue;
 public sealed class ExportQueueService
 {
     private readonly SidecarClient _sidecar;
+    private readonly object _ctsLock = new();
     private CancellationTokenSource? _runCts;
 
     public ExportQueueService(SidecarClient sidecar)
@@ -18,14 +19,36 @@ public sealed class ExportQueueService
         _sidecar = sidecar;
     }
 
-    public bool IsRunning => _runCts is { IsCancellationRequested: false };
+    public bool IsRunning
+    {
+        get
+        {
+            lock (_ctsLock)
+            {
+                return _runCts is { IsCancellationRequested: false };
+            }
+        }
+    }
 
     public event Action<ExportQueueItem>? ItemUpdated;
     public event Action? QueueChanged;
 
     public void CancelCurrentRun()
     {
-        _runCts?.Cancel();
+        CancellationTokenSource? cts;
+        lock (_ctsLock)
+        {
+            cts = _runCts;
+        }
+        if (cts is null)
+            return;
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     public async Task RunPendingAsync(
@@ -33,11 +56,15 @@ public sealed class ExportQueueService
         IReadOnlyList<ExportQueueItem> queue,
         Action persistProject)
     {
-        if (IsRunning)
-            return;
-
-        _runCts = new CancellationTokenSource();
-        var ct = _runCts.Token;
+        CancellationTokenSource cts;
+        lock (_ctsLock)
+        {
+            if (_runCts is { IsCancellationRequested: false })
+                return;
+            cts = new CancellationTokenSource();
+            _runCts = cts;
+        }
+        var ct = cts.Token;
 
         try
         {
@@ -48,8 +75,9 @@ public sealed class ExportQueueService
                 if (ct.IsCancellationRequested)
                 {
                     item.Status = ExportTaskStatus.Cancelled;
+                    item.ErrorMessage = "Cancelled by user.";
                     ItemUpdated?.Invoke(item);
-                    break;
+                    continue;
                 }
 
                 await ExecuteSingleItemAsync(project, item, ct);
@@ -58,8 +86,12 @@ public sealed class ExportQueueService
         }
         finally
         {
-            _runCts.Dispose();
-            _runCts = null;
+            lock (_ctsLock)
+            {
+                if (ReferenceEquals(_runCts, cts))
+                    _runCts = null;
+            }
+            cts.Dispose();
             QueueChanged?.Invoke();
         }
     }

@@ -304,5 +304,12 @@
   "Export.TabClips": "待导出 ({0})",
   "Export.TabQueue": "队列 ({0})",
   "Output.ClearDone": "清理已完成",
-  "Status.NoMcSegments": "当前没有可合并的 MC 片段。"
+  "Status.NoMcSegments": "当前没有可合并的 MC 片段。",
+  "Status.Cancelled": "任务已取消。",
+  "Cut.SelectVisible": "全选",
+  "Cut.AddSegment": "+ 新建",
+  "Cut.JumpInShort": "IN ↗",
+  "Cut.JumpOutShort": "OUT ↗",
+  "Cut.LoopShort": "循环",
+  "Cut.MergeShort": "合并"
 }

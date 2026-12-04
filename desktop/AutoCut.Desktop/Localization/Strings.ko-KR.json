@@ -304,5 +304,12 @@
   "Export.TabClips": "클립 ({0})",
   "Export.TabQueue": "대기열 ({0})",
   "Output.ClearDone": "완료 비우기",
-  "Status.NoMcSegments": "병합할 MC 구간이 없습니다."
+  "Status.NoMcSegments": "병합할 MC 구간이 없습니다.",
+  "Status.Cancelled": "작업이 취소되었습니다.",
+  "Cut.SelectVisible": "전체",
+  "Cut.AddSegment": "+ 새 구간",
+  "Cut.JumpInShort": "IN ↗",
+  "Cut.JumpOutShort": "OUT ↗",
+  "Cut.LoopShort": "반복",
+  "Cut.MergeShort": "병합"
 }
