@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -198,7 +199,7 @@ class StudioExtensionsTests(unittest.TestCase):
 
     def test_cli_presets_command(self) -> None:
         out = subprocess.check_output(
-            ["/opt/miniconda3/bin/python3", "-m", "autocut", "presets"],
+            [sys.executable, "-m", "autocut", "presets"],
             cwd=str(Path(__file__).resolve().parents[1]),
             text=True,
         )

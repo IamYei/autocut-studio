@@ -5,13 +5,13 @@
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
-        <ResourceInclude Source="avares://AutoCut.Desktop/Styles/StudioTokens.axaml" />
-        <ResourceInclude Source="avares://AutoCut.Desktop/Styles/VectorIcons.axaml" />
+        <ResourceInclude Source="/Styles/StudioTokens.axaml" />
+        <ResourceInclude Source="/Styles/VectorIcons.axaml" />
       </ResourceDictionary.MergedDictionaries>
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />
-    <StyleInclude Source="avares://AutoCut.Desktop/Styles/StudioControls.axaml" />
+    <StyleInclude Source="/Styles/StudioControls.axaml" />
   </Application.Styles>
 </Application>
