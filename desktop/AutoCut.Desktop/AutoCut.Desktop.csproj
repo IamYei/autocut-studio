@@ -5,6 +5,7 @@
     <AssemblyName Condition="'$(AutoCutEdition)' == 'Internal'">AutoCutStudio.Internal</AssemblyName>
     <AssemblyName Condition="'$(AutoCutEdition)' != 'Internal'">AutoCutStudio</AssemblyName>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <StripSymbols>true</StripSymbols>

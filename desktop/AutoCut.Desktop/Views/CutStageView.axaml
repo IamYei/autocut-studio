@@ -86,7 +86,7 @@
         <Border Grid.Row="0" Background="#050608" CornerRadius="10" ClipToBounds="True"
                 BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
           <Grid>
-            <controls:NativeVideoHost x:Name="MpvHost" IsVisible="{Binding ShouldShowNativeVideoHost}" />
+            <Border x:Name="NativeHostContainer" IsVisible="{Binding ShouldShowNativeVideoHost}" />
             <Image Source="{Binding CurrentFrameBitmap}" Stretch="Uniform" IsHitTestVisible="False" />
 
             <!-- Informative Studio Preview Card when viewing Demo/JSON manifest without local media -->

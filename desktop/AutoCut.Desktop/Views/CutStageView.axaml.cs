@@ -1,21 +1,23 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using AutoCut.Core.Models;
+using AutoCut.Desktop.Controls;
 using AutoCut.Desktop.ViewModels;
 
 namespace AutoCut.Desktop.Views;
 
 public partial class CutStageView : UserControl
 {
+    private MainWindowViewModel? _boundVm;
+    private NativeVideoHost? _mpvHost;
+
     public CutStageView()
     {
         InitializeComponent();
-        MpvHost.NativeHandleReady += handle =>
-        {
-            if (DataContext is MainWindowViewModel vm)
-                vm.Player.AttachWindowHandle(handle);
-        };
+        DataContextChanged += OnViewDataContextChanged;
+
         RibbonTimeline.ScrubFrameRequested += frame =>
         {
             if (DataContext is MainWindowViewModel vm)
@@ -29,6 +31,52 @@ public partial class CutStageView : UserControl
     }
 
     private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
+
+    private void OnViewDataContextChanged(object? sender, EventArgs e)
+    {
+        if (_boundVm is not null)
+            _boundVm.PropertyChanged -= OnVmPropertyChanged;
+        _boundVm = DataContext as MainWindowViewModel;
+        if (_boundVm is not null)
+        {
+            _boundVm.PropertyChanged += OnVmPropertyChanged;
+            EnsureNativeHostIfNeeded();
+        }
+    }
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainWindowViewModel.ShouldShowNativeVideoHost))
+            EnsureNativeHostIfNeeded();
+    }
+
+    /// <summary>
+    /// Lazily mounts NativeVideoHost ONLY when libmpv is available and a local video file is loaded,
+    /// avoiding Win32 NativeControlHost child HWND creation when empty or in exact-frame fallback mode.
+    /// </summary>
+    private void EnsureNativeHostIfNeeded()
+    {
+        if (_boundVm is null || !_boundVm.ShouldShowNativeVideoHost || _mpvHost is not null)
+            return;
+
+        try
+        {
+            var host = new NativeVideoHost();
+            host.NativeHandleReady += handle =>
+            {
+                if (DataContext is MainWindowViewModel vm)
+                    vm.Player.AttachWindowHandle(handle);
+            };
+            _mpvHost = host;
+            NativeHostContainer.Child = host;
+        }
+        catch
+        {
+            // Fall back silently to FFmpeg exact-frame preview Image
+            _mpvHost = null;
+            NativeHostContainer.Child = null;
+        }
+    }
 
     private void OnFilterKindClick(object? sender, RoutedEventArgs e)
     {
