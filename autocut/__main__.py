@@ -136,9 +136,7 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
     if args.work is None:
         raise MediaError("--work is required for media commands.")
     prepare_toolchain()
-    emit(events, "index", "started")
     backend = LocalBackend(args.source, args.work, video_stream=args.video_stream)
-    emit(events, "index", "finished", frame_count=len(backend.index.pts), duration_seconds=backend.index.duration)
     if args.action == "inspect":
         return backend.inspect()
     if args.action == "waveform":
@@ -153,6 +151,10 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
             title=args.title, artist=args.artist, subtitle=args.subtitle,
             show_timestamps=not args.no_timestamps, show_header=not args.no_header,
         )
+    if args.action == "preview":
+        return backend.preview(args.frame, width=args.width, deinterlace=not args.keep_fields)
+    emit(events, "index", "started")
+    emit(events, "index", "finished", frame_count=len(backend.index.pts), duration_seconds=backend.index.duration)
     if args.action == "export-metadata":
         return backend.export_metadata(
             json.loads(args.manifest.read_text(encoding="utf-8")), args.destination, fmt=args.format,
@@ -174,8 +176,6 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
                                program_preset=args.program_preset)
     if args.action == "draft":
         return backend.draft(manual=args.manual)
-    if args.action == "preview":
-        return backend.preview(args.frame, width=args.width, deinterlace=not args.keep_fields)
     if args.action == "review":
         return backend.review(
             json.loads(args.segments.read_text(encoding="utf-8")), broadcast_prefix=args.broadcast_prefix,

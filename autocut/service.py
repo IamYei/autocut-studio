@@ -11,8 +11,8 @@ from typing import Callable
 from unicodedata import normalize
 
 from .media import FrameIndex, MediaError, audio_encoder, export_exact, export_stream_copy, extract_filmstrip
-from .media import fingerprint, load_index, preview_stream_copy_range, read_frame_png, select_audio_tracks
-from .media import source_identity, write_json
+from .media import extract_filmstrip_fast, extract_waveform_fast, fingerprint, load_index, preview_stream_copy_range
+from .media import quick_probe, read_frame_png, read_frame_png_fast, select_audio_tracks, source_identity, write_json
 from .metadata_export import export_cmx3600_edl, export_mkv_chapters_xml, export_timeline_csv
 from .metadata_export import parse_setlist_csv, reconcile_setlist
 from .naming import MNET_TEMPLATE, SUPPORTED_CONTAINERS, broadcast_prefix as infer_broadcast_prefix
@@ -32,17 +32,46 @@ class LocalBackend:
     ) -> None:
         self.source = source.resolve(strict=True)
         self.workspace = workspace.resolve()
-        self.index: FrameIndex = load_index(self.source, self.workspace / "index.json", video_stream)
+        self._video_stream = video_stream
+        self._index: FrameIndex | None = None
+        self._probe: dict | None = None
+
+    @property
+    def probe(self) -> dict:
+        if self._probe is None:
+            self._probe = quick_probe(self.source, self._video_stream)
+        return self._probe
+
+    @property
+    def index(self) -> FrameIndex:
+        if self._index is None:
+            self._index = load_index(self.source, self.workspace / "index.json", self._video_stream)
+        return self._index
+
+    @property
+    def has_cached_index(self) -> bool:
+        return self._index is not None or (self.workspace / "index.json").is_file()
 
     def inspect(self) -> dict:
-        index = self.index
+        if self.has_cached_index:
+            index = self.index
+            return {
+                "schema": "autocut.inspect.v1", "source": index.media,
+                "source_fingerprint": fingerprint(self.source),
+                "video": index.video, "audio": index.audio,
+                "frame_count": len(index.pts), "duration": index.duration,
+                "first_pts": index.pts[0], "end_pts": index.end_pts,
+                "keyframes": len(index.keyframes), "time_base": str(index.time_base),
+                "inferred_metadata": parse_source_metadata(self.source),
+            }
+        info = self.probe
         return {
-            "schema": "autocut.inspect.v1", "source": index.media,
+            "schema": "autocut.inspect.v1", "source": info["media"],
             "source_fingerprint": fingerprint(self.source),
-            "video": index.video, "audio": index.audio,
-            "frame_count": len(index.pts), "duration": index.duration,
-            "first_pts": index.pts[0], "end_pts": index.end_pts,
-            "keyframes": len(index.keyframes), "time_base": str(index.time_base),
+            "video": info["video"], "audio": info["audio"],
+            "frame_count": info["frame_count"], "duration": info["duration"],
+            "first_pts": info["first_pts"], "end_pts": info["end_pts"],
+            "keyframes": 0, "time_base": info["time_base"],
             "inferred_metadata": parse_source_metadata(self.source),
         }
 
@@ -150,11 +179,19 @@ class LocalBackend:
         return result
 
     def preview(self, frame: int, *, width: int = 960, deinterlace: bool = True) -> dict:
-        png = read_frame_png(self.source, self.index, frame, width=width, deinterlace=deinterlace)
+        if self.has_cached_index:
+            png = read_frame_png(self.source, self.index, frame, width=width, deinterlace=deinterlace)
+            return {
+                "schema": "autocut.frame-preview.v1", "video_stream": self.index.video["index"],
+                "frame": frame, "pts": self.index.timestamp(frame), "time_base": str(self.index.time_base),
+                "seconds": round(self.index.seconds(frame), 6), "mime_type": "image/png",
+                "image_base64": base64.b64encode(png).decode("ascii"),
+            }
+        png, sec = read_frame_png_fast(self.source, self.probe, frame, width=width, deinterlace=deinterlace)
         return {
-            "schema": "autocut.frame-preview.v1", "video_stream": self.index.video["index"],
-            "frame": frame, "pts": self.index.timestamp(frame), "time_base": str(self.index.time_base),
-            "seconds": round(self.index.seconds(frame), 6), "mime_type": "image/png",
+            "schema": "autocut.frame-preview.v1", "video_stream": self.probe["video"]["index"],
+            "frame": frame, "pts": 0, "time_base": self.probe["time_base"],
+            "seconds": round(sec, 6), "mime_type": "image/png",
             "image_base64": base64.b64encode(png).decode("ascii"),
         }
 
@@ -322,6 +359,8 @@ class LocalBackend:
         )
 
     def waveform(self, *, bins: int = 1200) -> dict:
+        if not self.has_cached_index:
+            return extract_waveform_fast(self.source, self.probe, bins=bins)
         from .audio import read_envelope
 
         bins = max(32, min(8192, int(bins)))
@@ -348,9 +387,22 @@ class LocalBackend:
         }
 
     def filmstrip(self, *, count: int = 24, width: int = 240) -> dict:
+        if not self.has_cached_index:
+            return extract_filmstrip_fast(self.source, self.probe, self.workspace, count=count, width=width)
         return extract_filmstrip(self.source, self.index, self.workspace, count=count, width=width)
 
     def frame_at(self, seconds: float) -> dict:
+        if not self.has_cached_index:
+            fps = float(self.probe["fps"]) or 30.0
+            fc = max(1, int(self.probe["frame_count"]))
+            frame = min(fc - 1, max(0, int(round(max(0.0, seconds) * fps))))
+            return {
+                "schema": "autocut.frame-query.v1",
+                "requested_seconds": seconds,
+                "frame": frame,
+                "pts": 0,
+                "seconds": round(frame / fps, 6),
+            }
         frame = self.index.frame_at(seconds)
         return {
             "schema": "autocut.frame-query.v1",

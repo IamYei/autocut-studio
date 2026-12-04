@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import array
 import bisect
 import errno
 import hashlib
@@ -194,7 +195,7 @@ def decode_packet_index(source: Path, video: dict) -> tuple[list[int], list[int]
         raise MediaError("Container packet count does not match its reported frame count.")
     duration = video.get("duration_ts")
     rate = Fraction(video.get("avg_frame_rate", "0/1"))
-    if duration and duration.isdecimal() and rate:
+    if duration is not None and str(duration).isdecimal() and rate:
         expected_frames = round(int(duration) * float(Fraction(video["time_base"]) * rate))
         if expected_frames and abs(expected_frames - len(points)) > max(2, len(points) * 0.001):
             raise MediaError("Container packet count differs from its duration and frame rate.")
@@ -243,6 +244,199 @@ def decode_index(source: Path, video: dict) -> tuple[list[int], list[int], int]:
     return points, keyframes, points[-1] + last_duration
 
 
+def _parse_fps(video: dict) -> float:
+    for key in ("avg_frame_rate", "r_frame_rate"):
+        raw = str(video.get(key, "") or "")
+        if "/" in raw:
+            try:
+                rate = Fraction(raw)
+                if 1 <= float(rate) <= 240:
+                    return float(rate)
+            except (ValueError, ZeroDivisionError):
+                pass
+    return 30.0
+
+
+def quick_probe(source: Path, video_stream: int | None = None) -> dict:
+    """Header-only media probe (~50 ms). Zero frame decoding or full-file packet scanning."""
+    info = ffprobe("-show_streams", "-show_format", str(source))
+    video = next(
+        (s for s in info.get("streams", []) if s.get("codec_type") == "video"
+         and not s.get("disposition", {}).get("attached_pic")
+         and (video_stream is None or s.get("index") == video_stream)),
+        None,
+    )
+    if video is None:
+        raise MediaError("No matching video stream.")
+    audio = [s for s in info.get("streams", []) if s.get("codec_type") == "audio"]
+    fmt = info.get("format", {})
+    video["source_origin"] = fmt.get("start_time", video.get("start_time", "0"))
+
+    fps = _parse_fps(video)
+    duration = 0.0
+    for cand in (video.get("duration"), fmt.get("duration")):
+        try:
+            val = float(cand)
+            if val > 0:
+                duration = val
+                break
+        except (TypeError, ValueError):
+            pass
+
+    nb_frames_raw = str(video.get("nb_frames") or "")
+    if nb_frames_raw.isdecimal() and int(nb_frames_raw) > 0:
+        frame_count = int(nb_frames_raw)
+        if duration <= 0:
+            duration = frame_count / fps
+    else:
+        frame_count = max(1, round(duration * fps)) if duration > 0 else 1
+
+    tb_str = str(video.get("time_base") or "1/90000")
+    try:
+        tb = Fraction(tb_str)
+        if tb <= 0:
+            tb = Fraction(1, 90000)
+    except (ValueError, ZeroDivisionError):
+        tb = Fraction(1, 90000)
+    end_pts = max(1, round(duration / float(tb))) if duration > 0 else frame_count
+
+    return {
+        "media": source_identity(source),
+        "video": video,
+        "audio": audio,
+        "fps": fps,
+        "duration": round(duration, 6),
+        "frame_count": frame_count,
+        "first_pts": 0,
+        "end_pts": end_pts,
+        "time_base": str(tb),
+    }
+
+
+def extract_waveform_fast(source: Path, probe: dict, *, bins: int = 1200) -> dict:
+    """Fast audio-only (-vn) waveform peak extraction without video decoding or numpy."""
+    bins = max(32, min(8192, int(bins)))
+    if not probe.get("audio"):
+        return {
+            "schema": "autocut.waveform.v1",
+            "source_fingerprint": fingerprint(source),
+            "duration": probe["duration"],
+            "bins": 0,
+            "peaks": [],
+        }
+    cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+        "-vn", "-sn", "-dn", "-i", str(source),
+        "-map", f"0:{probe['audio'][0]['index']}",
+        "-ac", "1", "-ar", "4000", "-f", "s16le", "-",
+    ]
+    raw = subprocess.check_output(cmd)
+    samples = array.array("h")
+    samples.frombytes(raw[: len(raw) - (len(raw) % 2)])
+    total = len(samples)
+    if total == 0:
+        peaks: list[float] = []
+    else:
+        step = max(1, total // bins)
+        peaks_raw: list[int] = []
+        for i in range(0, total, step):
+            chunk = samples[i : i + step]
+            if chunk:
+                peaks_raw.append(max(abs(min(chunk)), abs(max(chunk))))
+        max_val = max(peaks_raw) or 1
+        peaks = [round(v / max_val, 4) for v in peaks_raw[:bins]]
+    return {
+        "schema": "autocut.waveform.v1",
+        "source_fingerprint": fingerprint(source),
+        "duration": probe["duration"],
+        "bins": len(peaks),
+        "peaks": peaks,
+    }
+
+
+def extract_filmstrip_fast(
+    source: Path, probe: dict, workspace: Path, *, count: int = 24, width: int = 240,
+) -> dict:
+    """Extract evenly spaced JPEG thumbnails via fast input-seeking without full frame indexing."""
+    count = max(1, min(120, int(count)))
+    width = max(64, min(640, int(width)))
+    frame_count = max(1, int(probe["frame_count"]))
+    duration = max(0.0, float(probe["duration"]))
+    fps = float(probe["fps"]) or 30.0
+
+    if count == 1 or frame_count <= 1:
+        frames = [0]
+    else:
+        step = (frame_count - 1) / (count - 1)
+        frames = sorted({min(frame_count - 1, max(0, int(round(i * step)))) for i in range(count)})
+
+    strip_dir = workspace / f"filmstrip-{width}"
+    strip_dir.mkdir(parents=True, exist_ok=True)
+    interlaced = probe["video"].get("field_order") in {"tt", "bb", "tb", "bt"}
+    vidx = probe["video"]["index"]
+
+    def build_one(frame: int) -> dict:
+        out_path = strip_dir / f"f-{frame:08d}.jpg"
+        max_seek = max(0.0, duration - 0.25) if duration > 0.3 else 0.0
+        sec = min(max_seek, frame / fps) if duration > 0 else 0.0
+        if not out_path.is_file():
+            filters = []
+            if interlaced:
+                filters.append("yadif=mode=send_frame")
+            filters.append(f"scale=w='min({width},iw)':h=-2")
+            try:
+                ffmpeg(
+                    "-ss", f"{sec:.3f}", "-i", str(source),
+                    "-map", f"0:{vidx}", "-frames:v", "1", "-an", "-sn",
+                    "-vf", ",".join(filters), "-q:v", "4", "-y", str(out_path),
+                )
+            except subprocess.CalledProcessError:
+                ffmpeg(
+                    "-ss", f"{max(0.0, sec - 1.0):.3f}", "-i", str(source),
+                    "-map", f"0:{vidx}", "-frames:v", "1", "-an", "-sn",
+                    "-vf", ",".join(filters), "-q:v", "4", "-y", str(out_path),
+                )
+        return {
+            "frame": frame,
+            "seconds": round(sec, 3),
+            "path": str(out_path.resolve()),
+        }
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        tiles = list(pool.map(build_one, frames))
+
+    return {
+        "schema": "autocut.filmstrip.v1",
+        "source_fingerprint": fingerprint(source),
+        "frame_count": frame_count,
+        "duration": duration,
+        "tiles": tiles,
+    }
+
+
+def read_frame_png_fast(
+    source: Path, probe: dict, frame: int, *, width: int = 960, deinterlace: bool = True,
+) -> tuple[bytes, float]:
+    """Extract a single preview frame PNG via fast input-seeking without full-video indexing."""
+    fps = float(probe["fps"]) or 30.0
+    duration = max(0.0, float(probe["duration"]))
+    sec = min(max(0.0, duration - 0.02), max(0, frame) / fps) if duration > 0 else 0.0
+    filters = []
+    if deinterlace and probe["video"].get("field_order") in {"tt", "bb", "tb", "bt"}:
+        filters.append("yadif=mode=send_frame")
+    if width:
+        filters.append(f"scale=w='min({width},iw)':h=-2")
+    args = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+        "-ss", f"{sec:.6f}", "-i", str(source),
+        "-map", f"0:{probe['video']['index']}", "-frames:v", "1", "-an", "-sn",
+    ]
+    if filters:
+        args.extend(("-vf", ",".join(filters)))
+    args.extend(("-f", "image2pipe", "-vcodec", "png", "-"))
+    return subprocess.check_output(args), sec
+
+
 def load_index(source: Path, cache: Path, video_stream: int | None = None) -> FrameIndex:
     identity = source_identity(source)
     if cache.exists():
@@ -262,7 +456,8 @@ def load_index(source: Path, cache: Path, video_stream: int | None = None) -> Fr
     audio = [s for s in info["streams"] if s["codec_type"] == "audio"]
     video["source_origin"] = info.get("format", {}).get("start_time", video.get("start_time", "0"))
     indexed = None
-    if "matroska" in info.get("format", {}).get("format_name", "").split(",") and video["codec_name"] == "hevc":
+    formats = set(info.get("format", {}).get("format_name", "").split(","))
+    if (formats & {"matroska", "mp4", "mov"}) and video.get("codec_name") in {"hevc", "h264", "av1"}:
         try:
             indexed = decode_packet_index(source, video)
         except MediaError:
