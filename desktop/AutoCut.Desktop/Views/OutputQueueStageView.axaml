@@ -108,7 +108,6 @@
             </Border>
             <TextBlock Text="{Binding Loc[Internal.StudioPanel]}" Classes="SectionTitle" />
           </StackPanel>
-          <TextBlock Text="{Binding Loc[Internal.DatasetDesc]}" Classes="MutedCaption" TextWrapping="Wrap" />
           <TextBox Text="{Binding InternalDatasetOutputDir}" Watermark="{Binding Loc[Internal.DatasetDirHint]}" />
         </StackPanel>
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="8">

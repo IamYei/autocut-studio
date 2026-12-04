@@ -27,6 +27,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private readonly UndoRedoManager<List<SegmentItem>> _undoRedo;
     private CancellationTokenSource? _analysisCts;
     private CancellationTokenSource? _installCts;
+    private DispatcherTimer? _fallbackPlayTimer;
     private string? _projectFilePath;
     private string _detectedProgramKey = "auto";
     private readonly StringBuilder _installLogBuilder = new();
@@ -70,6 +71,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _isLooping;
     [ObservableProperty] private bool _deinterlacePreview = true;
     [ObservableProperty] private string _selectedPlaybackSpeed = "1.0x";
+    [ObservableProperty] private double _volume = 100.0;
+    [ObservableProperty] private bool _isMuted;
+    [ObservableProperty] private double _currentVuLevel;
+    [ObservableProperty] private bool _isMetadataDrawerOpen = true;
+    [ObservableProperty] private bool _isFrameAccurateCut = true;
+    [ObservableProperty] private bool _showKeptRangesMode = true;
+    [ObservableProperty] private AudioStreamInfo? _selectedPreviewAudioTrack;
     [ObservableProperty] private SegmentRowViewModel? _selectedSegment;
     [ObservableProperty] private string _segmentFilterKind = "all";
     [ObservableProperty] private string _segmentSearchQuery = "";
@@ -167,6 +175,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         File.Exists(ActiveSource.FilePath);
 
     public bool ShouldShowNativeVideoHost => HasLocalVideoFile && PlayerCapabilities.HardwareDecodeAvailable;
+    public bool ShowFallbackFrameImage => !ShouldShowNativeVideoHost;
+    public bool IsNotMuted => !IsMuted;
+    public bool IsKeyframeCutMode => !IsFrameAccurateCut;
+    public bool ShowCutOutRangesMode => !ShowKeptRangesMode;
+    public string ActiveSourceHeaderSpec => ActiveSource is null
+        ? ""
+        : $"{ActiveSource.VideoCodecName.ToUpperInvariant()} {ActiveSource.ResolutionLabel}";
+    public string ActiveSourceTotalDuration => ActiveSource is null
+        ? "00:00:00"
+        : TimeSpan.FromSeconds(Math.Clamp(ActiveSource.DurationSeconds, 0, 864000)).ToString(@"hh\:mm\:ss");
+    public string SelectedKeepBadge => SelectedSegment?.IsSelectedForExport == true
+        ? Loc["Cut.InCutBadge"]
+        : Loc["Cut.NotInCutBadge"];
+    public string ZoomDisplayText => $"{ZoomLevel:F1}x";
     public bool HasFilmstripItems => FilmstripItems.Count > 0;
     public bool HasLastError => !string.IsNullOrWhiteSpace(LastErrorDetails);
     public bool HasLastCollage => !string.IsNullOrWhiteSpace(LastCollagePath) && File.Exists(LastCollagePath);
@@ -310,6 +332,32 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             _player.SetPlaybackSpeed(speed);
     }
 
+    partial void OnVolumeChanged(double value) => _player.SetVolume(value);
+
+    partial void OnIsMutedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsNotMuted));
+        _player.SetMute(value);
+    }
+
+    partial void OnZoomLevelChanged(double value) => OnPropertyChanged(nameof(ZoomDisplayText));
+
+    partial void OnIsFrameAccurateCutChanged(bool value) => OnPropertyChanged(nameof(IsKeyframeCutMode));
+
+    partial void OnShowKeptRangesModeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowCutOutRangesMode));
+        ApplySegmentFilter();
+    }
+
+    partial void OnSelectedPreviewAudioTrackChanged(AudioStreamInfo? value)
+    {
+        if (value is null || ActiveAudioStreams.Count == 0) return;
+        var trackOrder = ActiveAudioStreams.IndexOf(value) + 1;
+        if (trackOrder > 0)
+            _player.SetAudioTrack(trackOrder);
+    }
+
     partial void OnInstallProgressPercentChanged(double value) => OnPropertyChanged(nameof(InstallPercentText));
     partial void OnInstallLogTextChanged(string value) => OnPropertyChanged(nameof(HasInstallLog));
     partial void OnLastErrorDetailsChanged(string value) => OnPropertyChanged(nameof(HasLastError));
@@ -330,12 +378,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         LocalizationService.Instance.CurrentLanguage = value.Code;
         // Refresh all computed localized properties immediately
         OnPropertyChanged(nameof(PlayPauseLabel));
+        OnPropertyChanged(nameof(SelectedKeepBadge));
         OnPropertyChanged(nameof(DetectedShowBadge));
         OnPropertyChanged(nameof(ResolvedContainerHint));
         OnPropertyChanged(nameof(SourcesCountText));
         OnPropertyChanged(nameof(FilteredSegmentsCountText));
         OnPropertyChanged(nameof(SelectedCountText));
         OnPropertyChanged(nameof(HiddenCountText));
+        OnPropertyChanged(nameof(SelectedKeepBadge));
         OnPropertyChanged(nameof(ActiveSourceQuickStats));
         RaiseQueueStatsChanged();
     }
@@ -401,8 +451,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             ActiveSource.ViewState.CurrentFrame = value;
             CurrentSeconds = TimelineOperations.FrameToSeconds(value, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
+            UpdateVuMeterFromWaveform(value, ActiveSource.FrameCount);
         }
         OnPropertyChanged(nameof(CurrentTimecodeText));
+    }
+
+    private void UpdateVuMeterFromWaveform(int frame, int frameCount)
+    {
+        if (IsMuted || WaveformPeaks is not { Length: > 0 } || frameCount <= 0)
+        {
+            CurrentVuLevel = 0;
+            return;
+        }
+        var idx = Math.Clamp((int)((double)frame / frameCount * WaveformPeaks.Length), 0, WaveformPeaks.Length - 1);
+        var amp = double.IsFinite(WaveformPeaks[idx]) ? Math.Clamp(WaveformPeaks[idx], 0.0, 1.0) : 0.0;
+        CurrentVuLevel = amp * (Volume / 100.0);
     }
 
     partial void OnActiveSourceChanged(EventSource? value)
@@ -437,6 +500,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ActiveDurationSeconds));
         OnPropertyChanged(nameof(HasLocalVideoFile));
         OnPropertyChanged(nameof(ShouldShowNativeVideoHost));
+        OnPropertyChanged(nameof(ShowFallbackFrameImage));
+        OnPropertyChanged(nameof(ActiveSourceHeaderSpec));
+        OnPropertyChanged(nameof(ActiveSourceTotalDuration));
         OnPropertyChanged(nameof(HasFilmstripItems));
         OnPropertyChanged(nameof(ResolvedContainerExt));
         OnPropertyChanged(nameof(ResolvedContainerHint));
@@ -451,6 +517,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectedInTimecode));
         OnPropertyChanged(nameof(SelectedOutTimecode));
         OnPropertyChanged(nameof(SelectedDurationText));
+        OnPropertyChanged(nameof(SelectedKeepBadge));
         if (ActiveSource is not null)
             ActiveSource.ViewState.SelectedSegmentId = value?.Id;
         if (value is not null)
@@ -773,8 +840,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             var wfTask = _sidecar.WaveformAsync(src.FilePath, src.WorkspaceDir, 900, src.VideoStreamIndex);
-            var stripTask = _sidecar.FilmstripAsync(src.FilePath, src.WorkspaceDir, 12, 180, src.VideoStreamIndex);
-            var previewTask = RefreshExactFramePreviewAsync(0);
+            var stripTask = _sidecar.FilmstripAsync(src.FilePath, src.WorkspaceDir, 14, 180, src.VideoStreamIndex);
+            var previewTask = ShouldShowNativeVideoHost ? Task.CompletedTask : RefreshExactFramePreviewAsync(0);
             await Task.WhenAll(wfTask, stripTask, previewTask);
 
             if (!ReferenceEquals(ActiveSource, src)) return;
@@ -782,7 +849,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var peaks = await wfTask;
             var tiles = await stripTask;
 
-            // Decode filmstrip bitmaps on background thread so Cut UI thread stays 100% smooth
             var decodedItems = await Task.Run(() =>
             {
                 var list = new List<FilmstripItemViewModel>(tiles.Count);
@@ -801,6 +867,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             if (!ReferenceEquals(ActiveSource, src)) return;
 
             WaveformPeaks = peaks;
+            UpdateVuMeterFromWaveform(CurrentFrame, src.FrameCount);
             FilmstripItems.Clear();
             foreach (var item in decodedItems)
                 FilmstripItems.Add(item);
@@ -1003,15 +1070,137 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         StatusBanner = Loc.F("Status.RemovedSource", source.DisplayName);
     }
 
-    // --- TMPGEnc-grade Playback & Frame-Exact Editing Commands ---
-    [RelayCommand] private void TogglePlayPause() => _player.TogglePlayPause();
+    // --- Pro Broadcast Playback & Frame-Exact Editing Commands ---
+    [RelayCommand]
+    private void TogglePlayPause()
+    {
+        if (ActiveSource is null || !HasLocalVideoFile) return;
+
+        if (PlayerCapabilities.HardwareDecodeAvailable)
+        {
+            _player.TogglePlayPause();
+            return;
+        }
+
+        // Software fallback playback timer when libmpv is absent
+        if (IsPlaying)
+        {
+            StopFallbackPlayTimer();
+            IsPlaying = false;
+        }
+        else
+        {
+            IsPlaying = true;
+            _fallbackPlayTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+            _fallbackPlayTimer.Tick -= OnFallbackPlayTick;
+            _fallbackPlayTimer.Tick += OnFallbackPlayTick;
+            _fallbackPlayTimer.Start();
+        }
+    }
+
+    private void OnFallbackPlayTick(object? sender, EventArgs e)
+    {
+        if (ActiveSource is null || !IsPlaying)
+        {
+            StopFallbackPlayTimer();
+            return;
+        }
+        var fps = ActiveSource.DurationSeconds > 0 ? ActiveSource.FrameCount / ActiveSource.DurationSeconds : 30.0;
+        var next = CurrentFrame + Math.Max(1, (int)Math.Round(fps * 0.25));
+        if (next >= ActiveSource.FrameCount)
+        {
+            StopFallbackPlayTimer();
+            IsPlaying = false;
+            return;
+        }
+        JumpToFrame(next);
+    }
+
+    private void StopFallbackPlayTimer()
+    {
+        if (_fallbackPlayTimer is not null)
+        {
+            _fallbackPlayTimer.Stop();
+            _fallbackPlayTimer.Tick -= OnFallbackPlayTick;
+        }
+    }
+
+    [RelayCommand] private void ToggleMute() => IsMuted = !IsMuted;
+    [RelayCommand] private void ToggleMetadataDrawer() => IsMetadataDrawerOpen = !IsMetadataDrawerOpen;
+    [RelayCommand] private void SetFrameAccurateMode(string mode) => IsFrameAccurateCut = mode == "exact";
+    [RelayCommand] private void SetRangeListMode(string mode) => ShowKeptRangesMode = mode == "keep";
+    [RelayCommand] private void ZoomIn() => ZoomLevel = Math.Clamp(ZoomLevel * 1.4, 1.0, 16.0);
+    [RelayCommand] private void ZoomOut() => ZoomLevel = Math.Clamp(ZoomLevel / 1.4, 1.0, 16.0);
+
+    [RelayCommand]
+    private void SeekKeyframe(string dirStr)
+    {
+        if (ActiveSource is null || !int.TryParse(dirStr, out var dir)) return;
+        StopFallbackPlayTimer();
+        if (PlayerCapabilities.HardwareDecodeAvailable)
+        {
+            _player.SeekKeyframe(dir);
+            return;
+        }
+        var fps = ActiveSource.DurationSeconds > 0 ? ActiveSource.FrameCount / ActiveSource.DurationSeconds : 30.0;
+        JumpToFrame(Math.Clamp(CurrentFrame + dir * (int)Math.Round(fps * 2.0), 0, Math.Max(0, ActiveSource.FrameCount - 1)));
+    }
+
+    [RelayCommand]
+    private void JumpPrevSegment()
+    {
+        if (AllSegments.Count == 0) return;
+        var idx = SelectedSegment is null ? 0 : AllSegments.IndexOf(SelectedSegment);
+        SelectedSegment = idx > 0 ? AllSegments[idx - 1] : AllSegments[^1];
+    }
+
+    [RelayCommand]
+    private void JumpNextSegment()
+    {
+        if (AllSegments.Count == 0) return;
+        var idx = SelectedSegment is null ? -1 : AllSegments.IndexOf(SelectedSegment);
+        SelectedSegment = idx >= 0 && idx < AllSegments.Count - 1 ? AllSegments[idx + 1] : AllSegments[0];
+    }
+
+    [RelayCommand]
+    private async Task CaptureSnapshotAsync()
+    {
+        if (ActiveSource is null || !HasLocalVideoFile) return;
+        try
+        {
+            Directory.CreateDirectory(OutputDirectory);
+            var outPng = Path.Combine(OutputDirectory, $"{Path.GetFileNameWithoutExtension(ActiveSource.FilePath)}-f{CurrentFrame}.png");
+            if (PlayerCapabilities.HardwareDecodeAvailable && _player.IsHardwareActive)
+            {
+                _player.CaptureSnapshot(outPng);
+            }
+            else
+            {
+                var res = await _sidecar.PreviewFrameAsync(ActiveSource.FilePath, ActiveSource.WorkspaceDir, CurrentFrame, 1920, DeinterlacePreview, ActiveSource.VideoStreamIndex);
+                if (res is not null)
+                    await File.WriteAllBytesAsync(outPng, res.Value.PngBytes);
+            }
+            StatusBanner = Loc.F("Status.SnapshotSaved", Path.GetFileName(outPng));
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.SnapshotFailed"], ex);
+        }
+    }
 
     [RelayCommand]
     private void StepFrame(string deltaStr)
     {
         if (ActiveSource is null || !int.TryParse(deltaStr, out var delta))
             return;
+        StopFallbackPlayTimer();
         _player.Pause();
+        if (PlayerCapabilities.HardwareDecodeAvailable && _player.IsHardwareActive && Math.Abs(delta) == 1)
+        {
+            _player.StepFrames(delta);
+            CurrentFrame = Math.Clamp(CurrentFrame + delta, 0, Math.Max(0, ActiveSource.FrameCount - 1));
+            return;
+        }
         JumpToFrame(Math.Clamp(CurrentFrame + delta, 0, Math.Max(0, ActiveSource.FrameCount - 1)));
     }
 
@@ -1020,6 +1209,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (ActiveSource is null || !double.TryParse(deltaSecStr, CultureInfo.InvariantCulture, out var deltaSec))
             return;
+        StopFallbackPlayTimer();
         _player.Pause();
         var fps = ActiveSource.DurationSeconds > 0 ? ActiveSource.FrameCount / ActiveSource.DurationSeconds : 30.0;
         var deltaFrames = (int)Math.Round(deltaSec * fps);
@@ -1051,7 +1241,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         CurrentFrame = clamped;
         var sec = TimelineOperations.FrameToSeconds(clamped, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
         _player.SeekSeconds(sec);
-        _ = RefreshExactFramePreviewAsync(clamped);
+        // Only spawn Python FFmpeg preview subprocess when libmpv hardware playback is NOT active!
+        if (!ShouldShowNativeVideoHost)
+            _ = RefreshExactFramePreviewAsync(clamped);
     }
 
     public async Task RefreshExactFramePreviewAsync(int frame)
@@ -1325,9 +1517,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void RebuildAudioStreamsView()
     {
         ActiveAudioStreams.Clear();
-        if (ActiveSource is null) return;
+        if (ActiveSource is null)
+        {
+            SelectedPreviewAudioTrack = null;
+            return;
+        }
         foreach (var track in ActiveSource.AudioStreams)
             ActiveAudioStreams.Add(track);
+        SelectedPreviewAudioTrack = ActiveAudioStreams.FirstOrDefault(a => a.Enabled) ?? ActiveAudioStreams.FirstOrDefault();
     }
 
     // --- Selection, Output Setup, Render Analyzer & Queue ---
@@ -1747,7 +1944,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                           row.DisplayTitle.Contains(SegmentSearchQuery, StringComparison.OrdinalIgnoreCase) ||
                           row.ArtistAliases.Contains(SegmentSearchQuery, StringComparison.OrdinalIgnoreCase) ||
                           row.Id.Contains(SegmentSearchQuery, StringComparison.OrdinalIgnoreCase);
-            if (kindOk && queryOk)
+            var modeOk = ShowKeptRangesMode || !row.IsSelectedForExport || row.Kind == "ad";
+            if (kindOk && queryOk && modeOk)
                 FilteredSegments.Add(row);
         }
         SyncSelectionCounts();
@@ -1761,6 +1959,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         HiddenSelectedExportCount = Math.Max(0, total - visible);
         OnPropertyChanged(nameof(SelectedCountText));
         OnPropertyChanged(nameof(HiddenCountText));
+        OnPropertyChanged(nameof(SelectedKeepBadge));
         if (ActiveSource is not null)
             ActiveSource.SelectedClipIds = AllSegments.Where(s => s.IsSelectedForExport).Select(s => s.Id).ToList();
     }
@@ -1865,6 +2064,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        StopFallbackPlayTimer();
         _analysisCts?.Cancel();
         _installCts?.Cancel();
         _queueService.CancelCurrentRun();

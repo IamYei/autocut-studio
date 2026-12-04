@@ -12,102 +12,95 @@
         MinWidth="1120" MinHeight="720"
         DragDrop.AllowDrop="True">
 
-  <Grid RowDefinitions="56,*,32">
-    <!-- TOP STUDIO CHROME -->
+  <Grid RowDefinitions="46,*,26">
+    <!-- SLEEK 46px STUDIO TOP BAR -->
     <Border Grid.Row="0" Background="{DynamicResource BgSurfaceBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
-            Padding="16,0">
+            Padding="14,0">
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <!-- Brand & Edition Pill -->
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <Border Width="28" Height="28" CornerRadius="8" Background="{DynamicResource AccentPrimaryBrush}">
-            <PathIcon Data="{StaticResource IconFilm}" Width="15" Height="15" Foreground="White" />
-          </Border>
-          <StackPanel VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock Text="AutoCut" FontSize="15" FontWeight="Bold" LetterSpacing="-0.3" />
-              <Border CornerRadius="4" Padding="6,1" Background="{DynamicResource BgElevatedBrush}"
-                      BorderBrush="{DynamicResource AccentPrimaryBrush}" BorderThickness="1">
-                <TextBlock Text="{Binding Edition.BadgeText}" FontSize="10" FontWeight="Bold"
-                           Foreground="{DynamicResource AccentPrimaryBrush}" />
-              </Border>
-            </StackPanel>
+        <!-- Brand + Compact Stage Tabs on Left -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource AccentPrimaryBrush}">
+              <PathIcon Data="{StaticResource IconFilm}" Width="13" Height="13" Foreground="White" />
+            </Border>
+            <TextBlock Text="AutoCut" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
+            <Border CornerRadius="4" Padding="5,1" Background="{DynamicResource BgElevatedBrush}"
+                    BorderBrush="{DynamicResource AccentPrimaryBrush}" BorderThickness="1" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Edition.BadgeText}" FontSize="9.5" FontWeight="Bold"
+                         Foreground="{DynamicResource AccentPrimaryBrush}" />
+            </Border>
           </StackPanel>
-        </StackPanel>
 
-        <!-- Center 4-Stage Navigation Pills -->
-        <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
-                Background="{DynamicResource BgElevatedBrush}" CornerRadius="10" Padding="4"
-                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-          <StackPanel Orientation="Horizontal" Spacing="4">
-            <Button Classes="StageTab" Classes.Active="{Binding IsSourceStage}"
+          <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+            <Button Classes="StageTab" Classes.Active="{Binding IsSourceStage}" Padding="11,5" FontSize="12.5"
                     Command="{Binding SwitchStageCommand}" CommandParameter="Source"
                     Content="{Binding Loc[Stage.Source]}" />
-            <Button Classes="StageTab" Classes.Active="{Binding IsCutStage}"
+            <Button Classes="StageTab" Classes.Active="{Binding IsCutStage}" Padding="11,5" FontSize="12.5"
                     Command="{Binding SwitchStageCommand}" CommandParameter="Cut"
                     Content="{Binding Loc[Stage.Cut]}" />
-            <Button Classes="StageTab" Classes.Active="{Binding IsOutputSetupStage}"
+            <Button Classes="StageTab" Classes.Active="{Binding IsOutputSetupStage}" Padding="11,5" FontSize="12.5"
                     Command="{Binding SwitchStageCommand}" CommandParameter="OutputSetup"
                     Content="{Binding Loc[Stage.OutputSetup]}" />
-            <Button Classes="StageTab" Classes.Active="{Binding IsOutputStage}"
+            <Button Classes="StageTab" Classes.Active="{Binding IsOutputStage}" Padding="11,5" FontSize="12.5"
                     Command="{Binding SwitchStageCommand}" CommandParameter="Output"
                     Content="{Binding Loc[Stage.Output]}" />
           </StackPanel>
-        </Border>
+        </StackPanel>
 
-        <!-- Right Controls -->
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <Button Classes="StudioTool" Click="OnOpenProjectClick" ToolTip.Tip="{Binding Loc[TopBar.OpenProject]}">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />
-              <TextBlock Text="{Binding Loc[TopBar.OpenProject]}" FontSize="12" />
+        <!-- Right Compact Utility Controls -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Classes="StudioTool" Padding="9,4" Click="OnOpenProjectClick" ToolTip.Tip="{Binding Loc[TopBar.OpenProject]}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Data="{StaticResource IconFolder}" Width="13" Height="13" />
+              <TextBlock Text="{Binding Loc[TopBar.OpenProject]}" FontSize="11.5" />
             </StackPanel>
           </Button>
-          <Button Classes="StudioTool" Click="OnSaveProjectClick" ToolTip.Tip="{Binding Loc[TopBar.SaveProject]}">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <PathIcon Data="{StaticResource IconSave}" Width="14" Height="14" />
-              <TextBlock Text="{Binding Loc[TopBar.SaveProject]}" FontSize="12" />
+          <Button Classes="StudioTool" Padding="9,4" Click="OnSaveProjectClick" ToolTip.Tip="{Binding Loc[TopBar.SaveProject]}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Data="{StaticResource IconSave}" Width="13" Height="13" />
+              <TextBlock Text="{Binding Loc[TopBar.SaveProject]}" FontSize="11.5" />
             </StackPanel>
           </Button>
-          <Button Classes="StudioTool" Command="{Binding ToggleDiagnosticsCommand}"
+          <Button Classes="StudioTool" Padding="8,4" Command="{Binding ToggleDiagnosticsCommand}"
                   ToolTip.Tip="{Binding Loc[TopBar.Diagnostics]}">
-            <PathIcon Data="{StaticResource IconCpu}" Width="15" Height="15" />
+            <PathIcon Data="{StaticResource IconCpu}" Width="14" Height="14" />
           </Button>
           <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}"
-                    Width="104" FontSize="12">
+                    Width="94" FontSize="11.5">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="loc:LanguageOption">
                 <TextBlock Text="{Binding NativeName}" />
               </DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <Button Classes="StudioTool" Command="{Binding ToggleThemeCommand}"
-                  Content="{Binding Loc[TopBar.Theme]}" FontSize="12" />
-          <Button Classes="StudioTool" Command="{Binding ToggleShortcutsCommand}"
+          <Button Classes="StudioTool" Padding="8,4" Command="{Binding ToggleThemeCommand}"
+                  Content="{Binding Loc[TopBar.Theme]}" FontSize="11.5" />
+          <Button Classes="StudioTool" Padding="7,4" Command="{Binding ToggleShortcutsCommand}"
                   ToolTip.Tip="{Binding Loc[TopBar.Shortcuts]}">
-            <PathIcon Data="{StaticResource IconKeyboard}" Width="15" Height="15" />
+            <PathIcon Data="{StaticResource IconKeyboard}" Width="14" Height="14" />
           </Button>
-          <Button Classes="StudioTool" Command="{Binding ToggleLicensesCommand}"
+          <Button Classes="StudioTool" Padding="7,4" Command="{Binding ToggleLicensesCommand}"
                   ToolTip.Tip="{Binding Loc[TopBar.Licenses]}">
-            <PathIcon Data="{StaticResource IconShield}" Width="15" Height="15" />
+            <PathIcon Data="{StaticResource IconShield}" Width="14" Height="14" />
           </Button>
         </StackPanel>
       </Grid>
     </Border>
 
-    <!-- MAIN WORKSPACE STAGE CONTENT -->
+    <!-- MAIN WORKSPACE -->
     <Grid Grid.Row="1">
       <views:SourceStageView IsVisible="{Binding IsSourceStage}" />
       <views:CutStageView IsVisible="{Binding IsCutStage}" />
       <views:OutputSetupStageView IsVisible="{Binding IsOutputSetupStage}" />
       <views:OutputQueueStageView IsVisible="{Binding IsOutputStage}" />
 
-      <!-- MODAL OVERLAY: KEYBOARD SHORTCUTS -->
+      <!-- MODAL: KEYBOARD SHORTCUTS -->
       <Border IsVisible="{Binding ShowShortcutsOverlay}" Background="#A0000000" ZIndex="50">
-        <Border Classes="StudioCard" Width="620" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24">
-          <StackPanel Spacing="14">
+        <Border Classes="StudioCard" Width="600" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
+          <StackPanel Spacing="12">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{Binding Loc[TopBar.Shortcuts]}" FontSize="17" FontWeight="Bold" />
+              <TextBlock Text="{Binding Loc[TopBar.Shortcuts]}" FontSize="16" FontWeight="Bold" />
               <Button Classes="StudioTool" Command="{Binding ToggleShortcutsCommand}" Content="{Binding Loc[Common.Close]}" />
             </Grid>
             <UniformGrid Columns="2" Rows="6" VerticalAlignment="Top">
@@ -127,19 +120,15 @@
         </Border>
       </Border>
 
-      <!-- MODAL OVERLAY: ENVIRONMENT DOCTOR, MIRROR SELECTOR & LIVE INSTALL PROGRESS -->
+      <!-- MODAL: ENVIRONMENT & MIRROR DOWNLOADER -->
       <Border IsVisible="{Binding ShowDiagnosticsOverlay}" Background="#A0000000" ZIndex="55">
-        <Border Classes="StudioCard" Width="760" MaxHeight="700" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24">
-          <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="10">
+        <Border Classes="StudioCard" Width="740" MaxHeight="680" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
+          <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="10">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="2">
-                <TextBlock Text="{Binding Loc[TopBar.Diagnostics]}" FontSize="18" FontWeight="Bold" />
-                <TextBlock Text="{Binding EnvWarningBanner}" Classes="MutedCaption" TextWrapping="Wrap" />
-              </StackPanel>
+              <TextBlock Text="{Binding Loc[TopBar.Diagnostics]}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
               <Button Classes="StudioTool" Command="{Binding ToggleDiagnosticsCommand}" Content="{Binding Loc[Common.Close]}" />
             </Grid>
 
-            <!-- Python Path & Mirror Source Selector -->
             <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
               <TextBlock Grid.Column="0" Text="{Binding Loc[Env.PythonPath]}" VerticalAlignment="Center" Classes="MutedCaption" />
               <TextBox Grid.Column="1" Text="{Binding PythonExecutablePath}" Classes="MonoTimecode" Watermark="{Binding Loc[Env.PythonWatermark]}" />
@@ -161,7 +150,6 @@
                       IsVisible="{Binding IsInstallingDeps}" Content="{Binding Loc[Common.Cancel]}" />
             </Grid>
 
-            <!-- Real-time Download & Install Progress Bar -->
             <Border Grid.Row="3" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10"
                     IsVisible="{Binding IsInstallingDeps}">
               <StackPanel Spacing="6">
@@ -174,10 +162,9 @@
               </StackPanel>
             </Border>
 
-            <!-- Live Pip Log & Diagnostics Details -->
             <Grid Grid.Row="4" RowDefinitions="Auto,*" RowSpacing="8">
               <Border Grid.Row="0" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10">
-                <TextBlock Text="{Binding EnvFullDetails}" Classes="MonoTimecode" FontSize="11.5" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding EnvFullDetails}" Classes="MonoTimecode" FontSize="11" TextWrapping="Wrap" />
               </Border>
               <Border Grid.Row="1" Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="10" MinHeight="140">
                 <ScrollViewer>
@@ -190,26 +177,19 @@
                 </ScrollViewer>
               </Border>
             </Grid>
-
-            <TextBlock Grid.Row="5" Classes="MutedCaption" Text="{Binding Loc[Env.MirrorTip]}" TextWrapping="Wrap" />
           </Grid>
         </Border>
       </Border>
 
-      <!-- MODAL OVERLAY: ABOUT & OPEN SOURCE LICENSES -->
+      <!-- MODAL: LICENSES -->
       <Border IsVisible="{Binding ShowLicensesOverlay}" Background="#A0000000" ZIndex="60">
-        <Border Classes="StudioCard" Width="680" MaxHeight="620" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="24">
-          <Grid RowDefinitions="Auto,Auto,*,Auto">
+        <Border Classes="StudioCard" Width="640" MaxHeight="580" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
+          <Grid RowDefinitions="Auto,*" RowSpacing="12">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-              <StackPanel Spacing="2">
-                <TextBlock Text="{Binding Edition.AppDisplayName}" FontSize="18" FontWeight="Bold" />
-                <TextBlock Text="{Binding Loc[About.Subtitle]}" Classes="MutedCaption" />
-              </StackPanel>
+              <TextBlock Text="{Binding Edition.AppDisplayName}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
               <Button Classes="StudioTool" Command="{Binding ToggleLicensesCommand}" Content="{Binding Loc[Common.Close]}" />
             </Grid>
-            <TextBlock Grid.Row="1" Margin="0,12,0,8" TextWrapping="Wrap" Classes="MutedCaption"
-                       Text="{Binding Loc[About.Notice]}" />
-            <ScrollViewer Grid.Row="2">
+            <ScrollViewer Grid.Row="1">
               <ItemsControl ItemsSource="{Binding Licenses}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="services:LicenseEntry">
@@ -226,30 +206,29 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
-            <TextBlock Grid.Row="3" Margin="0,10,0,0" Classes="MutedCaption" Text="{Binding Loc[About.Footer]}" />
           </Grid>
         </Border>
       </Border>
     </Grid>
 
-    <!-- BOTTOM TELEMETRY & HARDWARE STATUS BAR -->
+    <!-- SLIM 26px BOTTOM TELEMETRY BAR -->
     <Border Grid.Row="2" Background="{DynamicResource BgSurfaceBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
-            Padding="14,0">
+            Padding="12,0">
       <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="72" Height="6" />
-          <TextBlock Text="{Binding StatusBanner}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="60" Height="5" />
+          <TextBlock Text="{Binding StatusBanner}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                      TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusBanner}" />
         </StackPanel>
-        <Button Grid.Column="1" Classes="StudioTool" Padding="8,2" Margin="0,0,10,0" FontSize="11"
+        <Button Grid.Column="1" Classes="StudioTool" Padding="7,1" Margin="0,0,8,0" FontSize="10.5"
                 IsVisible="{Binding HasLastError}" Command="{Binding ToggleDiagnosticsCommand}"
                 Content="{Binding Loc[Env.ViewDetails]}" />
-        <TextBlock Grid.Column="2" Text="{Binding ActiveTaskPhase}" Classes="MonoTimecode" FontSize="11"
-                   Foreground="{DynamicResource AccentSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,16,0" />
-        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <PathIcon Data="{StaticResource IconCpu}" Width="13" Height="13" Foreground="{DynamicResource AccentEmeraldBrush}" />
-          <TextBlock Text="{Binding PlayerCapabilities.HardwareApi}" FontSize="11"
+        <TextBlock Grid.Column="2" Text="{Binding ActiveTaskPhase}" Classes="MonoTimecode" FontSize="10.5"
+                   Foreground="{DynamicResource AccentSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+          <PathIcon Data="{StaticResource IconCpu}" Width="12" Height="12" Foreground="{DynamicResource AccentEmeraldBrush}" />
+          <TextBlock Text="{Binding PlayerCapabilities.HardwareApi}" FontSize="10.5"
                      Foreground="{DynamicResource TextSecondaryBrush}" Classes="MonoTimecode" />
         </StackPanel>
       </Grid>

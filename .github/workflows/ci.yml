@@ -124,14 +124,15 @@ jobs:
             "  <key>CFBundleName</key><string>${APP_NAME}</string>" \
             "  <key>CFBundleDisplayName</key><string>${APP_NAME}</string>" \
             "  <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>" \
-            '  <key>CFBundleVersion</key><string>1.0.0</string>' \
-            '  <key>CFBundleShortVersionString</key><string>1.0.0</string>' \
+            '  <key>CFBundleVersion</key><string>1.2.0</string>' \
+            '  <key>CFBundleShortVersionString</key><string>1.2.0</string>' \
             "  <key>CFBundleExecutable</key><string>${EXEC_NAME}</string>" \
             '  <key>CFBundlePackageType</key><string>APPL</string>' \
             '  <key>LSMinimumSystemVersion</key><string>13.0</string>' \
             '  <key>NSHighResolutionCapable</key><true/>' \
             '</dict>' \
             '</plist>' > "$APP_DIR/Contents/Info.plist"
+          codesign --force --deep --sign - "$APP_DIR"
           mkdir -p dist/artifacts
           (cd dist/pkg && zip -r -y "../artifacts/AutoCutStudio-${{ matrix.target.platform }}-${{ matrix.edition }}.zip" "${APP_NAME}.app")
           shasum -a 256 "dist/artifacts/AutoCutStudio-${{ matrix.target.platform }}-${{ matrix.edition }}.zip" > "dist/artifacts/AutoCutStudio-${{ matrix.target.platform }}-${{ matrix.edition }}.zip.sha256"
@@ -139,11 +140,27 @@ jobs:
       - name: Package Windows self-contained (.zip)
         if: matrix.target.os == 'windows-latest'
         shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $pkg = "dist/pkg/AutoCutStudio-${{ matrix.edition }}"
           New-Item -ItemType Directory -Force -Path $pkg, "dist/artifacts" | Out-Null
           Copy-Item -Recurse -Force "dist/publish/*" $pkg
           Copy-Item -Recurse -Force "autocut", "programs", "requirements.txt", "LICENSE", "THIRD_PARTY_LICENSES.md" $pkg
+
+          # Bundle official LGPL libmpv-2.dll so Windows gets instant 60fps D3D11VA hardware playback out of the box
+          $headers = @{ "User-Agent" = "AutoCutStudio-CI" }
+          if ($env:GITHUB_TOKEN) { $headers["Authorization"] = "Bearer $env:GITHUB_TOKEN" }
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers $headers
+          $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d{8}.*\.7z$' } | Select-Object -First 1
+          if (-not $asset) { throw "Could not locate shinchiro mpv-dev-x86_64 .7z asset." }
+          Write-Host "Downloading bundled libmpv: $($asset.name)"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile "dist/mpv-dev.7z"
+          7z e "dist/mpv-dev.7z" -o"$pkg" "*mpv-2.dll" -r -y
+          $dll = Get-ChildItem -Path $pkg -Filter "*mpv-2.dll" | Select-Object -First 1
+          if (-not $dll) { throw "libmpv-2.dll was not extracted into $pkg" }
+          Write-Host "Bundled $($dll.Name) size: $($dll.Length) bytes"
+
           $zipPath = "dist/artifacts/AutoCutStudio-${{ matrix.target.platform }}-${{ matrix.edition }}.zip"
           Compress-Archive -Path "$pkg/*" -DestinationPath $zipPath -Force
           (Get-FileHash -Algorithm SHA256 $zipPath).Hash | Out-File "$zipPath.sha256" -Encoding ascii
