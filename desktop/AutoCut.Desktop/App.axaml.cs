@@ -32,21 +32,46 @@ public partial class App : Application
             {
                 win.Opened += (_, _) =>
                 {
-                    Dispatcher.UIThread.Post(() =>
+                    Dispatcher.UIThread.Post(async () =>
                     {
                         try
                         {
-                            // Verify i18n catalogs actually loaded in NativeAOT
+                            // 1. Verify i18n catalogs actually loaded in NativeAOT
                             var zh = LocalizationService.Instance["Stage.Source"];
-                            if (zh == "Stage.Source")
+                            var cutEmpty = LocalizationService.Instance["Cut.EmptyTitle"];
+                            if (zh == "Stage.Source" || cutEmpty == "Cut.EmptyTitle")
                                 throw new InvalidOperationException("Localization catalogs failed to load from embedded resources.");
 
-                            // Exercise demo load & all 4 stages
-                            vm.LoadDemoProjectCommand.Execute(null);
+                            // 2. Regression test: cycle ALL 4 stages in EMPTY STATE (ActiveSource == null)
+                            //    with real render ticks so CutStageView empty state is laid out & painted!
                             foreach (var stage in Enum.GetValues<WorkspaceStage>())
+                            {
                                 vm.CurrentStage = stage;
+                                await Task.Delay(90);
+                            }
 
-                            Console.WriteLine($"AUTOCUT_SMOKE_OK edition={vm.Edition.BadgeText} segments={vm.AllSegments.Count} zh={zh}");
+                            // 3. Load demo project, verify auto-matched metadata, edit PRD fields, and re-cycle all stages
+                            vm.LoadDemoProjectCommand.Execute(null);
+                            if (vm.AllSegments.Count == 0 || vm.SelectedSegment is null)
+                                throw new InvalidOperationException("Demo project failed to populate segments.");
+
+                            vm.NewRoleName = "Karina";
+                            vm.AddParticipantRoleCommand.Execute(null);
+                            vm.NewTagKey = "NETWORK";
+                            vm.NewTagValue = "KBS2";
+                            vm.AddCustomMetadataTagCommand.Execute(null);
+                            vm.NewChapterTitle = "Intro";
+                            vm.AddChapterToSelectedCommand.Execute(null);
+                            vm.ApplyEventMetadataToAllSegmentsCommand.Execute(null);
+                            vm.ConfirmSelectedSegmentCommand.Execute(null);
+
+                            foreach (var stage in Enum.GetValues<WorkspaceStage>())
+                            {
+                                vm.CurrentStage = stage;
+                                await Task.Delay(90);
+                            }
+
+                            Console.WriteLine($"AUTOCUT_SMOKE_OK edition={vm.Edition.BadgeText} segments={vm.AllSegments.Count} event={vm.EventName} date={vm.BroadcastDate} container={vm.ResolvedContainerExt} zh={zh}");
                             desktop.Shutdown(0);
                         }
                         catch (Exception ex)
@@ -55,6 +80,13 @@ public partial class App : Application
                             desktop.Shutdown(2);
                         }
                     }, DispatcherPriority.ApplicationIdle);
+                };
+            }
+            else
+            {
+                win.Opened += (_, _) =>
+                {
+                    _ = vm.CheckEnvironmentAsync();
                 };
             }
         }

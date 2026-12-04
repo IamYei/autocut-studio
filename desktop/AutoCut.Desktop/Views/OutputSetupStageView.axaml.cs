@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using AutoCut.Core.Models;
 using AutoCut.Desktop.ViewModels;
 
 namespace AutoCut.Desktop.Views;
@@ -20,15 +21,35 @@ public partial class OutputSetupStageView : UserControl
         };
     }
 
+    private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
+
     private void OnInsertTokenClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { Tag: string token } && DataContext is MainWindowViewModel vm)
-            vm.InsertNamingTokenCommand.Execute(token);
+        if (sender is Button { Tag: string token } && Vm is not null)
+            Vm.InsertNamingTokenCommand.Execute(token);
+    }
+
+    private void OnJumpToPreviewClipClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string clipId } && Vm is not null)
+            Vm.JumpToClipByIdCommand.Execute(clipId);
+    }
+
+    private void OnAudioTrackUpClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: AudioStreamInfo track } && Vm is not null)
+            Vm.MoveAudioTrackUpCommand.Execute(track);
+    }
+
+    private void OnAudioTrackDownClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: AudioStreamInfo track } && Vm is not null)
+            Vm.MoveAudioTrackDownCommand.Execute(track);
     }
 
     private async void OnPickOutputFolderClick(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not MainWindowViewModel vm) return;
+        if (Vm is null) return;
         var top = TopLevel.GetTopLevel(this);
         if (top is null) return;
         var folders = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -38,6 +59,6 @@ public partial class OutputSetupStageView : UserControl
         });
         var path = folders.FirstOrDefault()?.TryGetLocalPath();
         if (!string.IsNullOrWhiteSpace(path))
-            vm.OutputDirectory = path;
+            Vm.OutputDirectory = path;
     }
 }

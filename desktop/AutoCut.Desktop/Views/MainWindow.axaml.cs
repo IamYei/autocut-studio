@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         {
             Vm.ShowShortcutsOverlay = false;
             Vm.ShowLicensesOverlay = false;
+            Vm.ShowDiagnosticsOverlay = false;
             return;
         }
 

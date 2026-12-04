@@ -209,6 +209,36 @@ class StudioExtensionsTests(unittest.TestCase):
         self.assertIn("award-show", data["program_presets"])
         self.assertIn("studio-dark", data["collage_themes"])
 
+    def test_auto_matched_container_and_filename_metadata_parsing(self) -> None:
+        from autocut.naming import parse_source_metadata, resolve_container_ext
+
+        meta_mb = parse_source_metadata(Path("261120 KBS2 뮤직뱅크 (1315회).ts"))
+        self.assertEqual(meta_mb["date"], "261120")
+        self.assertEqual(meta_mb["episode"], "1315")
+        self.assertEqual(meta_mb["program_preset"], "music-bank")
+        self.assertEqual(meta_mb["container"], "ts")
+
+        meta_mnet = parse_source_metadata(Path("261204.Mnet Plus.IVE.WEB-DL.1080p.mp4"))
+        self.assertEqual(meta_mnet["date"], "261204")
+        self.assertEqual(meta_mnet["naming_preset"], "mnet-plus")
+        self.assertEqual(meta_mnet["container"], "mp4")
+        self.assertEqual(resolve_container_ext(Path("demo.mp4"), "auto", "h264"), "mp4")
+        self.assertEqual(resolve_container_ext(Path("demo.ts"), "auto", "stream-copy"), "ts")
+        self.assertEqual(resolve_container_ext(Path("demo.mp4"), "auto", "ffv1"), "mkv")
+
+        # Real MP4 source -> auto container produces verified .mp4 output
+        mp4_source = self.root / "261204 MAMA Test.mp4"
+        make_synthetic_show(mp4_source, duration=3.0, fps=24)
+        backend = LocalBackend(mp4_source, self.root / "work-mp4")
+        reviewed = backend.review([
+            {"id": "stage-01", "kind": "stage", "artist": "IVE", "title": "HEYA", "start_frame": 0, "end_frame": len(backend.index.pts)}
+        ])
+        out_dir = self.root / "exports-mp4"
+        res = backend.export(reviewed, out_dir, kinds=["stage"], codec="h264", audio_codec="aac", container="auto")
+        out_path = Path(res["outputs"][0]["output"])
+        self.assertEqual(out_path.suffix.lower(), ".mp4")
+        self.assertTrue(out_path.is_file())
+
     def test_scene_classifier_onnx_inference_if_present(self) -> None:
         if not SCENE_MODEL_PATH.is_file():
             self.skipTest("scene-classifier.onnx not trained yet")

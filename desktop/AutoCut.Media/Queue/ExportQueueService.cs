@@ -121,6 +121,7 @@ public sealed class ExportQueueService
                 item.CollageGrid,
                 item.CollageTheme,
                 source.VideoStreamIndex,
+                item.Container,
                 ct);
 
             var outputs = result.RootElement.GetProperty("outputs");

@@ -14,6 +14,7 @@ namespace AutoCut.Core.Services;
 [JsonSerializable(typeof(List<DetectionCandidate>))]
 [JsonSerializable(typeof(List<FilmstripTile>))]
 [JsonSerializable(typeof(List<ExportPlanJob>))]
+[JsonSerializable(typeof(List<SetlistEntry>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 public sealed partial class AutoCutJsonContext : JsonSerializerContext;
 

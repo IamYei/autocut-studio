@@ -14,9 +14,64 @@ public sealed class SidecarOptions
 
     private static string ResolveDefaultPython()
     {
-        if (OperatingSystem.IsMacOS() && File.Exists("/opt/miniconda3/bin/python3"))
-            return "/opt/miniconda3/bin/python3";
-        return OperatingSystem.IsWindows() ? "python" : "python3";
+        if (OperatingSystem.IsMacOS())
+        {
+            if (File.Exists("/opt/miniconda3/bin/python3"))
+                return "/opt/miniconda3/bin/python3";
+            if (File.Exists("/opt/homebrew/bin/python3"))
+                return "/opt/homebrew/bin/python3";
+            return "python3";
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            // Prefer python on PATH; fallback to py launcher or common Windows install paths
+            var localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var candidates = new[]
+            {
+                "python",
+                "python3",
+                Path.Combine(localApp, "Programs", "Python", "Python313", "python.exe"),
+                Path.Combine(localApp, "Programs", "Python", "Python312", "python.exe"),
+                Path.Combine(localApp, "Programs", "Python", "Python311", "python.exe"),
+                Path.Combine(localApp, "Programs", "Python", "Python310", "python.exe"),
+            };
+            foreach (var c in candidates)
+            {
+                if (c.Contains(Path.DirectorySeparatorChar))
+                {
+                    if (File.Exists(c)) return c;
+                }
+                else if (CanExecute(c))
+                {
+                    return c;
+                }
+            }
+            return "python";
+        }
+        return "python3";
+    }
+
+    private static bool CanExecute(string exe)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo
+            {
+                FileName = exe,
+                Arguments = "--version",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (p is null) return false;
+            p.WaitForExit(1500);
+            return p.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static string ResolveRepoRoot()
@@ -40,10 +95,38 @@ public sealed class SidecarOptions
 
 public sealed record SidecarProcessResult(int ExitCode, string StdOut, string StdErr);
 
+public sealed class SidecarException : InvalidOperationException
+{
+    public string FullDetails { get; }
+    public int ExitCode { get; }
+
+    public SidecarException(string summary, string fullDetails, int exitCode)
+        : base(summary)
+    {
+        FullDetails = fullDetails;
+        ExitCode = exitCode;
+    }
+}
+
+public sealed record EnvironmentCheckResult(
+    bool PythonOk,
+    string PythonVersion,
+    bool FfmpegOk,
+    bool FfprobeOk,
+    bool SidecarFound,
+    IReadOnlyList<string> MissingAiPackages,
+    string Summary,
+    string FullDetails)
+{
+    public bool CoreReady => PythonOk && FfmpegOk && FfprobeOk && SidecarFound;
+    public bool FullAiReady => CoreReady && MissingAiPackages.Count == 0;
+}
+
 /// <summary>
 /// Thin, process-safe bridge to the local Python autocut sidecar.
 /// Uses argv arrays (safe for spaces and CJK/Hangul paths), streams JSONL
-/// live progress without double-counting, and cancels stale frame preview requests.
+/// live progress without double-counting, cancels stale frame preview requests,
+/// and surfaces actionable single-line error summaries alongside full stderr logs.
 /// </summary>
 public sealed class SidecarClient
 {
@@ -56,6 +139,121 @@ public sealed class SidecarClient
     }
 
     public SidecarOptions Options => _options;
+
+    public static string ExtractReadableError(string stderr, int exitCode)
+    {
+        if (string.IsNullOrWhiteSpace(stderr))
+            return $"Sidecar process exited with code {exitCode}.";
+
+        var lines = stderr
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim())
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .ToList();
+
+        // Filter out noisy third-party urllib3/requests warnings to locate the real root exception line
+        var meaningful = lines
+            .Where(l => !l.Contains("RequestsDependencyWarning", StringComparison.OrdinalIgnoreCase) &&
+                        !l.StartsWith("warnings.warn(", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var last = meaningful.LastOrDefault() ?? lines.LastOrDefault() ?? $"Sidecar exited with code {exitCode}.";
+
+        if (last.Contains("ModuleNotFoundError", StringComparison.OrdinalIgnoreCase))
+            return $"{last} — Click 'Install AI Dependencies' in Source stage or run: pip install -r requirements.txt onnxruntime";
+        if (last.Contains("No module named 'autocut'", StringComparison.OrdinalIgnoreCase))
+            return "AutoCut Python sidecar folder ('autocut/') was not found next to the app executable.";
+        if (last.Contains("ffmpeg", StringComparison.OrdinalIgnoreCase) || last.Contains("ffprobe", StringComparison.OrdinalIgnoreCase))
+            return $"{last} — Ensure FFmpeg & FFprobe are installed and on PATH.";
+
+        return last;
+    }
+
+    public async Task<EnvironmentCheckResult> CheckEnvironmentAsync(CancellationToken ct = default)
+    {
+        var sidecarFound = File.Exists(Path.Combine(_options.RepositoryRoot, "autocut", "__main__.py"));
+        var probeScript =
+            "import json, shutil, sys\n" +
+            "pkgs = ['numpy', 'cv2', 'PIL', 'onnxruntime']\n" +
+            "missing = []\n" +
+            "for p in pkgs:\n" +
+            "    try:\n" +
+            "        __import__(p)\n" +
+            "    except Exception:\n" +
+            "        missing.append('opencv-python-headless' if p == 'cv2' else ('Pillow' if p == 'PIL' else p))\n" +
+            "print(json.dumps({\n" +
+            "    'python': sys.version.split()[0],\n" +
+            "    'executable': sys.executable,\n" +
+            "    'ffmpeg': bool(shutil.which('ffmpeg')),\n" +
+            "    'ffprobe': bool(shutil.which('ffprobe')),\n" +
+            "    'missing': missing\n" +
+            "}))\n";
+
+        try
+        {
+            var res = await RunPythonRawAsync(["-c", probeScript], null, null, ct);
+            if (res.ExitCode != 0 || string.IsNullOrWhiteSpace(res.StdOut))
+            {
+                var err = ExtractReadableError(res.StdErr, res.ExitCode);
+                return new EnvironmentCheckResult(
+                    false, "", false, false, sidecarFound,
+                    ["numpy", "opencv-python-headless", "Pillow", "onnxruntime"],
+                    $"Python check failed ({_options.PythonExecutable}): {err}",
+                    $"Python: {_options.PythonExecutable}\nRepoRoot: {_options.RepositoryRoot}\nExitCode: {res.ExitCode}\nStdErr:\n{res.StdErr}");
+            }
+
+            using var doc = JsonDocument.Parse(res.StdOut);
+            var root = doc.RootElement;
+            var pyVer = root.TryGetProperty("python", out var pv) ? pv.GetString() ?? "" : "";
+            var pyExe = root.TryGetProperty("executable", out var pe) ? pe.GetString() ?? _options.PythonExecutable : _options.PythonExecutable;
+            var ffmpegOk = root.TryGetProperty("ffmpeg", out var ff) && ff.GetBoolean();
+            var ffprobeOk = root.TryGetProperty("ffprobe", out var fp) && fp.GetBoolean();
+            var missing = new List<string>();
+            if (root.TryGetProperty("missing", out var mArr) && mArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in mArr.EnumerateArray())
+                {
+                    var name = el.GetString();
+                    if (!string.IsNullOrWhiteSpace(name))
+                        missing.Add(name);
+                }
+            }
+
+            var issues = new List<string>();
+            if (!sidecarFound) issues.Add("autocut/ sidecar missing");
+            if (!ffmpegOk || !ffprobeOk) issues.Add("FFmpeg/FFprobe not found on PATH");
+            if (missing.Count > 0) issues.Add($"Optional AI/Collage packages missing: {string.Join(", ", missing)}");
+
+            var summary = issues.Count == 0
+                ? $"Environment Ready · Python {pyVer} · FFmpeg OK · AI ONNX Ready"
+                : string.Join(" · ", issues);
+
+            var details =
+                $"Python: {pyVer} ({pyExe})\n" +
+                $"Sidecar Root: {_options.RepositoryRoot} (found={sidecarFound})\n" +
+                $"FFmpeg on PATH: {ffmpegOk} | FFprobe on PATH: {ffprobeOk}\n" +
+                $"Missing AI/Collage Packages: {(missing.Count == 0 ? "None" : string.Join(", ", missing))}";
+
+            return new EnvironmentCheckResult(true, pyVer, ffmpegOk, ffprobeOk, sidecarFound, missing, summary, details);
+        }
+        catch (Exception ex)
+        {
+            return new EnvironmentCheckResult(
+                false, "", false, false, sidecarFound,
+                ["numpy", "opencv-python-headless", "Pillow", "onnxruntime"],
+                $"Python not found ({_options.PythonExecutable}): {ex.Message}",
+                $"Failed to launch '{_options.PythonExecutable}'. Install Python 3.10+ and FFmpeg, or set the Python executable path.\n{ex}");
+        }
+    }
+
+    public async Task<SidecarProcessResult> InstallDependenciesAsync(CancellationToken ct = default)
+    {
+        var reqFile = Path.Combine(_options.RepositoryRoot, "requirements.txt");
+        List<string> args = File.Exists(reqFile)
+            ? ["-m", "pip", "install", "-r", reqFile, "onnxruntime"]
+            : ["-m", "pip", "install", "numpy", "opencv-python-headless", "Pillow", "onnxruntime"];
+        return await RunPythonRawAsync(args, null, null, ct);
+    }
 
     public async Task<JsonDocument> GetPresetsAsync(CancellationToken ct = default)
     {
@@ -214,11 +412,12 @@ public sealed class SidecarClient
         string? dateOverride = null,
         string? releaseTag = null,
         int? videoStream = null,
+        string container = "auto",
         CancellationToken ct = default)
     {
         var args = BuildExportArgs("plan", sourcePath, workDir, reviewedManifestPath, outputDir, kinds, clipIds,
             codec, audioCodec, audioStreams, noAudio, unit, filenameTemplate, dateOverride, releaseTag,
-            false, "4x4", "studio-dark", videoStream);
+            false, "4x4", "studio-dark", videoStream, container);
         var res = await RunAutocutAsync(args, null, null, ct);
         using var doc = ParseJsonOrThrow(res);
         return JsonSerializer.Deserialize(
@@ -244,11 +443,12 @@ public sealed class SidecarClient
         string collageGrid = "4x4",
         string collageTheme = "studio-dark",
         int? videoStream = null,
+        string container = "auto",
         CancellationToken ct = default)
     {
         var args = BuildExportArgs("export", sourcePath, workDir, reviewedManifestPath, outputDir, [kind], [clipId],
             codec, audioCodec, audioStreams, noAudio, unit, filenameTemplate, dateOverride, releaseTag,
-            generateCollage, collageGrid, collageTheme, videoStream);
+            generateCollage, collageGrid, collageTheme, videoStream, container);
         var res = await RunAutocutAsync(args, null, null, ct);
         return ParseJsonOrThrow(res);
     }
@@ -268,12 +468,20 @@ public sealed class SidecarClient
         string collageTheme = "studio-dark",
         Action<ProgressEvent>? onProgress = null,
         int? videoStream = null,
+        string container = "auto",
         CancellationToken ct = default)
     {
         Directory.CreateDirectory(workDir);
         var progressPath = Path.Combine(workDir, $"progress-auto-{DateTime.UtcNow:yyyyMMddHHmmssfff}.jsonl");
         var args = BuildGlobalArgs(workDir, videoStream);
-        args.AddRange(["auto", sourcePath, outputDir, "--program-preset", programPreset, "--codec", codec, "--audio-codec", audioCodec, "--progress-jsonl", progressPath]);
+        args.AddRange([
+            "auto", sourcePath, outputDir,
+            "--program-preset", programPreset,
+            "--codec", codec,
+            "--audio-codec", audioCodec,
+            "--container", string.IsNullOrWhiteSpace(container) ? "auto" : container,
+            "--progress-jsonl", progressPath
+        ]);
         foreach (var k in kinds)
             args.AddRange(["--kind", k]);
         if (!string.IsNullOrWhiteSpace(filenameTemplate))
@@ -284,10 +492,9 @@ public sealed class SidecarClient
             args.AddRange(["--collage", "--collage-grid", collageGrid, "--collage-theme", collageTheme]);
 
         var res = await RunAutocutAsync(args, progressPath, onProgress, ct);
-        // auto may return exit code 1 while still producing valid JSON with failed_jobs + succeeded outputs
         if (!string.IsNullOrWhiteSpace(res.StdOut) && res.StdOut.TrimStart().StartsWith('{'))
             return JsonDocument.Parse(res.StdOut);
-        throw new InvalidOperationException(string.IsNullOrWhiteSpace(res.StdErr) ? $"auto exited with {res.ExitCode}" : res.StdErr);
+        throw new SidecarException(ExtractReadableError(res.StdErr, res.ExitCode), res.StdErr, res.ExitCode);
     }
 
     public async Task<JsonDocument> GenerateCollageAsync(
@@ -373,10 +580,16 @@ public sealed class SidecarClient
         IEnumerable<string> kinds, IEnumerable<string>? clipIds, string codec, string audioCodec,
         IReadOnlyList<int>? audioStreams, bool noAudio, string unit, string? filenameTemplate,
         string? dateOverride, string? releaseTag, bool generateCollage, string collageGrid, string collageTheme,
-        int? videoStream)
+        int? videoStream, string container)
     {
         var args = BuildGlobalArgs(workDir, videoStream);
-        args.AddRange([verb, sourcePath, reviewedManifestPath, outputDir, "--unit", unit, "--codec", codec, "--audio-codec", audioCodec]);
+        args.AddRange([
+            verb, sourcePath, reviewedManifestPath, outputDir,
+            "--unit", unit,
+            "--codec", codec,
+            "--audio-codec", audioCodec,
+            "--container", string.IsNullOrWhiteSpace(container) ? "auto" : container
+        ]);
         foreach (var k in kinds)
             args.AddRange(["--kind", k]);
         if (clipIds is not null)
@@ -424,7 +637,7 @@ public sealed class SidecarClient
         var psi = new ProcessStartInfo
         {
             FileName = _options.PythonExecutable,
-            WorkingDirectory = _options.RepositoryRoot,
+            WorkingDirectory = Directory.Exists(_options.RepositoryRoot) ? _options.RepositoryRoot : Environment.CurrentDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -433,11 +646,22 @@ public sealed class SidecarClient
             StandardErrorEncoding = Encoding.UTF8
         };
         psi.Environment["PYTHONUTF8"] = "1";
+        psi.Environment["PYTHONIOENCODING"] = "utf-8";
         foreach (var arg in pythonArgs)
             psi.ArgumentList.Add(arg);
 
         using var process = new Process { StartInfo = psi };
-        process.Start();
+        try
+        {
+            process.Start();
+        }
+        catch (Exception ex)
+        {
+            throw new SidecarException(
+                $"Cannot start Python ('{_options.PythonExecutable}'): {ex.Message}",
+                ex.ToString(),
+                -1);
+        }
 
         using var tailCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task? tailTask = null;
@@ -465,7 +689,6 @@ public sealed class SidecarClient
             }
         }
 
-        // Drain any remaining lines written right before process exit
         if (!string.IsNullOrWhiteSpace(progressJsonlPath) && onProgress is not null && File.Exists(progressJsonlPath))
             await DrainJsonlTailAsync(progressJsonlPath, onProgress);
 
@@ -527,10 +750,23 @@ public sealed class SidecarClient
     private static JsonDocument ParseJsonOrThrow(SidecarProcessResult result)
     {
         if (result.ExitCode != 0)
-            throw new InvalidOperationException(
-                string.IsNullOrWhiteSpace(result.StdErr)
-                    ? $"Sidecar command exited with code {result.ExitCode}."
-                    : result.StdErr.Trim());
-        return JsonDocument.Parse(result.StdOut);
+        {
+            throw new SidecarException(
+                ExtractReadableError(result.StdErr, result.ExitCode),
+                string.IsNullOrWhiteSpace(result.StdErr) ? result.StdOut : result.StdErr.Trim(),
+                result.ExitCode);
+        }
+
+        try
+        {
+            return JsonDocument.Parse(result.StdOut);
+        }
+        catch (Exception ex)
+        {
+            throw new SidecarException(
+                $"Invalid JSON from sidecar: {ex.Message}",
+                $"StdOut:\n{result.StdOut}\n\nStdErr:\n{result.StdErr}",
+                result.ExitCode);
+        }
     }
 }

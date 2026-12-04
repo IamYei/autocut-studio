@@ -1,6 +1,7 @@
 using AutoCut.Core.Edition;
 using AutoCut.Core.Models;
 using AutoCut.Core.Services;
+using AutoCut.Media.Sidecar;
 using Xunit;
 
 namespace AutoCut.Tests;
@@ -29,44 +30,126 @@ public sealed class NamingAndEditionTests
     }
 
     [Fact]
-    public void NamingEngineRendersBroadcastAndDetectsBatchDuplicates()
+    public void NamingEngineAutoMatchesSourceExtensionAndSupportsManualOverride()
     {
-        var src = new EventSource
+        var tsSrc = new EventSource
         {
             FilePath = "261120 KBS2 뮤직뱅크 1315회.ts",
             BroadcastPrefix = "261120 KBS2 뮤직뱅크",
             ResolutionLabel = "1080i",
             FieldOrder = "tt"
         };
+        var mp4Src = new EventSource
+        {
+            FilePath = "260118 SBS 인기가요 1333회.mp4",
+            BroadcastPrefix = "260118 SBS 인기가요",
+            ResolutionLabel = "1080p",
+            FieldOrder = "progressive"
+        };
         var s1 = new SegmentItem { Id = "award-01", Kind = "award", Artist = "NCT DREAM", FilenameLabel = "1위 수상" };
         var s2 = new SegmentItem { Id = "award-02", Kind = "award", Artist = "NCT DREAM", FilenameLabel = "1위 수상" };
 
-        var (name, err) = NamingEngine.Render(
-            src, s1, "mpeg2-smart", "aac",
+        // Auto container matches .ts source extension
+        var (tsName, tsErr) = NamingEngine.Render(
+            tsSrc, s1, "mpeg2-smart", "aac",
             "{broadcast_prefix} {title} {res}.{codec}{audio_suffix}{tag_suffix}",
-            releaseTag: "buguibgi");
-        Assert.Null(err);
-        Assert.Equal("261120 KBS2 뮤직뱅크 NCT DREAM - 1위 수상 1080i.MPEG2.AAC-buguibgi.mkv", name);
+            releaseTag: "buguibgi",
+            containerSetting: "auto");
+        Assert.Null(tsErr);
+        Assert.Equal("261120 KBS2 뮤직뱅크 NCT DREAM - 1위 수상 1080i.MPEG2.AAC-buguibgi.ts", tsName);
+
+        // Auto container matches .mp4 source extension
+        var (mp4Name, mp4Err) = NamingEngine.Render(
+            mp4Src, s1, "hevc-smart", "aac",
+            "{broadcast_prefix} {title}",
+            containerSetting: "auto");
+        Assert.Null(mp4Err);
+        Assert.EndsWith(".mp4", mp4Name);
+
+        // Explicit .mkv override still works
+        var (mkvName, mkvErr) = NamingEngine.Render(
+            tsSrc, s1, "mpeg2-smart", "aac",
+            "{broadcast_prefix} {title}",
+            containerSetting: "mkv");
+        Assert.Null(mkvErr);
+        Assert.EndsWith(".mkv", mkvName);
+
+        // FFV1 forces .mkv even if source is .mp4
+        Assert.Equal(".mkv", NamingEngine.ResolveContainerExtension("clip.mp4", "auto", "ffv1"));
 
         var batch = NamingEngine.PreviewBatch(
-            src, [s1, s2], "mpeg2-smart", "aac",
+            tsSrc, [s1, s2], "mpeg2-smart", "aac",
             "{broadcast_prefix} {title} {res}.{codec}{audio_suffix}{tag_suffix}",
-            outputDirectory: null, releaseTag: "buguibgi");
+            outputDirectory: null, releaseTag: "buguibgi", containerSetting: "auto");
         Assert.False(batch[0].HasConflict);
         Assert.True(batch[1].HasConflict);
     }
 
     [Fact]
-    public void ProjectStorageRoundTripsAtomicallyWithBackup()
+    public void InferSourceMetadataParsesBroadcastDateShowAndPreset()
+    {
+        var mb = NamingEngine.InferSourceMetadata("/media/2026-01-16 KBS2 뮤직뱅크 E1315 1080i.ts");
+        Assert.Equal("260116", mb.BroadcastDate);
+        Assert.Equal("music-bank", mb.ProgramPreset);
+        Assert.Contains("뮤직뱅크", mb.EventName);
+        Assert.StartsWith("260116", mb.BroadcastPrefix);
+
+        var mama = NamingEngine.InferSourceMetadata("261128 2026 MAMA Awards Day 1.mp4");
+        Assert.Equal("261128", mama.BroadcastDate);
+        Assert.Equal("award-show", mama.ProgramPreset);
+    }
+
+    [Fact]
+    public void SidecarExtractReadableErrorFiltersWarningsAndSurfacesRootCause()
+    {
+        var noisyTrace =
+            "/opt/miniconda3/lib/python3.13/site-packages/requests/__init__.py:113: RequestsDependencyWarning: urllib3 doesn't match!\n" +
+            "  warnings.warn(\n" +
+            "Traceback (most recent call last):\n" +
+            "  File \"<frozen runpy>\", line 198, in _run_module_as_main\n" +
+            "ModuleNotFoundError: No module named 'cv2'\n";
+
+        var readable = SidecarClient.ExtractReadableError(noisyTrace, 1);
+        Assert.Contains("ModuleNotFoundError: No module named 'cv2'", readable);
+        Assert.DoesNotContain("Traceback", readable);
+    }
+
+    [Fact]
+    public void ProjectStorageRoundTripsAtomicallyWithAllPrdMetadataFields()
     {
         var tmp = Path.Combine(Path.GetTempPath(), $"autocut-proj-{Guid.NewGuid():N}.autocutproj");
         try
         {
+            var seg = new SegmentItem
+            {
+                Id = "stage-01",
+                Kind = "stage",
+                Artist = "aespa",
+                ArtistAliases = "에스파",
+                Title = "Supernova",
+                StartNote = "Lights up",
+                EndNote = "Ending fairy",
+                KindVerified = true,
+                BoundaryVerified = true,
+                IdentityVerified = false,
+                PadBeforeSeconds = 1.5,
+                PadAfterSeconds = 2.0,
+                CustomMetadata = new Dictionary<string, string> { ["NETWORK"] = "KBS2" }
+            };
+            var clone = seg.DeepClone();
+            Assert.Equal("에스파", clone.ArtistAliases);
+            Assert.Equal("Lights up", clone.StartNote);
+            Assert.True(clone.KindVerified);
+            Assert.Equal(1.5, clone.PadBeforeSeconds);
+            Assert.Equal("KBS2", clone.CustomMetadata["NETWORK"]);
+
             var doc = new ProjectDocument
             {
                 EventName = "2026 MAMA Awards",
                 ProgramPreset = "award-show",
-                Collage = new CollageSettings { Grid = "5x4", Theme = "cinema" }
+                OutputContainer = "auto",
+                Collage = new CollageSettings { Grid = "5x4", Theme = "cinema" },
+                Sources = [new EventSource { DisplayName = "MAMA.mp4", Segments = [seg] }]
             };
             ProjectStorage.Save(doc, tmp);
             ProjectStorage.Save(doc, tmp); // creates .bak
@@ -74,8 +157,9 @@ public sealed class NamingAndEditionTests
 
             var loaded = ProjectStorage.Load(tmp);
             Assert.Equal("2026 MAMA Awards", loaded.EventName);
-            Assert.Equal("award-show", loaded.ProgramPreset);
-            Assert.Equal("5x4", loaded.Collage.Grid);
+            Assert.Equal("auto", loaded.OutputContainer);
+            Assert.Equal("에스파", loaded.Sources[0].Segments[0].ArtistAliases);
+            Assert.Equal("KBS2", loaded.Sources[0].Segments[0].CustomMetadata["NETWORK"]);
         }
         finally
         {

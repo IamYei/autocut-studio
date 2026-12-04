@@ -99,7 +99,7 @@ public sealed class StageRibbonTimelineControl : Control
     public event Action<int>? ScrubFrameRequested;
     public event Action<string>? SegmentClicked;
 
-    private static Color KindColor(string kind) => kind.ToLowerInvariant() switch
+    private static Color KindColor(string? kind) => (kind ?? "").ToLowerInvariant() switch
     {
         "stage" => Color.Parse("#FF4D6D"),
         "encore" => Color.Parse("#22C55E"),
@@ -112,39 +112,43 @@ public sealed class StageRibbonTimelineControl : Control
         _ => Color.Parse("#334155")
     };
 
+    private static double SafeDuration(double seconds) =>
+        double.IsFinite(seconds) && seconds > 0 ? Math.Min(seconds, 864000.0) : 1.0;
+
     public override void Render(DrawingContext ctx)
     {
         base.Render(ctx);
         var w = Bounds.Width;
         var h = Bounds.Height;
-        if (w <= 4 || h <= 4)
+        if (!double.IsFinite(w) || !double.IsFinite(h) || w <= 8 || h <= 8)
             return;
 
         var totalFrames = Math.Max(1, FrameCount);
+        var safeDur = SafeDuration(DurationSeconds);
         var bgBrush = new SolidColorBrush(Color.Parse("#0E1118"));
         var gridPen = new Pen(new SolidColorBrush(Color.Parse("#1E2534")), 1);
         ctx.FillRectangle(bgBrush, new Rect(0, 0, w, h));
 
         const double rulerH = 22;
         var waveTop = rulerH + 4;
-        var waveH = Math.Max(22, (h - rulerH - 12) * 0.34);
+        var waveH = Math.Max(16, (h - rulerH - 12) * 0.34);
         var ribbonTop = waveTop + waveH + 6;
-        var ribbonH = Math.Max(28, h - ribbonTop - 8);
+        var ribbonH = Math.Max(20, h - ribbonTop - 8);
 
         // 1. Time Ruler
         ctx.FillRectangle(new SolidColorBrush(Color.Parse("#141925")), new Rect(0, 0, w, rulerH));
-        var ticks = Math.Max(4, (int)(w / 110));
+        var ticks = Math.Clamp((int)(w / 110), 4, 24);
         var monoType = new Typeface("JetBrains Mono, SF Mono, Consolas, monospace");
         for (var i = 0; i <= ticks; i++)
         {
             var ratio = (double)i / ticks;
             var x = ratio * w;
             ctx.DrawLine(gridPen, new Point(x, 0), new Point(x, h));
-            var sec = ratio * Math.Max(0, DurationSeconds);
+            var sec = ratio * safeDur;
             var label = TimeSpan.FromSeconds(sec).ToString(@"hh\:mm\:ss");
             var ft = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 monoType, 10, new SolidColorBrush(Color.Parse("#8A96AC")));
-            ctx.DrawText(ft, new Point(Math.Min(x + 4, w - 58), 4));
+            ctx.DrawText(ft, new Point(Math.Max(2, Math.Min(x + 4, w - 58)), 4));
         }
 
         // 2. Audio Waveform Lane
@@ -157,20 +161,22 @@ public sealed class StageRibbonTimelineControl : Control
             var barStep = Math.Max(1.5, w / peaks.Length);
             for (var i = 0; i < peaks.Length; i++)
             {
+                var peak = double.IsFinite(peaks[i]) ? Math.Clamp(peaks[i], 0.0, 1.0) : 0.0;
                 var x = (double)i / peaks.Length * w;
-                var amp = Math.Clamp(peaks[i], 0.0, 1.0) * (waveH * 0.45);
+                var amp = peak * (waveH * 0.45);
                 ctx.FillRectangle(waveBrush, new Rect(x, midY - amp, Math.Max(1.0, barStep * 0.75), Math.Max(1.0, amp * 2)));
             }
         }
 
         // 3. AI Evidence Ticks (Title Card / OCR Hits)
-        if (EvidenceTicksSeconds is { Count: > 0 } && DurationSeconds > 0)
+        if (EvidenceTicksSeconds is { Count: > 0 } && safeDur > 0)
         {
             var evBrush = new SolidColorBrush(Color.Parse("#FFB020"), 0.85);
             foreach (var sec in EvidenceTicksSeconds)
             {
-                var x = Math.Clamp(sec / DurationSeconds, 0, 1) * w;
-                ctx.FillRectangle(evBrush, new Rect(x - 1, waveTop, 2, 6));
+                if (!double.IsFinite(sec)) continue;
+                var x = Math.Clamp(sec / safeDur, 0, 1) * w;
+                ctx.FillRectangle(evBrush, new Rect(Math.Max(0, x - 1), waveTop, 2, 6));
             }
         }
 
@@ -180,8 +186,9 @@ public sealed class StageRibbonTimelineControl : Control
             var sansType = new Typeface("Inter, PingFang SC, Apple SD Gothic Neo, sans-serif", FontStyle.Normal, FontWeight.SemiBold);
             foreach (var seg in Segments)
             {
-                var x1 = (double)seg.StartFrame / totalFrames * w;
-                var x2 = (double)seg.EndFrame / totalFrames * w;
+                if (seg is null) continue;
+                var x1 = Math.Clamp((double)seg.StartFrame / totalFrames, 0, 1) * w;
+                var x2 = Math.Clamp((double)seg.EndFrame / totalFrames, 0, 1) * w;
                 var segW = Math.Max(2, x2 - x1);
                 var baseColor = KindColor(seg.Kind);
                 var isSelected = string.Equals(seg.Id, SelectedSegmentId, StringComparison.Ordinal);
@@ -191,25 +198,23 @@ public sealed class StageRibbonTimelineControl : Control
                 ctx.FillRectangle(fill, rect, 4);
 
                 if (isSelected)
-                {
                     ctx.DrawRectangle(null, new Pen(Brushes.White, 1.6), rect, 4, 4);
-                }
 
-                // Chapter sub-bars along bottom edge of segment
-                if (seg.Chapters.Count > 0)
+                if (seg.Chapters is { Count: > 0 })
                 {
                     var chBrush = new SolidColorBrush(Color.Parse("#EDE9FE"), 0.85);
                     foreach (var ch in seg.Chapters)
                     {
-                        var cx1 = (double)ch.StartFrame / totalFrames * w;
-                        var cx2 = (double)ch.EndFrame / totalFrames * w;
+                        if (ch is null) continue;
+                        var cx1 = Math.Clamp((double)ch.StartFrame / totalFrames, 0, 1) * w;
+                        var cx2 = Math.Clamp((double)ch.EndFrame / totalFrames, 0, 1) * w;
                         ctx.FillRectangle(chBrush, new Rect(cx1 + 1, ribbonTop + ribbonH - 6, Math.Max(2, cx2 - cx1 - 2), 4), 2);
                     }
                 }
 
                 if (segW >= 54)
                 {
-                    var text = seg.DisplayTitle;
+                    var text = seg.DisplayTitle ?? seg.Id ?? "";
                     if (text.Length > 26)
                         text = text[..25] + "…";
                     var ft = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
@@ -232,6 +237,7 @@ public sealed class StageRibbonTimelineControl : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (FrameCount <= 0) return;
         _isDragging = true;
         e.Pointer.Capture(this);
         HandlePointerPosition(e.GetPosition(this), selectSegment: true);

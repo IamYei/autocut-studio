@@ -17,6 +17,15 @@ public sealed record FilenamePreviewItem(
     bool HasConflict,
     string? Error);
 
+public sealed record InferredSourceMetadata(
+    string Date,
+    string BroadcastPrefix,
+    string EventName,
+    string Episode,
+    string ProgramPreset,
+    string NamingPresetId,
+    string Container);
+
 public static partial class NamingEngine
 {
     public static readonly string[] SupportedTokens =
@@ -25,6 +34,8 @@ public static partial class NamingEngine
         "{kind}", "{id}", "{res}", "{codec}", "{audio}", "{audio_suffix}",
         "{tag}", "{tag_suffix}", "{event}", "{award}", "{episode}"
     ];
+
+    public static readonly string[] SupportedContainers = ["auto", "mkv", "mp4", "ts", "mov"];
 
     private static readonly Dictionary<string, string> CodecLabels = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -42,8 +53,103 @@ public static partial class NamingEngine
     [GeneratedRegex(@"^(\d{6})(?=[ ._\-]|$)")]
     private static partial Regex LeadingDateRegex();
 
+    [GeneratedRegex(@"(?:^|[ ._\-\[])(?:20)?(\d{2})[.\-_]?(\d{2})[.\-_]?(\d{2})(?=[ ._\-\]]|$)")]
+    private static partial Regex AnyDateRegex();
+
+    [GeneratedRegex(@"(?:\(\s*(\d+)\s*회\s*\)|(\d+)\s*회\b|\b[Ee][Pp]\.?\s*(\d+)\b|\bE(\d{2,4})\b)")]
+    private static partial Regex EpisodeRegex();
+
+    [GeneratedRegex(@"^(\d{6}) (.+?)\s+(?:\(\s*\d+\s*회\s*\)|\d+\s*회\b)")]
+    private static partial Regex BroadcastPrefixRegex();
+
+    [GeneratedRegex(@"\b(?:2160p|1080[pi]|720p|4K|UHD|HDTV|WEB-DL|MPEG2|HEVC|H\.?264|H\.?265|AAC|AC3|FLAC)\b.*", RegexOptions.IgnoreCase)]
+    private static partial Regex TechSuffixRegex();
+
     [GeneratedRegex(@"\{([a-zA-Z0-9_]+)\}")]
     private static partial Regex TokenRegex();
+
+    public static InferredSourceMetadata InferSourceMetadata(string filePath)
+    {
+        var stem = Path.GetFileNameWithoutExtension(filePath) ?? "";
+        var lower = stem.ToLowerInvariant();
+        var rawExt = (Path.GetExtension(filePath) ?? "").TrimStart('.').ToLowerInvariant();
+        if (rawExt == "m2ts") rawExt = "ts";
+        var container = rawExt is "mkv" or "mp4" or "ts" or "mov" ? rawExt : "mkv";
+
+        var date = "";
+        var dm = AnyDateRegex().Match(stem);
+        if (dm.Success)
+        {
+            var cand = dm.Groups[1].Value + dm.Groups[2].Value + dm.Groups[3].Value;
+            if (DateTime.TryParseExact(cand, "yyMMdd", null, System.Globalization.DateTimeStyles.None, out _))
+                date = cand;
+        }
+
+        var episode = "";
+        var em = EpisodeRegex().Match(stem);
+        if (em.Success)
+        {
+            for (var i = 1; i < em.Groups.Count; i++)
+            {
+                if (em.Groups[i].Success && !string.IsNullOrWhiteSpace(em.Groups[i].Value))
+                {
+                    episode = em.Groups[i].Value;
+                    break;
+                }
+            }
+        }
+
+        var prefix = "";
+        var pm = BroadcastPrefixRegex().Match(stem);
+        if (pm.Success)
+        {
+            prefix = $"{pm.Groups[1].Value} {pm.Groups[2].Value}".Trim();
+        }
+        else if (!string.IsNullOrEmpty(date))
+        {
+            prefix = TechSuffixRegex().Replace(stem, "").Trim(' ', '.', '_', '-');
+        }
+
+        var eventName = prefix;
+        if (!string.IsNullOrEmpty(date) && eventName.StartsWith(date, StringComparison.Ordinal))
+            eventName = eventName[date.Length..].Trim(' ', '.', '_', '-');
+        if (string.IsNullOrWhiteSpace(eventName))
+            eventName = TechSuffixRegex().Replace(stem, "").Trim(' ', '.', '_', '-');
+        if (string.IsNullOrWhiteSpace(eventName))
+            eventName = stem;
+
+        var preset =
+            lower.Contains("인기가요") || lower.Contains("inkigayo") ? "inkigayo" :
+            lower.Contains("뮤직뱅크") || lower.Contains("music bank") || lower.Contains("musicbank") || lower.Contains("music-bank") ? "music-bank" :
+            lower.Contains("mama") || lower.Contains("mma") || lower.Contains("gda") || lower.Contains("awards") || lower.Contains("시상식") ? "award-show" :
+            lower.Contains("가요대전") || lower.Contains("가요대축제") || lower.Contains("가요대제전") || lower.Contains("gayo") ? "gayo-festival" :
+            lower.Contains("kcon") || lower.Contains("concert") || lower.Contains("festival") || lower.Contains("콘서트") ? "concert-festival" :
+            lower.Contains("엠카운트다운") || lower.Contains("m countdown") || lower.Contains("음악중심") || lower.Contains("music core") || lower.Contains("쇼챔피언") ? "weekly-music" :
+            "auto";
+
+        var namingId =
+            lower.Contains("mnet plus") && lower.Contains("web-dl") ? "mnet-plus" :
+            preset == "award-show" ? "award" :
+            !string.IsNullOrEmpty(prefix) ? "broadcast" :
+            "clean";
+
+        return new InferredSourceMetadata(date, prefix, eventName, episode, preset, namingId, container);
+    }
+
+    public static string ResolveContainerExtension(string sourcePath, string containerSetting, string codec)
+    {
+        var norm = (containerSetting ?? "auto").Trim().TrimStart('.').ToLowerInvariant();
+        if (norm == "m2ts") norm = "ts";
+        if (norm == "auto" || string.IsNullOrEmpty(norm))
+        {
+            var srcExt = (Path.GetExtension(sourcePath) ?? "").TrimStart('.').ToLowerInvariant();
+            if (srcExt == "m2ts") srcExt = "ts";
+            norm = srcExt is "mkv" or "mp4" or "ts" or "mov" ? srcExt : "mkv";
+        }
+        if (codec is "ffv1" or "mpeg2-smart" or "hevc-smart")
+            return "mkv";
+        return norm is "mkv" or "mp4" or "ts" or "mov" ? norm : "mkv";
+    }
 
     public static IReadOnlyList<NamingPreset> GetPresets(EditionProfile edition)
     {
@@ -75,8 +181,10 @@ public static partial class NamingEngine
         string template,
         string? dateOverride = null,
         string? releaseTag = null,
-        string? eventName = null)
+        string? eventName = null,
+        string containerSetting = "auto")
     {
+        var ext = "." + ResolveContainerExtension(source.FilePath, containerSetting, codec);
         var label = !string.IsNullOrWhiteSpace(segment.FilenameLabel) ? segment.FilenameLabel!
             : !string.IsNullOrWhiteSpace(segment.Title) ? segment.Title!
             : segment.Id;
@@ -143,8 +251,14 @@ public static partial class NamingEngine
 
         var collapsed = string.Join(" ", replaced.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         var sanitized = InvalidCharsRegex().Replace(collapsed, "_").Trim(' ', '.');
-        if (sanitized.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase))
-            sanitized = sanitized[..^4];
+        foreach (var known in new[] { ".mkv", ".mp4", ".ts", ".mov" })
+        {
+            if (sanitized.EndsWith(known, StringComparison.OrdinalIgnoreCase))
+            {
+                sanitized = sanitized[..^known.Length];
+                break;
+            }
+        }
         if (string.IsNullOrWhiteSpace(sanitized))
         {
             sanitized = segment.Id;
@@ -154,7 +268,7 @@ public static partial class NamingEngine
         {
             error ??= "Filename exceeds 240 UTF-8 bytes.";
         }
-        return ($"{sanitized}.mkv", error);
+        return ($"{sanitized}{ext}", error);
     }
 
     public static List<FilenamePreviewItem> PreviewBatch(
@@ -166,7 +280,8 @@ public static partial class NamingEngine
         string? outputDirectory,
         string? dateOverride = null,
         string? releaseTag = null,
-        string? eventName = null)
+        string? eventName = null,
+        string containerSetting = "auto")
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -179,7 +294,7 @@ public static partial class NamingEngine
         var items = new List<FilenamePreviewItem>();
         foreach (var seg in segments)
         {
-            var (name, err) = Render(source, seg, codec, audioCodec, template, dateOverride, releaseTag, eventName);
+            var (name, err) = Render(source, seg, codec, audioCodec, template, dateOverride, releaseTag, eventName, containerSetting);
             var conflict = !seen.Add(name) || existing.Contains(name);
             if (conflict && err is null)
                 err = existing.Contains(name) ? "File already exists in output directory" : "Duplicate filename in batch";

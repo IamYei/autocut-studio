@@ -453,10 +453,11 @@ def export_exact(
     report = index.span(start, end)
     if source_identity(source) != index.media:
         raise MediaError("Source does not match the frame index.")
-    if destination.exists() or destination.suffix.lower() != ".mkv":
-        raise MediaError("The export requires an unused .mkv path.")
+    if destination.exists() or destination.suffix.lower() not in {".mkv", ".mp4", ".ts", ".mov"}:
+        raise MediaError("The export requires an unused .mkv, .mp4, .ts, or .mov path.")
     audio_streams = [track["index"] for track in select_audio_tracks(index, audio_streams)]
-    audio_options = audio_encoder(audio_codec)
+    effective_audio_codec = "aac" if (audio_codec == "flac" and destination.suffix.lower() in {".mp4", ".ts", ".mov"}) else audio_codec
+    audio_options = audio_encoder(effective_audio_codec)
 
     scale = str(index.time_base)
     first, stop = report["start_pts"], report["end_pts"]
@@ -488,8 +489,10 @@ def export_exact(
         encode.extend(("-field_order", field_order))
 
     destination.parent.mkdir(parents=True, exist_ok=True)
+    ext = destination.suffix.lower()
+    mux_flags = ["-movflags", "+faststart"] if ext in {".mp4", ".mov"} else []
     with tempfile.TemporaryDirectory(prefix=".autocut-export-", dir=destination.parent) as directory:
-        temporary = Path(directory) / "export.mkv"
+        temporary = Path(directory) / f"export{ext}"
         meta_inputs: list[str] = []
         meta_maps: list[str] = ["-map_metadata", "-1"]
         if metadata or chapters:
@@ -507,10 +510,10 @@ def export_exact(
             "-filter_complex_threads", "2", "-filter_complex", ";".join(filters + audio_plan),
             *maps, *audio_maps, *encode, *(audio_options if audio_maps else []),
             "-threads:v", "4", "-fps_mode:v", "passthrough",
-            "-enc_time_base:v", "filter", *meta_maps, "-avoid_negative_ts", "disabled", str(temporary),
+            "-enc_time_base:v", "filter", *meta_maps, *mux_flags, "-avoid_negative_ts", "disabled", str(temporary),
         )
         details = validate_export(
-            temporary, index, start, end, len(audio_streams), audio_codec,
+            temporary, index, start, end, len(audio_streams), effective_audio_codec,
             hardware=codec == "hevc-videotoolbox",
         )
         if source_identity(source) != index.media:
@@ -553,8 +556,8 @@ def export_stream_copy(
     """Fast lossless keyframe-aligned stream copy without video/audio re-encoding."""
     if source_identity(source) != index.media:
         raise MediaError("Source does not match the frame index.")
-    if destination.exists() or destination.suffix.lower() != ".mkv":
-        raise MediaError("The export requires an unused .mkv path.")
+    if destination.exists() or destination.suffix.lower() not in {".mkv", ".mp4", ".ts", ".mov"}:
+        raise MediaError("The export requires an unused .mkv, .mp4, .ts, or .mov path.")
     aligned = preview_stream_copy_range(index, start, end)
     actual_start = aligned["actual_start_frame"]
     actual_end = aligned["actual_end_frame"]
@@ -567,8 +570,10 @@ def export_stream_copy(
         maps.extend(("-map", f"0:{stream_id}"))
 
     destination.parent.mkdir(parents=True, exist_ok=True)
+    ext = destination.suffix.lower()
+    mux_flags = ["-movflags", "+faststart"] if ext in {".mp4", ".mov"} else []
     with tempfile.TemporaryDirectory(prefix=".autocut-copy-", dir=destination.parent) as directory:
-        temporary = Path(directory) / "copy.mkv"
+        temporary = Path(directory) / f"copy{ext}"
         meta_inputs: list[str] = []
         meta_maps: list[str] = ["-map_metadata", "-1"]
         if metadata or chapters:
@@ -581,7 +586,7 @@ def export_stream_copy(
             meta_maps = ["-map_metadata", "1", "-map_chapters", "1"]
         ffmpeg(
             "-ss", f"{start_sec:.6f}", "-i", str(source), *meta_inputs,
-            "-t", f"{duration_sec:.6f}", *maps, "-c", "copy", *meta_maps,
+            "-t", f"{duration_sec:.6f}", *maps, "-c", "copy", *meta_maps, *mux_flags,
             "-avoid_negative_ts", "make_zero", str(temporary),
         )
         probed = ffprobe("-show_streams", "-show_format", str(temporary))

@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using AutoCut.Core.Models;
 using AutoCut.Desktop.ViewModels;
 
 namespace AutoCut.Desktop.Views;
@@ -51,5 +52,23 @@ public partial class SourceStageView : UserControl
         var path = files.FirstOrDefault()?.TryGetLocalPath();
         if (!string.IsNullOrWhiteSpace(path))
             await Vm.ImportSetlistCsvAsync(path);
+    }
+
+    private void OnSourceOpenCutClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: EventSource src } && Vm is not null)
+            Vm.OpenSourceInCutCommand.Execute(src);
+    }
+
+    private void OnSourceSetPrimaryClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: EventSource src } && Vm is not null)
+            Vm.SetPrimarySourceCommand.Execute(src);
+    }
+
+    private void OnSourceRemoveClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: EventSource src } && Vm is not null)
+            Vm.RemoveSourceCommand.Execute(src);
     }
 }

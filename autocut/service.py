@@ -10,19 +10,20 @@ from time import perf_counter
 from typing import Callable
 from unicodedata import normalize
 
-from .audio import read_envelope
-from .collage import CollageOptions, THEMES as COLLAGE_THEMES, generate_collage, parse_grid
 from .media import FrameIndex, MediaError, audio_encoder, export_exact, export_stream_copy, extract_filmstrip
 from .media import fingerprint, load_index, preview_stream_copy_range, read_frame_png, select_audio_tracks
 from .media import source_identity, write_json
 from .metadata_export import export_cmx3600_edl, export_mkv_chapters_xml, export_timeline_csv
 from .metadata_export import parse_setlist_csv, reconcile_setlist
-from .naming import MNET_TEMPLATE, broadcast_prefix as infer_broadcast_prefix, render_filename
-from .ocr import OCR
+from .naming import MNET_TEMPLATE, SUPPORTED_CONTAINERS, broadcast_prefix as infer_broadcast_prefix
+from .naming import parse_source_metadata, render_filename
 from .progress import Progress, emit
-from .universal import PROGRAM_PRESETS, analyze_universal
 
 CODECS = ("ffv1", "h264", "hevc-videotoolbox", "mpeg2-smart", "hevc-smart", "stream-copy")
+PROGRAM_PRESET_NAMES = (
+    "auto", "inkigayo", "music-bank", "weekly-music",
+    "gayo-festival", "award-show", "concert-festival", "generic",
+)
 
 
 class LocalBackend:
@@ -42,6 +43,7 @@ class LocalBackend:
             "frame_count": len(index.pts), "duration": index.duration,
             "first_pts": index.pts[0], "end_pts": index.end_pts,
             "keyframes": len(index.keyframes), "time_base": str(index.time_base),
+            "inferred_metadata": parse_source_metadata(self.source),
         }
 
     def analyze(
@@ -52,7 +54,7 @@ class LocalBackend:
     ) -> dict:
         if merge_references and performance_references is None:
             raise MediaError("Combining reference and programme recognition requires a reference manifest.")
-        if program_preset not in PROGRAM_PRESETS:
+        if program_preset not in PROGRAM_PRESET_NAMES:
             raise MediaError(f"Unsupported program preset: {program_preset}")
         started = perf_counter()
         name = normalize("NFC", self.source.stem).casefold()
@@ -84,6 +86,9 @@ class LocalBackend:
 
             references = analyze_performances(self.source, self.index, performance_references, events)
         if references is None or merge_references:
+            from .ocr import OCR
+            from .universal import analyze_universal
+
             ocr = OCR(self.workspace, ocr_backend, ocr_command)
             if use_universal:
                 result = analyze_universal(
@@ -105,6 +110,7 @@ class LocalBackend:
         result["analysis_seconds"] = round(perf_counter() - started, 3)
         result["source_fingerprint"] = fingerprint(self.source)
         result["video_stream"] = self.index.video["index"]
+        result["inferred_metadata"] = parse_source_metadata(self.source)
         write_json(self.workspace / "detections.json", result)
         emit(events, "analysis", "finished", elapsed_seconds=result["analysis_seconds"],
              detections=str(self.workspace / "detections.json"),
@@ -316,6 +322,8 @@ class LocalBackend:
         )
 
     def waveform(self, *, bins: int = 1200) -> dict:
+        from .audio import read_envelope
+
         bins = max(32, min(8192, int(bins)))
         rms = read_envelope(self.source, self.index, self.workspace)
         if rms.size == 0:
@@ -357,6 +365,8 @@ class LocalBackend:
         theme: str = "studio-dark", title: str | None = None, artist: str | None = None,
         subtitle: str | None = None, show_timestamps: bool = True, show_header: bool = True,
     ) -> dict:
+        from .collage import CollageOptions, generate_collage, parse_grid
+
         cols, rows = parse_grid(grid)
         opts = CollageOptions(
             cols=cols, rows=rows, tile_width=tile_width, theme=theme,
@@ -423,7 +433,7 @@ class LocalBackend:
         clip_ids: list[str] | None = None, codec: str = "ffv1", unit: str = "segment",
         audio_streams: list[int] | None = None, audio_codec: str = "flac",
         filename_template: str | None = None, release_tag: str | None = None,
-        date: str | None = None,
+        date: str | None = None, container: str = "auto",
     ) -> dict:
         if unit not in ("segment", "chapter"):
             raise MediaError(f"Unsupported export unit: {unit}")
@@ -441,14 +451,14 @@ class LocalBackend:
         jobs = self._plan_segments(
             segments, directory, codec=codec, audio_streams=audio_streams, audio_codec=audio_codec,
             prefix=validated.get("broadcast_prefix"), template=filename_template, date=date,
-            release_tag=release_tag,
+            release_tag=release_tag, container=container,
         )
         return {"schema": "autocut.export-plan.v1", "jobs": jobs}
 
     def _plan_segments(
         self, segments: list[dict], directory: Path, *, codec: str, audio_streams: list[int] | None,
         audio_codec: str, prefix: str | None, template: str | None,
-        date: str | None, release_tag: str | None,
+        date: str | None, release_tag: str | None, container: str = "auto",
     ) -> list[dict]:
         if codec not in CODECS:
             raise MediaError(f"Unsupported output codec: {codec}")
@@ -460,7 +470,7 @@ class LocalBackend:
         for segment in segments:
             name = render_filename(
                 self.source, segment, self.index.video, codec, audio_codec if audio_tracks else None,
-                prefix=prefix, template=template, date=date, release_tag=release_tag,
+                prefix=prefix, template=template, date=date, release_tag=release_tag, container=container,
             )
             destination = directory / name
             if name.casefold() in existing:
@@ -520,7 +530,7 @@ class LocalBackend:
         performance_references: Path | None = None, unit: str = "segment",
         audio_backend: str = "auto", ocr_backend: str = "auto", merge_references: bool = False,
         program_preset: str = "auto", generate_collages: bool = False,
-        collage_grid: str = "4x4", collage_theme: str = "studio-dark",
+        collage_grid: str = "4x4", collage_theme: str = "studio-dark", container: str = "auto",
     ) -> dict:
         if unit not in ("segment", "chapter"):
             raise MediaError(f"Unsupported export unit: {unit}")
@@ -562,7 +572,7 @@ class LocalBackend:
                 filename_template = MNET_TEMPLATE
         jobs = self._plan_segments(
             segments, directory, codec=codec, audio_streams=audio_streams, audio_codec=audio_codec,
-            prefix=prefix, template=filename_template, date=date, release_tag=release_tag,
+            prefix=prefix, template=filename_template, date=date, release_tag=release_tag, container=container,
         )
         failures = []
         started = perf_counter()
@@ -598,11 +608,12 @@ class LocalBackend:
         date: str | None = None,
         progress: Callable[[dict], None] | None = None,
         generate_collages: bool = False, collage_grid: str = "4x4", collage_theme: str = "studio-dark",
+        container: str = "auto",
     ) -> dict:
         plan = self.plan(
             timeline, directory, kinds=kinds, clip_ids=clip_ids, codec=codec,
             unit=unit, audio_streams=audio_streams, audio_codec=audio_codec,
-            filename_template=filename_template, release_tag=release_tag, date=date,
+            filename_template=filename_template, release_tag=release_tag, date=date, container=container,
         )
         return {
             "schema": "autocut.exports.v1",
@@ -645,6 +656,8 @@ class LocalBackend:
                 continue
             record = {"id": segment["id"], "kind": segment["kind"], **item}
             if generate_collages:
+                from .collage import CollageOptions, generate_collage, parse_grid
+
                 cols, rows = parse_grid(collage_grid)
                 collage_path = Path(segment["output"]).with_suffix(".collage.jpg")
                 try:

@@ -53,6 +53,9 @@ public sealed class ProjectDocument
     [JsonPropertyName("videoCodec")]
     public string VideoCodec { get; set; } = "hevc-smart";
 
+    [JsonPropertyName("outputContainer")]
+    public string OutputContainer { get; set; } = "auto";
+
     [JsonPropertyName("audioCodec")]
     public string AudioCodec { get; set; } = "aac";
 
@@ -289,6 +292,30 @@ public sealed class SegmentItem
     [JsonPropertyName("notes")]
     public string? Notes { get; set; }
 
+    [JsonPropertyName("start_note")]
+    public string? StartNote { get; set; }
+
+    [JsonPropertyName("end_note")]
+    public string? EndNote { get; set; }
+
+    [JsonPropertyName("artist_aliases")]
+    public string? ArtistAliases { get; set; }
+
+    [JsonPropertyName("kind_verified")]
+    public bool KindVerified { get; set; }
+
+    [JsonPropertyName("boundary_verified")]
+    public bool BoundaryVerified { get; set; }
+
+    [JsonPropertyName("identity_verified")]
+    public bool IdentityVerified { get; set; }
+
+    [JsonPropertyName("pad_before_seconds")]
+    public double PadBeforeSeconds { get; set; }
+
+    [JsonPropertyName("pad_after_seconds")]
+    public double PadAfterSeconds { get; set; }
+
     [JsonPropertyName("state")]
     public string State { get; set; } = "needs_review"; // needs_review, confirmed, automatically_selected
 
@@ -359,6 +386,14 @@ public sealed class SegmentItem
         Award = Award,
         Episode = Episode,
         Notes = Notes,
+        StartNote = StartNote,
+        EndNote = EndNote,
+        ArtistAliases = ArtistAliases,
+        KindVerified = KindVerified,
+        BoundaryVerified = BoundaryVerified,
+        IdentityVerified = IdentityVerified,
+        PadBeforeSeconds = PadBeforeSeconds,
+        PadAfterSeconds = PadAfterSeconds,
         State = State,
         StartFrame = StartFrame,
         EndFrame = EndFrame,
@@ -526,6 +561,9 @@ public sealed class ExportQueueItem
 
     [JsonPropertyName("codec")]
     public string Codec { get; set; } = "h264";
+
+    [JsonPropertyName("container")]
+    public string Container { get; set; } = "auto";
 
     [JsonPropertyName("audioCodec")]
     public string AudioCodec { get; set; } = "aac";

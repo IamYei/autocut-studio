@@ -7,15 +7,15 @@ import sys
 from pathlib import Path
 from time import perf_counter
 
-from .audio import AUDIO_BACKENDS
-from .collage import THEMES as COLLAGE_THEMES
 from .media import AUDIO_CODECS, MediaError, prepare_toolchain
-from .naming import MNET_TEMPLATE
-from .ocr import BACKENDS as OCR_BACKENDS
+from .naming import MNET_TEMPLATE, SUPPORTED_CONTAINERS
 from .progress import Progress, emit
-from .service import CODECS, LocalBackend
-from .universal import PROGRAM_PRESETS
-from .vision import BACKENDS
+from .service import CODECS, PROGRAM_PRESET_NAMES, LocalBackend
+
+AUDIO_BACKENDS = ("auto", "apple", "yamnet")
+OCR_BACKENDS = ("auto", "apple", "portable")
+BACKENDS = ("auto", "cpu", "coreml", "cuda", "legacy")
+COLLAGE_THEMES = ("studio-dark", "studio-light", "cinema")
 
 
 def parser() -> argparse.ArgumentParser:
@@ -41,7 +41,7 @@ def parser() -> argparse.ArgumentParser:
         action.add_argument("--speech-model", type=Path, help="Local multilingual whisper.cpp model for award speech")
         action.add_argument("--vision-backend", choices=BACKENDS, default="auto")
         action.add_argument("--audio-backend", choices=AUDIO_BACKENDS, default="auto", help="Audio classifier backend")
-        action.add_argument("--program-preset", choices=tuple(PROGRAM_PRESETS), default="auto",
+        action.add_argument("--program-preset", choices=PROGRAM_PRESET_NAMES, default="auto",
                             help="Explicit programme archetype or broadcaster profile")
         action.add_argument("--progress-jsonl", type=Path, help="Write live events to a new JSON Lines file")
         action.add_argument("--performance-references", type=Path, help="Align known performances from a local JSON manifest")
@@ -95,6 +95,8 @@ def parser() -> argparse.ArgumentParser:
         action.add_argument("--kind", action="append", required=True)
         action.add_argument("--clip", action="append", help="Only the listed segment IDs")
         action.add_argument("--codec", choices=CODECS, default="ffv1")
+        action.add_argument("--container", choices=SUPPORTED_CONTAINERS, default="auto",
+                            help="Output container extension (auto matches source file)")
         naming = action.add_mutually_exclusive_group()
         naming.add_argument("--filename-template", help="Filename template without the container extension")
         naming.add_argument("--mnet-plus-name", action="store_true", help="Use the Mnet Plus WEB-DL naming template")
@@ -122,10 +124,11 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
     if args.action == "presets":
         return {
             "schema": "autocut.presets.v1",
-            "program_presets": PROGRAM_PRESETS,
+            "program_presets": list(PROGRAM_PRESET_NAMES),
             "codecs": list(CODECS),
+            "containers": list(SUPPORTED_CONTAINERS),
             "audio_codecs": list(AUDIO_CODECS),
-            "collage_themes": sorted(COLLAGE_THEMES),
+            "collage_themes": list(COLLAGE_THEMES),
             "vision_backends": list(BACKENDS),
             "audio_backends": list(AUDIO_BACKENDS),
             "ocr_backends": list(OCR_BACKENDS),
@@ -190,7 +193,7 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
     options = {
         "kinds": args.kind, "audio_streams": audio_streams, "audio_codec": args.audio_codec,
         "filename_template": MNET_TEMPLATE if args.mnet_plus_name else args.filename_template,
-        "date": args.date, "release_tag": args.release_tag,
+        "date": args.date, "release_tag": args.release_tag, "container": args.container,
     }
     if args.action == "auto":
         return backend.auto_export(
