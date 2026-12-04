@@ -291,6 +291,7 @@ public sealed class SidecarClient
         psi.Environment["PYTHONUTF8"] = "1";
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
         psi.Environment["PYTHONUNBUFFERED"] = "1";
+        EnrichProcessPath(psi);
         foreach (var a in args)
             psi.ArgumentList.Add(a);
 
@@ -762,6 +763,7 @@ public sealed class SidecarClient
         };
         psi.Environment["PYTHONUTF8"] = "1";
         psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        EnrichProcessPath(psi);
         foreach (var arg in pythonArgs)
             psi.ArgumentList.Add(arg);
 
@@ -808,6 +810,64 @@ public sealed class SidecarClient
             await DrainJsonlTailAsync(progressJsonlPath, onProgress);
 
         return new SidecarProcessResult(process.ExitCode, await stdoutTask, await stderrTask);
+    }
+
+    private void EnrichProcessPath(ProcessStartInfo psi)
+    {
+        var sep = Path.PathSeparator;
+        var current = psi.Environment.TryGetValue("PATH", out var existingPath) && !string.IsNullOrEmpty(existingPath)
+            ? existingPath
+            : Environment.GetEnvironmentVariable("PATH") ?? "";
+        var parts = current.Split(sep, StringSplitOptions.RemoveEmptyEntries).ToList();
+        var seen = new HashSet<string>(parts, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+        var extra = new List<string>
+        {
+            Path.Combine(AppContext.BaseDirectory, "bin"),
+            AppContext.BaseDirectory,
+            Path.Combine(_options.RepositoryRoot, "bin"),
+            _options.RepositoryRoot
+        };
+
+        if (OperatingSystem.IsMacOS())
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            extra.AddRange([
+                "/opt/homebrew/bin",
+                "/opt/homebrew/sbin",
+                "/usr/local/bin",
+                "/opt/miniconda3/bin",
+                "/opt/local/bin",
+                Path.Combine(home, ".local", "bin")
+            ]);
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            var localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            extra.AddRange([
+                @"C:\ffmpeg\bin",
+                @"C:\Program Files\ffmpeg\bin",
+                @"C:\ProgramData\chocolatey\bin",
+                Path.Combine(localApp, "Microsoft", "WinGet", "Links"),
+                Path.Combine(home, "scoop", "shims")
+            ]);
+        }
+        else
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            extra.AddRange(["/usr/local/bin", "/usr/bin", Path.Combine(home, ".local", "bin")]);
+        }
+
+        var prepended = new List<string>();
+        foreach (var dir in extra)
+        {
+            if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir) && seen.Add(dir))
+                prepended.Add(dir);
+        }
+
+        if (prepended.Count > 0)
+            psi.Environment["PATH"] = string.Join(sep, prepended.Concat(parts));
     }
 
     private long _lastTailPosition;

@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -277,7 +278,65 @@ def load_index(source: Path, cache: Path, video_stream: int | None = None) -> Fr
     return result
 
 
+def ensure_toolchain_on_path() -> None:
+    """Enrich PATH for GUI-launched bundles (e.g. macOS Finder omits /opt/homebrew/bin)
+    and common Windows FFmpeg install locations (WinGet, Scoop, Chocolatey, C:\\ffmpeg\\bin)."""
+    sep = os.pathsep
+    current_raw = os.environ.get("PATH", "")
+    existing = [p for p in current_raw.split(sep) if p]
+    seen = {os.path.normcase(p) for p in existing}
+
+    repo_root = Path(__file__).resolve().parents[1]
+    candidates: list[Path] = [repo_root / "bin", repo_root]
+
+    if sys.platform == "darwin":
+        candidates.extend([
+            Path("/opt/homebrew/bin"),
+            Path("/opt/homebrew/sbin"),
+            Path("/usr/local/bin"),
+            Path("/opt/miniconda3/bin"),
+            Path("/opt/local/bin"),
+            Path.home() / ".local" / "bin",
+        ])
+    elif os.name == "nt":
+        local_app = Path(os.environ.get("LOCALAPPDATA", ""))
+        user_prof = Path(os.environ.get("USERPROFILE", ""))
+        candidates.extend([
+            Path(r"C:\ffmpeg\bin"),
+            Path(r"C:\Program Files\ffmpeg\bin"),
+            Path(r"C:\ProgramData\chocolatey\bin"),
+            local_app / "Microsoft" / "WinGet" / "Links",
+            user_prof / "scoop" / "shims",
+        ])
+        winget_pkgs = local_app / "Microsoft" / "WinGet" / "Packages"
+        if winget_pkgs.is_dir():
+            for pkg in winget_pkgs.glob("*FFmpeg*"):
+                for bin_dir in pkg.glob("**/bin"):
+                    if (bin_dir / "ffmpeg.exe").is_file():
+                        candidates.append(bin_dir)
+    else:
+        candidates.extend([
+            Path("/usr/local/bin"),
+            Path("/usr/bin"),
+            Path.home() / ".local" / "bin",
+        ])
+
+    added: list[str] = []
+    for cand in candidates:
+        cand_str = str(cand)
+        if cand_str and cand.is_dir() and os.path.normcase(cand_str) not in seen:
+            added.append(cand_str)
+            seen.add(os.path.normcase(cand_str))
+
+    if added:
+        os.environ["PATH"] = sep.join(added + existing)
+
+
+ensure_toolchain_on_path()
+
+
 def prepare_toolchain() -> None:
+    ensure_toolchain_on_path()
     for name in ("ffmpeg", "ffprobe"):
         if shutil.which(name) is None:
             raise MediaError(f"{name} is required on PATH.")
