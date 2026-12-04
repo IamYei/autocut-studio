@@ -156,7 +156,8 @@ def export_smart(
             ffmpeg(
                 "-ss", f"{start_sec:.6f}", "-t", f"{dur_sec:.6f}", "-i", str(source),
                 "-i", str(video_path), "-map", "1:v:0", "-c:v", "copy",
-                *audio_maps, *audio_options, "-avoid_negative_ts", "make_zero", str(output_path),
+                *audio_maps, *audio_options, "-avoid_negative_ts", "make_zero",
+                "-max_muxing_queue_size", "4096", str(output_path), strict=False,
             )
         else:
             filters, maps = audio_filters(index, start, end, streams)

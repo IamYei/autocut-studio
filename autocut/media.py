@@ -73,11 +73,19 @@ class MediaError(RuntimeError):
     pass
 
 
-def ffmpeg(*args: str) -> None:
-    subprocess.run(
-        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-xerror", "-nostdin", *args],
-        check=True,
+def ffmpeg(*args: str, strict: bool = True) -> None:
+    cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error",
+        *(["-xerror"] if strict else []), "-nostdin", *args,
+    ]
+    proc = subprocess.run(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="replace",
     )
+    if proc.returncode != 0:
+        lines = [line.strip() for line in proc.stderr.splitlines() if line.strip()]
+        detail = " | ".join(lines[-3:]) if lines else f"exit code {proc.returncode}"
+        raise MediaError(f"FFmpeg failed (code {proc.returncode}): {detail}")
 
 
 def ffprobe(*args: str) -> dict:
@@ -873,7 +881,9 @@ def export_exact(
             "-filter_complex_threads", "2", "-filter_complex", ";".join(filters + audio_plan),
             *maps, *audio_maps, *encode, *(audio_options if audio_maps else []),
             "-threads:v", "4", "-fps_mode:v", "passthrough",
-            "-enc_time_base:v", "filter", *meta_maps, *mux_flags, "-avoid_negative_ts", "disabled", str(temporary),
+            "-enc_time_base:v", "filter", *meta_maps, *mux_flags,
+            "-avoid_negative_ts", "disabled", "-max_muxing_queue_size", "4096", str(temporary),
+            strict=not audio_copy,
         )
         details = validate_export(
             temporary, index, start, end, len(audio_streams), effective_audio_codec,
@@ -950,7 +960,8 @@ def export_stream_copy(
         ffmpeg(
             "-ss", f"{start_sec:.6f}", "-i", str(source), *meta_inputs,
             "-t", f"{duration_sec:.6f}", *maps, "-c", "copy", *meta_maps, *mux_flags,
-            "-avoid_negative_ts", "make_zero", str(temporary),
+            "-avoid_negative_ts", "make_zero", "-max_muxing_queue_size", "4096", str(temporary),
+            strict=False,
         )
         probed = ffprobe("-show_streams", "-show_format", str(temporary))
         video = next((s for s in probed.get("streams", []) if s.get("codec_type") == "video"), None)

@@ -12,7 +12,7 @@ from unittest import mock
 from PIL import Image
 
 from autocut.collage import CollageOptions, generate_collage, parse_grid
-from autocut.media import ffmpeg, ffprobe, publish_file
+from autocut.media import MediaError, export_stream_copy, ffmpeg, ffprobe, publish_file
 from autocut.metadata_export import (
     build_ffmetadata,
     export_cmx3600_edl,
@@ -401,6 +401,53 @@ class StudioExtensionsTests(unittest.TestCase):
         output, = json.loads(run_cli("export", *export_args))["outputs"]
         self.assertEqual(output["decoded_frames"], frame_count)
         self.assertTrue((out_dir / name).is_file())
+
+    def test_ffmpeg_strict_flag_stderr_error_and_stream_copy_args(self) -> None:
+        recorded: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            recorded.append(list(cmd))
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with mock.patch("autocut.media.subprocess.run", side_effect=fake_run):
+            ffmpeg("-i", "in.mkv", "out.mkv")
+            ffmpeg("-i", "in.mkv", "out.mkv", strict=False)
+
+        self.assertIn("-xerror", recorded[0])
+        self.assertNotIn("-xerror", recorded[1])
+
+        def fail_run(cmd, **kwargs):
+            return subprocess.CompletedProcess(
+                cmd, 234, stdout="",
+                stderr="Non-monotonic DTS; Error submitting a packet to the muxer: Invalid argument\n",
+            )
+
+        with mock.patch("autocut.media.subprocess.run", side_effect=fail_run):
+            with self.assertRaises(MediaError) as ctx:
+                ffmpeg("-i", "in.mkv", "out.mkv")
+        self.assertIn("FFmpeg failed (code 234)", str(ctx.exception))
+        self.assertIn("Non-monotonic DTS", str(ctx.exception))
+
+        work = self.root / "work-stream-copy-flags"
+        idx = LocalBackend(self.source, work).ensure_index()
+        out_copy = self.root / "copy-flags.mkv"
+        captured_calls: list[tuple[tuple[str, ...], dict]] = []
+        orig_ffmpeg = ffmpeg
+
+        def spy_ffmpeg(*args: str, **kwargs):
+            captured_calls.append((args, kwargs))
+            return orig_ffmpeg(*args, **kwargs)
+
+        with mock.patch("autocut.media.ffmpeg", side_effect=spy_ffmpeg):
+            res = export_stream_copy(self.source, idx, 0, len(idx.pts), out_copy)
+
+        self.assertEqual(res["mode"], "stream-copy")
+        self.assertTrue(out_copy.is_file())
+        self.assertEqual(len(captured_calls), 1)
+        call_args, call_kwargs = captured_calls[0]
+        self.assertFalse(call_kwargs.get("strict", True))
+        self.assertIn("-max_muxing_queue_size", call_args)
+        self.assertIn("4096", call_args)
 
 
 if __name__ == "__main__":
