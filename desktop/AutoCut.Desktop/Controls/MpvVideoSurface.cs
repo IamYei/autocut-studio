@@ -19,6 +19,7 @@ public sealed class MpvVideoSurface : Control
 {
     private readonly object _surfaceLock = new();
     private readonly AutoResetEvent _signal = new(false);
+    private readonly Queue<WriteableBitmap> _pendingDispose = new();
     private LibMpvPlayer? _player;
     private WriteableBitmap? _front;
     private WriteableBitmap? _back;
@@ -26,8 +27,31 @@ public sealed class MpvVideoSurface : Control
     private int _targetHeight = 540;
     private int _pendingForceRedraw;
     private volatile bool _running;
+    private volatile bool _suspended;
     private bool _hasFrame;
     private Thread? _renderThread;
+
+    public static readonly StyledProperty<bool> IsRenderingSuspendedProperty =
+        AvaloniaProperty.Register<MpvVideoSurface, bool>(nameof(IsRenderingSuspended));
+
+    public bool IsRenderingSuspended
+    {
+        get => GetValue(IsRenderingSuspendedProperty);
+        set => SetValue(IsRenderingSuspendedProperty, value);
+    }
+
+    static MpvVideoSurface()
+    {
+        IsRenderingSuspendedProperty.Changed.AddClassHandler<MpvVideoSurface>((ctl, args) =>
+        {
+            ctl._suspended = args.NewValue is true;
+            if (!ctl._suspended)
+            {
+                Interlocked.Exchange(ref ctl._pendingForceRedraw, 1);
+                ctl._signal.Set();
+            }
+        });
+    }
 
     public event Action? SurfaceClicked;
 
@@ -152,9 +176,10 @@ public sealed class MpvVideoSurface : Control
         while (_running)
         {
             var player = _player;
-            var waitMs = (player is not null && player.IsPlaying) ? 14 : 90;
+            var waitMs = _suspended ? 180 : ((player is not null && player.IsPlaying) ? 14 : 90);
             _signal.WaitOne(waitMs);
             if (!_running) break;
+            if (_suspended) continue;
 
             player = _player;
             if (player is null || !player.IsLoaded || !player.IsHardwareActive)
@@ -169,7 +194,8 @@ public sealed class MpvVideoSurface : Control
             {
                 if (_back is null || _back.PixelSize.Width != w || _back.PixelSize.Height != h)
                 {
-                    _back?.Dispose();
+                    if (_back is not null)
+                        _pendingDispose.Enqueue(_back);
                     _back = new WriteableBitmap(
                         new PixelSize(w, h),
                         new Vector(96, 96),
@@ -194,8 +220,33 @@ public sealed class MpvVideoSurface : Control
                 _hasFrame = true;
             }
 
-            Dispatcher.UIThread.Post(InvalidateVisual, DispatcherPriority.Render);
+            Dispatcher.UIThread.Post(() =>
+            {
+                InvalidateVisual();
+                DrainPendingDispose();
+            }, DispatcherPriority.Render);
         }
+    }
+
+    private void DrainPendingDispose()
+    {
+        List<WriteableBitmap>? retired = null;
+        lock (_surfaceLock)
+        {
+            while (_pendingDispose.Count > 2)
+            {
+                retired ??= new List<WriteableBitmap>();
+                retired.Add(_pendingDispose.Dequeue());
+            }
+        }
+        if (retired is null) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            foreach (var bmp in retired)
+            {
+                try { bmp.Dispose(); } catch { }
+            }
+        }, DispatcherPriority.Background);
     }
 
     public override void Render(DrawingContext context)

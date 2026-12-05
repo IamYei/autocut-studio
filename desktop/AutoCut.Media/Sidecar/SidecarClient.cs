@@ -561,13 +561,37 @@ public sealed class SidecarClient
         string collageTheme = "studio-dark",
         int? videoStream = null,
         string container = "auto",
+        Action<ExportProgressUpdate>? onExportProgress = null,
         CancellationToken ct = default)
     {
         var args = BuildExportArgs("export", sourcePath, workDir, reviewedManifestPath, outputDir, [kind], [clipId],
             codec, audioCodec, audioStreams, noAudio, unit, filenameTemplate, dateOverride, releaseTag,
             generateCollage, collageGrid, collageTheme, videoStream, container);
-        var res = await RunAutocutAsync(args, null, null, ct);
-        return ParseJsonOrThrow(res);
+        string? progressPath = null;
+        Action<ProgressEvent>? progressAdapter = null;
+        if (onExportProgress is not null)
+        {
+            Directory.CreateDirectory(workDir);
+            progressPath = Path.Combine(workDir, $"progress-export-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid().ToString("N")[..6]}.jsonl");
+            args.AddRange(["--progress-jsonl", progressPath]);
+            progressAdapter = ev =>
+            {
+                if (TryParseExportProgress(ev.RawJson, out var update))
+                    onExportProgress(update);
+            };
+        }
+        try
+        {
+            var res = await RunAutocutAsync(args, progressPath, progressAdapter, ct);
+            return ParseJsonOrThrow(res);
+        }
+        finally
+        {
+            if (progressPath is not null)
+            {
+                try { File.Delete(progressPath); } catch { }
+            }
+        }
     }
 
     public async Task<JsonDocument> MergeExportAsync(
@@ -589,6 +613,7 @@ public sealed class SidecarClient
         string collageTheme = "studio-dark",
         int? videoStream = null,
         string container = "auto",
+        Action<ExportProgressUpdate>? onExportProgress = null,
         CancellationToken ct = default)
     {
         var args = BuildGlobalArgs(workDir, videoStream);
@@ -619,8 +644,31 @@ public sealed class SidecarClient
         if (generateCollage)
             args.AddRange(["--collage", "--collage-grid", collageGrid, "--collage-theme", collageTheme]);
 
-        var res = await RunAutocutAsync(args, null, null, ct);
-        return ParseJsonOrThrow(res);
+        string? progressPath = null;
+        Action<ProgressEvent>? progressAdapter = null;
+        if (onExportProgress is not null)
+        {
+            Directory.CreateDirectory(workDir);
+            progressPath = Path.Combine(workDir, $"progress-merge-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid().ToString("N")[..6]}.jsonl");
+            args.AddRange(["--progress-jsonl", progressPath]);
+            progressAdapter = ev =>
+            {
+                if (TryParseExportProgress(ev.RawJson, out var update))
+                    onExportProgress(update);
+            };
+        }
+        try
+        {
+            var res = await RunAutocutAsync(args, progressPath, progressAdapter, ct);
+            return ParseJsonOrThrow(res);
+        }
+        finally
+        {
+            if (progressPath is not null)
+            {
+                try { File.Delete(progressPath); } catch { }
+            }
+        }
     }
 
     public async Task<JsonDocument> AutoExportAsync(
@@ -835,9 +883,10 @@ public sealed class SidecarClient
         }
 
         using var tailCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var tailCursor = new TailCursor();
         Task? tailTask = null;
         if (!string.IsNullOrWhiteSpace(progressJsonlPath) && onProgress is not null)
-            tailTask = TailJsonlAsync(progressJsonlPath, onProgress, tailCts.Token);
+            tailTask = TailJsonlAsync(progressJsonlPath, tailCursor, onProgress, tailCts.Token);
 
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
@@ -885,7 +934,7 @@ public sealed class SidecarClient
         }
 
         if (!string.IsNullOrWhiteSpace(progressJsonlPath) && onProgress is not null && File.Exists(progressJsonlPath))
-            await DrainJsonlTailAsync(progressJsonlPath, onProgress);
+            await DrainJsonlTailAsync(progressJsonlPath, tailCursor, onProgress);
 
         return new SidecarProcessResult(process.ExitCode, await stdoutTask, await stderrTask);
     }
@@ -948,40 +997,66 @@ public sealed class SidecarClient
             psi.Environment["PATH"] = string.Join(sep, prepended.Concat(parts));
     }
 
-    private long _lastTailPosition;
-    private string? _lastTailPath;
-
-    private async Task TailJsonlAsync(string path, Action<ProgressEvent> onProgress, CancellationToken ct)
+    private sealed class TailCursor
     {
-        _lastTailPath = path;
-        _lastTailPosition = 0;
+        public long Position;
+    }
+
+    private static bool TryParseExportProgress(string rawJson, out ExportProgressUpdate update)
+    {
+        update = default!;
+        try
+        {
+            using var doc = JsonDocument.Parse(rawJson);
+            var root = doc.RootElement;
+            var phase = root.TryGetProperty("phase", out var ph) ? ph.GetString() : null;
+            var stage = root.TryGetProperty("stage", out var st) ? st.GetString() : null;
+            if (!string.Equals(phase, "export_progress", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(stage, "export_progress", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var pct = root.TryGetProperty("percent", out var pEl) && pEl.TryGetDouble(out var p) ? p : 0;
+            var speed = root.TryGetProperty("speed", out var spEl) ? (spEl.ValueKind == JsonValueKind.String ? spEl.GetString() ?? "" : $"{spEl.GetDouble():F1}x") : "";
+            double? eta = root.TryGetProperty("eta_seconds", out var eEl) && eEl.TryGetDouble(out var eVal)
+                ? eVal
+                : (root.TryGetProperty("eta", out var e2El) && e2El.TryGetDouble(out var e2Val) ? e2Val : null);
+            int? frame = root.TryGetProperty("frame", out var fEl) && fEl.TryGetInt32(out var fVal) ? fVal : null;
+            update = new ExportProgressUpdate(pct, speed, eta, frame);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static async Task TailJsonlAsync(string path, TailCursor cursor, Action<ProgressEvent> onProgress, CancellationToken ct)
+    {
+        cursor.Position = 0;
         while (!ct.IsCancellationRequested)
         {
-            await DrainJsonlTailAsync(path, onProgress);
+            await DrainJsonlTailAsync(path, cursor, onProgress);
             try { await Task.Delay(120, ct); } catch (OperationCanceledException) { break; }
         }
     }
 
-    private async Task DrainJsonlTailAsync(string path, Action<ProgressEvent> onProgress)
+    private static async Task DrainJsonlTailAsync(string path, TailCursor cursor, Action<ProgressEvent> onProgress)
     {
         if (!File.Exists(path))
             return;
-        if (_lastTailPath != path)
-        {
-            _lastTailPath = path;
-            _lastTailPosition = 0;
-        }
 
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            fs.Seek(_lastTailPosition, SeekOrigin.Begin);
+            if (cursor.Position > fs.Length)
+                cursor.Position = 0;
+            fs.Seek(cursor.Position, SeekOrigin.Begin);
             using var reader = new StreamReader(fs, Encoding.UTF8);
             while (await reader.ReadLineAsync() is { } line)
             {
                 if (string.IsNullOrWhiteSpace(line))
                     continue;
-                _lastTailPosition = fs.Position;
+                cursor.Position = fs.Position;
                 try
                 {
                     using var doc = JsonDocument.Parse(line);

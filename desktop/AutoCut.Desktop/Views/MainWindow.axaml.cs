@@ -66,23 +66,21 @@ public partial class MainWindow : Window
             Vm.ShowShortcutsOverlay = false;
             Vm.ShowLicensesOverlay = false;
             Vm.ShowDiagnosticsOverlay = false;
+            Vm.ShowSettingsOverlay = false;
+            Vm.ShowXRayOverlay = false;
+            Vm.ShowFaceLibraryOverlay = false;
+            Vm.ShowSetlistOverlay = false;
+            e.Handled = true;
             return;
         }
 
-        // Suppress transport/cut shortcuts while user edits metadata text fields
-        if (FocusManager?.GetFocusedElement() is TextBox)
+        // Suppress shortcuts while typing or navigating dropdowns/lists
+        var focused = FocusManager?.GetFocusedElement();
+        if (focused is TextBox or ComboBox or ComboBoxItem)
             return;
 
         var ctrlOrCmd = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
-
-        if (ctrlOrCmd && e.Key == Key.Z)
-        {
-            if (shift) Vm.RedoCommand.Execute(null);
-            else Vm.UndoCommand.Execute(null);
-            e.Handled = true;
-            return;
-        }
 
         if (ctrlOrCmd && e.Key == Key.S)
         {
@@ -94,14 +92,63 @@ public partial class MainWindow : Window
 
         switch (e.Key)
         {
+            case Key.D1 when !ctrlOrCmd:
+                Vm.SwitchStageCommand.Execute("Source");
+                e.Handled = true;
+                return;
+            case Key.D2 when !ctrlOrCmd:
+                Vm.SwitchStageCommand.Execute("Cut");
+                e.Handled = true;
+                return;
+            case Key.D3 when !ctrlOrCmd:
+                Vm.SwitchStageCommand.Execute("OutputSetup");
+                e.Handled = true;
+                return;
+            case Key.OemQuestion when shift:
+                Vm.ToggleShortcutsCommand.Execute(null);
+                e.Handled = true;
+                return;
+        }
+
+        // All editing, transport, zoom & timeline shortcuts are scoped strictly to Cut stage
+        if (!Vm.IsCutStage)
+            return;
+
+        if (e.Key is Key.Up or Key.Down && focused is ListBoxItem)
+            return;
+
+        if (ctrlOrCmd && e.Key == Key.Z)
+        {
+            if (shift) Vm.RedoCommand.Execute(null);
+            else Vm.UndoCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
+        switch (e.Key)
+        {
             case Key.Space:
                 FocusManager?.ClearFocus();
                 Vm.TogglePlayPauseCommand.Execute(null);
                 e.Handled = true;
                 break;
+            case Key.J when !ctrlOrCmd:
+                FocusManager?.ClearFocus();
+                Vm.StepSecondsCommand.Execute("-1");
+                e.Handled = true;
+                break;
             case Key.K when !ctrlOrCmd:
                 FocusManager?.ClearFocus();
                 Vm.PausePlaybackCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.L when !ctrlOrCmd && shift:
+                Vm.ToggleLoopCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.L when !ctrlOrCmd:
+                FocusManager?.ClearFocus();
+                Vm.CycleShuttleForwardCommand.Execute(null);
                 e.Handled = true;
                 break;
             case Key.Home:
@@ -130,14 +177,24 @@ public partial class MainWindow : Window
                 Vm.ZoomOutCommand.Execute(null);
                 e.Handled = true;
                 break;
+            case Key.Z when !ctrlOrCmd && !shift:
+                Vm.ZoomToFitCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.E when !ctrlOrCmd:
+                Vm.OpenXRayCommand.Execute(null);
+                e.Handled = true;
+                break;
             case Key.Left:
                 if (ctrlOrCmd) Vm.SeekKeyframeCommand.Execute("-1");
-                else Vm.StepFrameCommand.Execute(shift ? "-30" : "-1");
+                else if (shift) Vm.StepSecondsCommand.Execute("-1");
+                else Vm.StepFrameCommand.Execute("-1");
                 e.Handled = true;
                 break;
             case Key.Right:
                 if (ctrlOrCmd) Vm.SeekKeyframeCommand.Execute("1");
-                else Vm.StepFrameCommand.Execute(shift ? "30" : "1");
+                else if (shift) Vm.StepSecondsCommand.Execute("1");
+                else Vm.StepFrameCommand.Execute("1");
                 e.Handled = true;
                 break;
             case Key.Delete:
@@ -150,19 +207,19 @@ public partial class MainWindow : Window
                     Vm.AnalyzeActiveSourceCommand.Execute(null);
                 e.Handled = true;
                 break;
-            case Key.I when shift:
+            case Key.I when shift && !ctrlOrCmd:
                 Vm.JumpToInPointCommand.Execute(null);
                 e.Handled = true;
                 break;
-            case Key.O when shift:
+            case Key.O when shift && !ctrlOrCmd:
                 Vm.JumpToOutPointCommand.Execute(null);
                 e.Handled = true;
                 break;
-            case Key.I:
+            case Key.I when !ctrlOrCmd:
                 Vm.SetInPointCommand.Execute(null);
                 e.Handled = true;
                 break;
-            case Key.O:
+            case Key.O when !ctrlOrCmd:
                 Vm.SetOutPointCommand.Execute(null);
                 e.Handled = true;
                 break;
@@ -174,16 +231,12 @@ public partial class MainWindow : Window
                 Vm.AddSegmentAtPlayheadCommand.Execute(null);
                 e.Handled = true;
                 break;
-            case Key.M:
+            case Key.M when !ctrlOrCmd:
                 Vm.MergeWithNextCommand.Execute(null);
                 e.Handled = true;
                 break;
             case Key.C when !ctrlOrCmd:
                 Vm.AddChapterToSelectedCommand.Execute(null);
-                e.Handled = true;
-                break;
-            case Key.L:
-                Vm.ToggleLoopCommand.Execute(null);
                 e.Handled = true;
                 break;
             case Key.OemOpenBrackets:
@@ -194,38 +247,35 @@ public partial class MainWindow : Window
                 Vm.JumpNextNeedsReviewCommand.Execute(null);
                 e.Handled = true;
                 break;
-            case Key.D1:
-                Vm.SwitchStageCommand.Execute("Source");
-                e.Handled = true;
-                break;
-            case Key.D2:
-                Vm.SwitchStageCommand.Execute("Cut");
-                e.Handled = true;
-                break;
-            case Key.D3:
-                Vm.SwitchStageCommand.Execute("OutputSetup");
-                e.Handled = true;
-                break;
-            case Key.D4:
-                Vm.SwitchStageCommand.Execute("Output");
-                e.Handled = true;
-                break;
-            case Key.OemQuestion when shift:
-                Vm.ToggleShortcutsCommand.Execute(null);
-                e.Handled = true;
-                break;
         }
     }
 
     private void OnWindowKeyUp(object? sender, KeyEventArgs e)
     {
-        if (FocusManager?.GetFocusedElement() is TextBox)
+        if (Vm is null || !Vm.IsCutStage)
+            return;
+        var focused = FocusManager?.GetFocusedElement();
+        if (focused is TextBox or ComboBox or ComboBoxItem)
             return;
         if (e.Key is Key.Space or Key.Left or Key.Right or Key.Up or Key.Down
-            or Key.Home or Key.End or Key.K
+            or Key.Home or Key.End or Key.J or Key.K or Key.L or Key.Z or Key.E
             or Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract
-            or Key.I or Key.O or Key.S or Key.N or Key.M or Key.L)
+            or Key.I or Key.O or Key.S or Key.N or Key.M or Key.C)
             e.Handled = true;
+    }
+
+    private void OnOverlayBackdropPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (Vm is null || sender is not Border backdrop || !ReferenceEquals(e.Source, backdrop))
+            return;
+
+        if (ReferenceEquals(backdrop, ShortcutsBackdrop))
+            Vm.ShowShortcutsOverlay = false;
+        else if (ReferenceEquals(backdrop, DiagnosticsBackdrop))
+            Vm.ShowDiagnosticsOverlay = false;
+        else if (ReferenceEquals(backdrop, LicensesBackdrop))
+            Vm.ShowLicensesOverlay = false;
+        e.Handled = true;
     }
 
     private async void OnOpenVideoClick(object? sender, RoutedEventArgs e)

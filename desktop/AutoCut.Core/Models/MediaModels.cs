@@ -189,8 +189,12 @@ public sealed class SourceViewState
     public string ExportUnit { get; set; } = "segment";
 }
 
-public sealed class AudioStreamInfo
+public sealed class AudioStreamInfo : INotifyPropertyChanged
 {
+    private bool _enabled = true;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
     [JsonPropertyName("index")]
     public int Index { get; set; }
 
@@ -213,7 +217,33 @@ public sealed class AudioStreamInfo
     public int BitrateKbps { get; set; }
 
     [JsonPropertyName("enabled")]
-    public bool Enabled { get; set; } = true;
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            if (_enabled == value) return;
+            _enabled = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Enabled)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayLabel)));
+        }
+    }
+
+    [JsonIgnore]
+    public string DisplayLabel
+    {
+        get
+        {
+            var codec = string.IsNullOrWhiteSpace(CodecName) ? "AUDIO" : CodecName.ToUpperInvariant();
+            var ch = Channels > 0 ? $" {Channels}ch" : "";
+            var lang = !string.IsNullOrWhiteSpace(Language) && !Language.Equals("und", StringComparison.OrdinalIgnoreCase)
+                ? $" {Language}"
+                : "";
+            var br = BitrateKbps > 0 ? $" ({BitrateKbps}k)" : "";
+            var title = !string.IsNullOrWhiteSpace(Title) ? $" · {Title.Trim()}" : "";
+            return $"#{Index} {codec}{ch}{lang}{br}{title}";
+        }
+    }
 }
 
 public sealed class ParticipantRole
@@ -661,9 +691,69 @@ public sealed class ExportQueueItem : INotifyPropertyChanged
     [JsonPropertyName("mergeLabel")]
     public string MergeLabel { get; set; } = "";
 
+    private double _progressPercent;
+    private string _speedText = "";
+    private string _etaText = "";
+
     [JsonIgnore]
     public bool IsRunning => Status == ExportTaskStatus.Running;
+
+    [JsonIgnore]
+    public double ProgressPercent
+    {
+        get => _progressPercent;
+        set
+        {
+            var clamped = Math.Clamp(value, 0, 100);
+            if (Math.Abs(_progressPercent - clamped) < 0.05) return;
+            _progressPercent = clamped;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProgressPercent)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsProgressKnown)));
+        }
+    }
+
+    [JsonIgnore]
+    public string SpeedText
+    {
+        get => _speedText;
+        set
+        {
+            if (_speedText == value) return;
+            _speedText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SpeedText)));
+        }
+    }
+
+    [JsonIgnore]
+    public string EtaText
+    {
+        get => _etaText;
+        set
+        {
+            if (_etaText == value) return;
+            _etaText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EtaText)));
+        }
+    }
+
+    [JsonIgnore]
+    public bool IsProgressKnown => IsRunning && _progressPercent > 0;
+
+    [JsonIgnore]
+    public bool CanRetry => !IsRunning && Status is ExportTaskStatus.Failed or ExportTaskStatus.Cancelled or ExportTaskStatus.Interrupted;
+
+    [JsonIgnore]
+    public bool CanRemove => !IsRunning;
+
+    [JsonIgnore]
+    public bool CanCancel => IsRunning;
 }
+
+public sealed record ExportProgressUpdate(
+    double Percent,
+    string SpeedText,
+    double? EtaSeconds,
+    int? Frame);
 
 public sealed class SetlistEntry
 {

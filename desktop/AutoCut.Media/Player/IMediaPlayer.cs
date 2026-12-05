@@ -17,13 +17,15 @@ public interface IMediaPlayer : IDisposable
 
     event Action<double>? PositionChanged;
     event Action<bool>? PlaybackStateChanged;
+    event Action<PlayerCapabilities>? CapabilitiesChanged;
 
     void AttachWindowHandle(nint nativeHandle);
-    void LoadFile(string path);
+    void LoadFile(string path, double startSeconds = 0);
     void Play();
     void Pause();
     void TogglePlayPause();
     void SeekSeconds(double seconds);
+    void SeekKeyframe(int direction, IReadOnlyList<double>? keyframeSeconds = null);
     void StepFrames(int delta);
     void SetAudioTrack(int mpvTrackId);
     void SetLoopRange(double? startSeconds, double? endSeconds);

@@ -46,10 +46,10 @@
             <TextBlock Text="{Binding ActiveSource.DisplayName, FallbackValue=''}" FontWeight="SemiBold" FontSize="11.5"
                        MaxWidth="360" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             <ComboBox ItemsSource="{Binding ActiveAudioStreams}" SelectedItem="{Binding SelectedPreviewAudioTrack}"
-                      MinWidth="128" MaxWidth="196" FontSize="11" Padding="6,2" VerticalAlignment="Center">
+                      MinWidth="156" MaxWidth="240" FontSize="11" Padding="6,2" VerticalAlignment="Center">
               <ComboBox.ItemTemplate>
                 <DataTemplate x:DataType="models:AudioStreamInfo">
-                  <TextBlock Text="{Binding CodecName}" FontSize="11" Classes="MonoTimecode" />
+                  <TextBlock Text="{Binding DisplayLabel}" FontSize="11" Classes="MonoTimecode" />
                 </DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
@@ -193,7 +193,9 @@
             <Border Grid.Column="1" Background="{DynamicResource ViewportBgBrush}" CornerRadius="6" ClipToBounds="True"
                     BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
               <Grid>
-                <controls:MpvVideoSurface x:Name="VideoSurface" IsVisible="{Binding ShouldShowNativeVideoHost}" />
+                <controls:MpvVideoSurface x:Name="VideoSurface"
+                                          IsVisible="{Binding ShouldShowNativeVideoHost}"
+                                          IsRenderingSuspended="{Binding !IsCutStage}" />
                 <Image Source="{Binding CurrentFrameBitmap}" Stretch="Uniform"
                        IsVisible="{Binding ShowFallbackFrameImage}" IsHitTestVisible="False" />
 

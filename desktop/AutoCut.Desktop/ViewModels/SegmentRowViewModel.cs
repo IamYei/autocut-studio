@@ -45,6 +45,7 @@ public sealed partial class SegmentRowViewModel : ObservableObject
     [ObservableProperty] private double _padAfterSeconds;
     [ObservableProperty] private string _relatedStageId;
     [ObservableProperty] private string _renderedFileName = "";
+    [ObservableProperty] private bool _hasNameConflict;
 
     public ObservableCollection<ChapterItem> Chapters { get; }
     public ObservableCollection<ParticipantRole> Roles { get; }

@@ -104,7 +104,8 @@
       <views:OutputSetupStageView IsVisible="{Binding IsExportStage}" />
 
       <!-- MODAL: KEYBOARD SHORTCUTS -->
-      <Border IsVisible="{Binding ShowShortcutsOverlay}" Background="#A0000000" ZIndex="50">
+      <Border x:Name="ShortcutsBackdrop" IsVisible="{Binding ShowShortcutsOverlay}" Background="#A0000000" ZIndex="50"
+              PointerPressed="OnOverlayBackdropPointerPressed">
         <Border Classes="StudioCard" Width="600" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
           <StackPanel Spacing="12">
             <Grid ColumnDefinitions="*,Auto">
@@ -129,7 +130,8 @@
       </Border>
 
       <!-- MODAL: ENVIRONMENT & MIRROR DOWNLOADER -->
-      <Border IsVisible="{Binding ShowDiagnosticsOverlay}" Background="#A0000000" ZIndex="55">
+      <Border x:Name="DiagnosticsBackdrop" IsVisible="{Binding ShowDiagnosticsOverlay}" Background="#A0000000" ZIndex="55"
+              PointerPressed="OnOverlayBackdropPointerPressed">
         <Border Classes="StudioCard" Width="740" MaxHeight="680" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
           <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="10">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
@@ -190,7 +192,8 @@
       </Border>
 
       <!-- MODAL: LICENSES -->
-      <Border IsVisible="{Binding ShowLicensesOverlay}" Background="#A0000000" ZIndex="60">
+      <Border x:Name="LicensesBackdrop" IsVisible="{Binding ShowLicensesOverlay}" Background="#A0000000" ZIndex="60"
+              PointerPressed="OnOverlayBackdropPointerPressed">
         <Border Classes="StudioCard" Width="640" MaxHeight="580" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
           <Grid RowDefinitions="Auto,*" RowSpacing="12">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">

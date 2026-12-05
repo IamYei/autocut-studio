@@ -175,4 +175,48 @@ public sealed class NamingAndEditionTests
             if (File.Exists(tmp + ".bak")) File.Delete(tmp + ".bak");
         }
     }
+
+    [Fact]
+    public void AppSettingsStorageRoundTripsWithoutBomAndToleratesBomInput()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"autocut-settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            var settings = new AppSettings
+            {
+                IsDarkTheme = false,
+                LanguageCode = "en-US",
+                PythonExecutablePath = "/usr/local/bin/python3",
+                PipMirrorUrl = "https://pypi.tuna.tsinghua.edu.cn/simple",
+                DefaultOutputDirectory = "/tmp/out",
+                DefaultProgramPreset = "inkigayo",
+                DefaultContainer = "mp4",
+                DefaultVideoCodec = "h264",
+                DefaultAudioCodec = "aac",
+                IsMetadataDrawerOpen = true,
+                LeftRailWidth = 280,
+                TimelineHeight = 148
+            };
+            AppSettingsStorage.Save(settings, tmp);
+            var bytes = File.ReadAllBytes(tmp);
+            Assert.False(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF);
+
+            var loaded = AppSettingsStorage.Load(tmp);
+            Assert.False(loaded.IsDarkTheme);
+            Assert.Equal("en-US", loaded.LanguageCode);
+            Assert.Equal("inkigayo", loaded.DefaultProgramPreset);
+            Assert.Equal(280, loaded.LeftRailWidth);
+            Assert.Equal(148, loaded.TimelineHeight);
+
+            // Simulate BOM-prefixed settings file
+            var withBom = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(bytes).ToArray();
+            File.WriteAllBytes(tmp, withBom);
+            var loadedBom = AppSettingsStorage.Load(tmp);
+            Assert.Equal("en-US", loadedBom.LanguageCode);
+        }
+        finally
+        {
+            if (File.Exists(tmp)) File.Delete(tmp);
+        }
+    }
 }

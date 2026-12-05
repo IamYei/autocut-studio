@@ -68,6 +68,7 @@ public sealed class ExportQueueService
 
         try
         {
+            var reviewedCache = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var item in queue)
             {
                 if (item.Status is not (ExportTaskStatus.Queued or ExportTaskStatus.Interrupted))
@@ -80,7 +81,7 @@ public sealed class ExportQueueService
                     continue;
                 }
 
-                await ExecuteSingleItemAsync(project, item, ct);
+                await ExecuteSingleItemAsync(project, item, reviewedCache, ct);
                 persistProject();
             }
         }
@@ -104,7 +105,27 @@ public sealed class ExportQueueService
         await RunPendingAsync(project, [item], persistProject);
     }
 
-    private async Task ExecuteSingleItemAsync(ProjectDocument project, ExportQueueItem item, CancellationToken ct)
+    public async Task RetryFailedAsync(ProjectDocument project, IReadOnlyList<ExportQueueItem> failedItems, Action persistProject)
+    {
+        if (failedItems.Count == 0)
+            return;
+        foreach (var item in failedItems)
+        {
+            if (item.Status is ExportTaskStatus.Failed or ExportTaskStatus.Cancelled or ExportTaskStatus.Interrupted)
+            {
+                item.Status = ExportTaskStatus.Queued;
+                item.ErrorMessage = null;
+                ItemUpdated?.Invoke(item);
+            }
+        }
+        await RunPendingAsync(project, failedItems, persistProject);
+    }
+
+    private async Task ExecuteSingleItemAsync(
+        ProjectDocument project,
+        ExportQueueItem item,
+        Dictionary<string, string> reviewedCache,
+        CancellationToken ct)
     {
         var source = project.Sources.FirstOrDefault(s => s.Id == item.SourceId);
         if (source is null)
@@ -125,13 +146,31 @@ public sealed class ExportQueueService
 
         item.Status = ExportTaskStatus.Running;
         item.ErrorMessage = null;
+        item.ProgressPercent = 0;
+        item.SpeedText = "";
+        item.EtaText = "";
         ItemUpdated?.Invoke(item);
 
         var sw = Stopwatch.StartNew();
         try
         {
-            var reviewedPath = await _sidecar.ReviewAndSaveAsync(
-                source.FilePath, source.WorkspaceDir, source.Segments, source.BroadcastPrefix, source.VideoStreamIndex, ct);
+            if (!reviewedCache.TryGetValue(source.Id, out var reviewedPath) || !File.Exists(reviewedPath))
+            {
+                reviewedPath = await _sidecar.ReviewAndSaveAsync(
+                    source.FilePath, source.WorkspaceDir, source.Segments, source.BroadcastPrefix, source.VideoStreamIndex, ct);
+                reviewedCache[source.Id] = reviewedPath;
+            }
+
+            void HandleExportProgress(ExportProgressUpdate upd)
+            {
+                item.ProgressPercent = upd.Percent;
+                item.SpeedText = upd.SpeedText;
+                item.EtaText = upd.EtaSeconds is { } eta && double.IsFinite(eta) && eta >= 0
+                    ? TimeSpan.FromSeconds(Math.Clamp(eta, 0, 86400)).ToString(@"mm\:ss")
+                    : "";
+                if (upd.Frame is { } fr && fr > 0)
+                    item.DecodedFrames = fr;
+            }
 
             var outDir = Path.GetDirectoryName(item.OutputPath) ?? project.OutputDirectory;
             if (item.IsMerged && item.MergedClipIds.Count > 0)
@@ -155,6 +194,7 @@ public sealed class ExportQueueService
                     item.CollageTheme,
                     source.VideoStreamIndex,
                     item.Container,
+                    HandleExportProgress,
                     ct);
 
                 var root = result.RootElement;
@@ -187,6 +227,7 @@ public sealed class ExportQueueService
                     item.CollageTheme,
                     source.VideoStreamIndex,
                     item.Container,
+                    HandleExportProgress,
                     ct);
 
                 var outputs = result.RootElement.GetProperty("outputs");
@@ -207,6 +248,8 @@ public sealed class ExportQueueService
             }
 
             item.Status = ExportTaskStatus.Completed;
+            item.ProgressPercent = 100;
+            item.EtaText = "";
         }
         catch (OperationCanceledException)
         {
