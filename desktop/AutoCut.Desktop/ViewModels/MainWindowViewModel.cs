@@ -475,8 +475,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(AudioTechSummary));
     }
 
-    partial void OnActiveSourceNoAudioChanged(bool value) => OnPropertyChanged(nameof(AudioTechSummary));
-
     partial void OnAnalysisProgressPercentChanged(double value) => OnPropertyChanged(nameof(AnalysisPercentText));
     partial void OnAnalysisAccelBadgeChanged(string value) => OnPropertyChanged(nameof(HasAnalysisAccel));
     partial void OnLiveDiscoveredCountChanged(int value) => OnPropertyChanged(nameof(HasLiveDiscoveredSegments));
@@ -621,6 +619,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (ActiveSource is not null)
             ActiveSource.NoAudio = value;
+        OnPropertyChanged(nameof(AudioTechSummary));
     }
 
     partial void OnCurrentFrameChanged(int value)
