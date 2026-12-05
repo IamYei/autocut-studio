@@ -43,7 +43,8 @@
                     Command="{Binding SwitchStageCommand}" CommandParameter="OutputSetup">
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Loc[Stage.OutputSetup]}" />
-                <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource AccentEmeraldBrush}"
+                <Border Width="7" Height="7" CornerRadius="3.5" Classes="PulseDot"
+                        Background="{DynamicResource AccentEmeraldBrush}"
                         IsVisible="{Binding HasQueuedOrRunningJobs}" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
@@ -91,8 +92,13 @@
       </Grid>
     </Border>
 
-    <!-- MAIN WORKSPACE (UNIFIED 3-STAGE FLOW) -->
-    <Grid Grid.Row="1">
+    <!-- MAIN WORKSPACE (UNIFIED 3-STAGE FLOW WITH FLUID TRANSITION) -->
+    <Grid x:Name="WorkspaceHost" Grid.Row="1">
+      <Grid.Transitions>
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        </Transitions>
+      </Grid.Transitions>
       <views:SourceStageView IsVisible="{Binding IsSourceStage}" />
       <views:CutStageView IsVisible="{Binding IsCutStage}" />
       <views:OutputSetupStageView IsVisible="{Binding IsExportStage}" />
@@ -217,7 +223,7 @@
     <Border Grid.Row="2" Background="{DynamicResource BgSubtleBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
             Padding="12,0">
-      <Grid ColumnDefinitions="*,Auto">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource AccentEmeraldBrush}" IsVisible="{Binding !IsBusy}" />
           <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="44" Height="3.5" />
@@ -225,7 +231,11 @@
                      TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusBanner}" />
         </StackPanel>
 
-        <Button Grid.Column="1" Classes="StudioTool" Padding="6,1" FontSize="10"
+        <TextBlock Grid.Column="1" Text="{Binding AutoSaveStatusText}" Classes="MonoTimecode" FontSize="10.5"
+                   Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
+                   IsVisible="{Binding AutoSaveStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <Button Grid.Column="2" Classes="StudioTool" Padding="6,1" FontSize="10"
                 IsVisible="{Binding HasLastError}" Command="{Binding ToggleDiagnosticsCommand}"
                 Content="{Binding Loc[Env.ViewDetails]}" />
       </Grid>

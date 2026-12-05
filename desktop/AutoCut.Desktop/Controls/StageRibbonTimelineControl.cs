@@ -62,7 +62,9 @@ public sealed class StageRibbonTimelineControl : Control
     private static readonly SolidColorBrush EvidenceBrush = new(Color.Parse("#E5A00D"), 0.90);
     private static readonly SolidColorBrush ChapterBrush = new(Color.Parse("#E0F2FE"), 0.85);
     private static readonly SolidColorBrush PlayheadBrush = new(Color.Parse("#EF4444"));
+    private static readonly SolidColorBrush PlayheadGlowBrush = new(Color.Parse("#EF4444"), 0.24);
     private static readonly SolidColorBrush ScrollThumbBrush = new(Color.Parse("#64748B"), 0.55);
+    private static readonly Pen PlayheadGlowPen = new(PlayheadGlowBrush, 4.5);
     private static readonly Pen PlayheadPen = new(PlayheadBrush, 1.8);
     private static readonly Typeface MonoType = new(FontFamily.Default, FontStyle.Normal, FontWeight.Medium);
     private static readonly Typeface SansBoldType = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
@@ -71,7 +73,9 @@ public sealed class StageRibbonTimelineControl : Control
     private enum DragMode { None, Scrub, TrimStart, TrimEnd }
 
     private DragMode _dragMode;
+    private DragMode _hoveredEdge;
     private string? _trimSegmentId;
+    private string? _hoveredSegmentId;
     private double _viewStartRatio;
     private bool _suppressPanFollow;
 
@@ -319,13 +323,14 @@ public sealed class StageRibbonTimelineControl : Control
                 var segW = Math.Max(2, x2 - x1);
                 var baseColor = KindColor(seg.Kind);
                 var isSelected = string.Equals(seg.Id, SelectedSegmentId, StringComparison.Ordinal);
+                var isHovered = string.Equals(seg.Id, _hoveredSegmentId, StringComparison.Ordinal);
                 var isKept = exportIds is not null
                     ? exportIds.Contains(seg.Id ?? "")
                     : seg.Kind is not ("unclassified" or "ad");
 
                 var fillOpacity = isLight
-                    ? (!isKept ? 0.11 : (isSelected ? 0.36 : 0.24))
-                    : (!isKept ? 0.23 : (isSelected ? 0.92 : 0.72));
+                    ? (!isKept ? 0.11 : (isSelected ? 0.36 : (isHovered ? 0.31 : 0.24)))
+                    : (!isKept ? 0.24 : (isSelected ? 0.92 : (isHovered ? 0.82 : 0.70)));
                 var fill = new SolidColorBrush(baseColor, fillOpacity);
                 var rect = new Rect(x1 + 0.5, ribbonTop, Math.Max(1, segW - 1), ribbonH);
                 ctx.FillRectangle(fill, rect, 4);
@@ -339,17 +344,28 @@ public sealed class StageRibbonTimelineControl : Control
 
                 if (isLight && !isSelected)
                     ctx.DrawRectangle(null, new Pen(new SolidColorBrush(baseColor, isKept ? 0.50 : 0.25), 1), rect, 4, 4);
+                else if (isHovered && !isSelected)
+                    ctx.DrawRectangle(null, new Pen(new SolidColorBrush(Colors.White, 0.35), 1), rect, 4, 4);
                 if (isSelected)
                 {
                     ctx.DrawRectangle(null, selectedPen, rect, 4, 4);
-                    // Direct trim grip hints on left/right borders when wide enough
+                    // Direct trim grip hints on left/right borders when wide enough (glow when hovered)
                     if (segW >= 18)
                     {
                         IBrush gripBrush = isLight ? LightLabelTextBrush : Brushes.White;
+                        var activeGlow = new SolidColorBrush(Color.Parse("#60A5FA"));
                         if (seg.StartFrame > 0 && seg.StartFrame >= viewStartF)
-                            ctx.FillRectangle(gripBrush, new Rect(x1 + 2, ribbonTop + ribbonH * 0.28, 2, ribbonH * 0.44), 1);
+                        {
+                            var activeStart = _dragMode == DragMode.TrimStart || _hoveredEdge == DragMode.TrimStart;
+                            ctx.FillRectangle(activeStart ? activeGlow : gripBrush,
+                                new Rect(x1 + 2, ribbonTop + ribbonH * 0.24, activeStart ? 3.5 : 2, ribbonH * 0.52), 1);
+                        }
                         if (seg.EndFrame < totalFrames && seg.EndFrame <= viewEndF)
-                            ctx.FillRectangle(gripBrush, new Rect(x2 - 4, ribbonTop + ribbonH * 0.28, 2, ribbonH * 0.44), 1);
+                        {
+                            var activeEnd = _dragMode == DragMode.TrimEnd || _hoveredEdge == DragMode.TrimEnd;
+                            ctx.FillRectangle(activeEnd ? activeGlow : gripBrush,
+                                new Rect(x2 - (activeEnd ? 5.5 : 4), ribbonTop + ribbonH * 0.24, activeEnd ? 3.5 : 2, ribbonH * 0.52), 1);
+                        }
                     }
                 }
 
@@ -380,13 +396,14 @@ public sealed class StageRibbonTimelineControl : Control
             }
         }
 
-        // 5. Broadcast Playhead
+        // 5. Broadcast Playhead with soft glow halo
         if (CurrentFrame >= viewStartF - 2 && CurrentFrame <= viewEndF + 2)
         {
             var playX = Math.Clamp(FrameToX(CurrentFrame, w, viewStartF, viewSpanF), 0, w);
+            ctx.DrawLine(PlayheadGlowPen, new Point(playX, 0), new Point(playX, h));
             ctx.DrawLine(PlayheadPen, new Point(playX, 0), new Point(playX, h));
             var head = new PolylineGeometry(
-                [new Point(playX - 6, 0), new Point(playX + 6, 0), new Point(playX, 9)],
+                [new Point(playX - 6.5, 0), new Point(playX + 6.5, 0), new Point(playX, 10)],
                 isFilled: true);
             ctx.DrawGeometry(PlayheadBrush, null, head);
         }
@@ -464,6 +481,30 @@ public sealed class StageRibbonTimelineControl : Control
 
         var hoverEdge = HitTestSelectedEdge(pt, totalFrames, viewStartF, viewSpanF);
         Cursor = hoverEdge != DragMode.None ? ResizeWestEastCursor : Cursor.Default;
+
+        string? hoveredSeg = null;
+        if (Segments is { Count: > 0 } && Bounds.Width > 1)
+        {
+            var hoverFrame = XToFrame(pt.X, Bounds.Width, totalFrames, viewStartF, viewSpanF);
+            hoveredSeg = Segments.FirstOrDefault(s => hoverFrame >= s.StartFrame && hoverFrame < s.EndFrame)?.Id;
+        }
+        if (hoverEdge != _hoveredEdge || !string.Equals(hoveredSeg, _hoveredSegmentId, StringComparison.Ordinal))
+        {
+            _hoveredEdge = hoverEdge;
+            _hoveredSegmentId = hoveredSeg;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        if (_hoveredSegmentId is not null || _hoveredEdge != DragMode.None)
+        {
+            _hoveredSegmentId = null;
+            _hoveredEdge = DragMode.None;
+            InvalidateVisual();
+        }
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)

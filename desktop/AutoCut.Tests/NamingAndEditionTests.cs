@@ -163,6 +163,11 @@ public sealed class NamingAndEditionTests
             Assert.Equal("auto", loaded.OutputContainer);
             Assert.Equal("에스파", loaded.Sources[0].Segments[0].ArtistAliases);
             Assert.Equal("KBS2", loaded.Sources[0].Segments[0].CustomMetadata["NETWORK"]);
+
+            // Verify DefaultAutoSavePath and UTF-8 no-BOM serialization
+            Assert.EndsWith("autosave-session.autocutproj", ProjectStorage.DefaultAutoSavePath);
+            var rawBytes = File.ReadAllBytes(tmp);
+            Assert.False(rawBytes.Length >= 3 && rawBytes[0] == 0xEF && rawBytes[1] == 0xBB && rawBytes[2] == 0xBF);
         }
         finally
         {

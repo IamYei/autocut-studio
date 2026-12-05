@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -28,7 +29,24 @@ public sealed class MpvVideoSurface : Control
     private bool _hasFrame;
     private Thread? _renderThread;
 
+    public event Action? SurfaceClicked;
+
+    public MpvVideoSurface()
+    {
+        Cursor = new Cursor(StandardCursorType.Hand);
+    }
+
     public bool HasFrame => _hasFrame;
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            SurfaceClicked?.Invoke();
+            e.Handled = true;
+        }
+    }
 
     public void AttachPlayer(LibMpvPlayer? player)
     {

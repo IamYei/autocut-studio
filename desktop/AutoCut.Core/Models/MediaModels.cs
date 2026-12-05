@@ -135,6 +135,15 @@ public sealed class EventSource
     [JsonPropertyName("videoCodecName")]
     public string VideoCodecName { get; set; } = "";
 
+    [JsonPropertyName("videoFps")]
+    public double VideoFps { get; set; }
+
+    [JsonPropertyName("videoBitrateKbps")]
+    public int VideoBitrateKbps { get; set; }
+
+    [JsonPropertyName("audioBitrateKbps")]
+    public int AudioBitrateKbps { get; set; }
+
     [JsonPropertyName("fieldOrder")]
     public string FieldOrder { get; set; } = "progressive";
 
@@ -199,6 +208,9 @@ public sealed class AudioStreamInfo
 
     [JsonPropertyName("title")]
     public string Title { get; set; } = "";
+
+    [JsonPropertyName("bitrateKbps")]
+    public int BitrateKbps { get; set; }
 
     [JsonPropertyName("enabled")]
     public bool Enabled { get; set; } = true;
@@ -648,6 +660,9 @@ public sealed class ExportQueueItem : INotifyPropertyChanged
 
     [JsonPropertyName("mergeLabel")]
     public string MergeLabel { get; set; } = "";
+
+    [JsonIgnore]
+    public bool IsRunning => Status == ExportTaskStatus.Running;
 }
 
 public sealed class SetlistEntry

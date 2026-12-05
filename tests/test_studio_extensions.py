@@ -506,6 +506,83 @@ class StudioExtensionsTests(unittest.TestCase):
         ]
         self.assertEqual(_split_inkigayo_card_lines(inki_boxes), ("King's Way", "앰퍼샌드원 (AMPERS&ONE)"))
 
+    def test_face_guided_opening_ending_and_complete_gap_classification(self) -> None:
+        import numpy as np
+        from autocut.media import FrameIndex
+        from autocut.universal import _classify_inter_stage_gaps, _extend_stage_edges_with_faces
+
+        # Synthetic 6 keyframes across a 400s broadcast
+        kf_dir = self.root / "face-kfs"
+        kf_dir.mkdir(exist_ok=True)
+        kf_secs = list(range(0, 360, 2))
+        kf_map = {}
+        idol_img = self.root / "kf_idol.jpg"
+        mc_img = self.root / "kf_mc.jpg"
+        Image.new("RGB", (160, 90), (220, 220, 220)).save(idol_img)
+        Image.new("RGB", (160, 90), (30, 30, 30)).save(mc_img)
+        for s in kf_secs:
+            kf_map[s] = idol_img if (36 <= s <= 150 or 250 <= s <= 350 or 10 <= s <= 28) else mc_img
+
+        kf_feats = np.zeros((len(kf_secs), 192), dtype=np.float32)
+        kf_feats[:, 0] = 1.0
+
+        # Scores: music during 40..150 (stage-01 + ending fairy 144..150),
+        # speech/applause during 180..210 (MC), 250..300 (Award), singing during 305..350 (Encore)
+        rows = []
+        for t in range(0, 360):
+            if 40 <= t <= 150 or 305 <= t <= 350:
+                rows.append([float(t), 0.85, 0.08, 0.80, 0.10])
+            elif 180 <= t <= 210 or 250 <= t <= 300:
+                rows.append([float(t), 0.15, 0.68, 0.05, 0.45])
+            else:
+                rows.append([float(t), 0.20, 0.10, 0.05, 0.10])
+        scores = np.array(rows, dtype=np.float64)
+
+        idol_vec = np.zeros(160, dtype=np.float32)
+        idol_vec[0] = 1.0
+        mc_vec = np.zeros(160, dtype=np.float32)
+        mc_vec[1] = 1.0
+
+        stages = [{
+            "id": "stage-01", "card_first": 50.0, "card_last": 120.0,
+            "approx_start": 44.0, "approx_end": 140.0,
+            "artist": "IVE", "title": "HEYA",
+        }]
+        speech_spans = [(180.0, 210.0)]
+
+        with mock.patch(
+            "autocut.universal._extract_frame_faces",
+            side_effect=lambda img: [idol_vec] if float(img.mean()) > 120.0 else [mc_vec],
+        ):
+            _extend_stage_edges_with_faces(stages, kf_map, kf_secs, kf_feats, scores, speech_spans, 360.0)
+            self.assertLessEqual(stages[0]["approx_start"], 38.0)
+            self.assertGreaterEqual(stages[0]["approx_end"], 148.0)
+
+        idx = FrameIndex(
+            media={"path": "demo.mkv"}, video={"index": 0, "time_base": "1/1000", "source_origin": 0.0},
+            audio=[], pts=[i * 40 for i in range(9000)], keyframes=[], end_pts=360000,
+        )
+        stage_cands = [{
+            "id": "stage-01", "kind": "stage", "artist": "IVE", "title": "HEYA",
+            "suggested_start_frame": idx.frame_at(40.0), "suggested_end_frame": idx.frame_at(150.0),
+        }]
+        parsed = {15: (None, "COMEBACK VCR", [{"text": "COMEBACK NEXT IVE"}]), 260: (None, "1위 수상", [{"text": "1위 후보 IVE"}])}
+        scene_preds = {}
+        stage_galleries = {0: [idol_vec]}
+        gaps = _classify_inter_stage_gaps(
+            self.source, idx, stage_cands, scores, kf_map, parsed, scene_preds,
+            {s: ([idol_vec] if (10 <= s <= 36 or 250 <= s <= 350) else [mc_vec]) for s in kf_secs},
+            stage_galleries, [mc_vec], [(250.0, 300.0)], preset="weekly-music",
+        )
+        kinds = [g["kind"] for g in gaps]
+        self.assertIn("vcr", kinds)
+        self.assertIn("award", kinds)
+        self.assertIn("encore", kinds)
+        award_item = next(g for g in gaps if g["kind"] == "award")
+        self.assertEqual(award_item["related_stage_id"], "stage-01")
+        encore_item = next(g for g in gaps if g["kind"] == "encore")
+        self.assertEqual(encore_item["related_stage_id"], "stage-01")
+
 
 if __name__ == "__main__":
     unittest.main()

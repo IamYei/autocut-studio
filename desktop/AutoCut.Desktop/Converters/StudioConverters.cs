@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia.Data.Converters;
 using Avalonia.Media;
 using AutoCut.Core.Models;
+using AutoCut.Desktop.Localization;
 
 namespace AutoCut.Desktop.Converters;
 
@@ -74,9 +75,27 @@ public sealed class CollectionCountGtZeroConverter : IValueConverter
         => value switch
         {
             int count => count > 0,
+            long l => l > 0,
+            double d => double.IsFinite(d) && d > 0,
             System.Collections.ICollection col => col.Count > 0,
             _ => false
         };
+
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
+
+public sealed class LocalizedCodeConverter : IValueConverter
+{
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        var key = value?.ToString();
+        if (string.IsNullOrWhiteSpace(key))
+            return "";
+        var enumKey = $"Enum.{key}";
+        var translated = LocalizationService.Instance[enumKey];
+        return string.Equals(translated, enumKey, StringComparison.Ordinal) ? key : translated;
+    }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();

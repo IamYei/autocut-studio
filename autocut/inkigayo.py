@@ -615,16 +615,17 @@ def analyze_inkigayo(
     if winner:
         board, banner = winner
         labels = sorted(reads.get(len(jobs) - 1, []), key=lambda line: line.get("y", 0), reverse=True)
-        lead = np.flatnonzero((times >= board - 18) & (times <= board) & (speech >= (.27 if portable else .55)))
-        target = float(times[lead[0]]) - 1 if len(lead) else board
-        edge = content_boundary(source, index, target - 2.5, target + 2.5, target)
-        award_start = edge["frame"] if edge else None
-        # The transition can set an award out-point even without enough singing to classify an encore.
+        min_award_start = (candidates[-1]["title_card"][0] + 45.0) if candidates else 0.0
+        lead = np.flatnonzero((times >= max(min_award_start, board - 45)) & (times <= board) & (speech >= (.24 if portable else .45)))
+        target = float(times[lead[0]]) - 1 if len(lead) else max(min_award_start, board - 8.0)
+        edge = content_boundary(source, index, max(0.0, target - 2.5), target + 2.5, target)
+        award_start = edge["frame"] if edge else index.frame_at(max(0.0, target))
+        # Require at least +12s past banner so trophy fanfare does not truncate winner acceptance speech.
         transitions = [position for position in range(1, len(times))
-                       if banner + 3 <= times[position] <= min(index.duration - 6, banner + 95)
-                       and speech[max(0, position - 3):position].mean() > .55
+                       if banner + 12 <= times[position] <= min(index.duration - 6, banner + 110)
+                       and speech[max(0, position - 3):position].mean() > .50
                        and speech[position:position+3].mean() < .28
-                       and soundtrack[position:position+3].mean() > .46]
+                       and soundtrack[position:position+3].mean() > .44]
         award_end = None
         if transitions:
             target = float(times[transitions[0]])
@@ -634,22 +635,44 @@ def analyze_inkigayo(
             edge = content_boundary(source, index, target - 1.5, target + 3, target)
             if edge:
                 award_end = edge["frame"]
-        winner_name = labels[-1]["text"] if len(labels) >= 2 else None
+        winner_name = labels[-1]["text"] if len(labels) >= 2 else (labels[0]["text"] if len(labels) == 1 else None)
         winner_song = labels[0]["text"] if len(labels) >= 2 else None
-        award = {
-            "id": "award-01", "kind": "award", "title": "1위 수상", "artist": winner_name,
-            "suggested_start_frame": award_start,
-            "suggested_end_frame": award_end,
-            "winner_overlay_seconds": banner,
-        }
+        related_id = None
+        if winner_name or winner_song:
+            wn_norm = (winner_name or "").casefold()
+            ws_norm = (winner_song or "").casefold()
+            for st_cand in candidates:
+                sa = (st_cand.get("artist") or "").casefold()
+                st_title = (st_cand.get("title") or "").casefold()
+                if (wn_norm and sa and (wn_norm in sa or sa in wn_norm)) or (ws_norm and st_title and (ws_norm in st_title or st_title in ws_norm)):
+                    related_id = st_cand["id"]
+                    break
         singing_transition = encore_audio_transition(sound, banner, index.duration, minimum_vocals=.20 if portable else .28)
         if award_end is not None and singing_transition is not None:
             singing_at = float(times[singing_transition])
             if abs(index.seconds(award_end) - singing_at) <= (5.25 if portable else 3):
                 encore = detect_encore(source, index, sound, award_end, winner_name, winner_song)
+                encore["related_stage_id"] = related_id
                 emit(progress, "boundaries", "running", clip_id=encore["id"], audio_seconds=singing_at,
                      start_frame=award_end, end_frame=encore["suggested_end_frame"],
                      source_ends_during_clip=encore["source_ends_during_clip"])
+        if award_end is None:
+            tail_speech = np.flatnonzero((times >= banner) & ((speech >= 0.25) | (crowd >= 0.30)))
+            if len(tail_speech):
+                end_target = min(index.duration, float(times[tail_speech[-1]]) + 2.5)
+                edge = content_boundary(source, index, max(float(banner), end_target - 3.0), min(index.duration, end_target + 2.0), end_target)
+                award_end = edge["frame"] if edge else index.frame_at(end_target)
+            else:
+                award_end = len(index.pts)
+            if award_start is not None and award_end <= award_start:
+                award_end = len(index.pts)
+        award = {
+            "id": "award-01", "kind": "award", "title": "1위 수상", "artist": winner_name,
+            "related_stage_id": related_id,
+            "suggested_start_frame": award_start,
+            "suggested_end_frame": award_end,
+            "winner_overlay_seconds": banner,
+        }
 
     stages = [item for item in candidates if item["kind"] == "stage"]
     matcher = StudioMatcher(frames)

@@ -13,6 +13,7 @@
       <conv:TaskStatusToBrushConverter x:Key="TaskStatusToBrush" />
       <conv:StringNotEmptyConverter x:Key="StringNotEmpty" />
       <conv:CollectionCountGtZeroConverter x:Key="CountGtZero" />
+      <conv:LocalizedCodeConverter x:Key="LocCode" />
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>

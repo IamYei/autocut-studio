@@ -38,7 +38,7 @@ public partial class App : Application
                     {
                         vm.StatusBanner = args.Exception is OperationCanceledException
                             ? LocalizationService.Instance["Status.Cancelled"]
-                            : $"Handled UI error: {args.Exception.Message}";
+                            : LocalizationService.Instance.F("Status.UiHandledError", args.Exception.Message);
                     }
                     catch { }
                 };
@@ -46,6 +46,7 @@ public partial class App : Application
 
             if (Program.IsSmokeTest)
             {
+                vm.SuppressAutoSave = true;
                 win.Opened += (_, _) =>
                 {
                     Dispatcher.UIThread.Post(async () =>
@@ -112,6 +113,7 @@ public partial class App : Application
             {
                 win.Opened += (_, _) =>
                 {
+                    vm.TryRestoreAutoSaveOnStartup();
                     _ = vm.CheckEnvironmentAsync();
                 };
             }

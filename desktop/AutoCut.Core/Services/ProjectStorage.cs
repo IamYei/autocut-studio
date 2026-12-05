@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AutoCut.Core.Models;
@@ -20,6 +21,15 @@ public sealed partial class AutoCutJsonContext : JsonSerializerContext;
 
 public static class ProjectStorage
 {
+    public static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    public static string DefaultAutoSavePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "AutoCutStudio",
+        "autosave-session.autocutproj");
+
+    public static bool HasAutoSaveSession => File.Exists(DefaultAutoSavePath);
+
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -42,7 +52,7 @@ public static class ProjectStorage
 
         var temp = filePath + ".tmp";
         var json = JsonSerializer.Serialize(project, AutoCutJsonContext.Default.ProjectDocument);
-        File.WriteAllText(temp, json);
+        File.WriteAllText(temp, json, Utf8NoBom);
         File.Move(temp, filePath, overwrite: true);
     }
 

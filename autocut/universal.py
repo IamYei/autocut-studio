@@ -14,6 +14,7 @@ import sys
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
+from functools import lru_cache
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -168,7 +169,8 @@ def _split_long_music_span(
         return [span]
 
     times = scores[:, 0]
-    music = np.maximum(scores[:, 1], scores[:, 3])
+    singing = scores[:, 3]
+    music = np.maximum(scores[:, 1], singing)
     speech = scores[:, 2]
     applause = scores[:, 4]
 
@@ -209,7 +211,8 @@ def _audio_windows_from_scores(
     if scores.size == 0:
         return [], [], []
     times = scores[:, 0]
-    music = np.maximum(scores[:, 1], scores[:, 3])
+    singing = scores[:, 3]
+    music = np.maximum(scores[:, 1], singing)
     speech = scores[:, 2]
     applause = scores[:, 4]
 
@@ -220,7 +223,7 @@ def _audio_windows_from_scores(
 
     for mask, target, merge_gap, min_dur in (
         ((music >= 0.40) & (music >= speech - 0.08) & (speech < 0.48), music_spans, 3.0, min_stage_seconds),
-        ((speech >= 0.40) & (music < 0.32), speech_spans, 3.5, min_mc_seconds),
+        ((speech >= 0.28) & (speech >= music * 0.55) & (singing < 0.45), speech_spans, 4.0, min_mc_seconds),
         ((applause >= 0.35), applause_spans, 2.5, 1.5),
     ):
         raw: list[tuple[float, float]] = []
@@ -934,6 +937,514 @@ def _locate_xray_stage_edges(
     return resolved
 
 
+@lru_cache(maxsize=2)
+def _load_face_cascade() -> cv2.CascadeClassifier | None:
+    for fname in ("haarcascade_frontalface_alt2.xml", "haarcascade_frontalface_default.xml"):
+        xml = Path(cv2.data.haarcascades) / fname
+        if xml.is_file():
+            clf = cv2.CascadeClassifier(str(xml))
+            if not clf.empty():
+                return clf
+    return None
+
+
+def _extract_frame_faces(img_bgr: np.ndarray) -> list[np.ndarray]:
+    """Detect faces & extract 160-dim L2-normalized face+upper-body appearance descriptors."""
+    clf = _load_face_cascade()
+    if clf is None or img_bgr is None or img_bgr.size == 0:
+        return []
+    h, w = img_bgr.shape[:2]
+    if h < 64 or w < 64:
+        return []
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    boxes = clf.detectMultiScale(gray, scaleFactor=1.12, minNeighbors=4, minSize=(max(28, w // 28), max(28, w // 28)))
+    if len(boxes) == 0:
+        return []
+
+    descs: list[np.ndarray] = []
+    # Keep up to 4 largest faces per frame
+    sorted_boxes = sorted(boxes, key=lambda b: int(b[2]) * int(b[3]), reverse=True)[:4]
+    for x, y, bw, bh in sorted_boxes:
+        x0 = max(0, int(x - 0.25 * bw))
+        y0 = max(0, int(y - 0.15 * bh))
+        x1 = min(w, int(x + 1.25 * bw))
+        y1 = min(h, int(y + 1.65 * bh))
+        patch = img_bgr[y0:y1, x0:x1]
+        if patch.size == 0:
+            continue
+        p_small = cv2.resize(patch, (24, 32), interpolation=cv2.INTER_AREA)
+        f_small = cv2.resize(img_bgr[int(y):int(y + bh), int(x):int(x + bw)], (24, 24), interpolation=cv2.INTER_AREA)
+        hsv = cv2.cvtColor(p_small, cv2.COLOR_BGR2HSV).astype(np.float32)
+        lab = cv2.cvtColor(f_small, cv2.COLOR_BGR2Lab).astype(np.float32)
+        # 3x3 spatial means on upper-body/hair (HSV 27) + 3x3 on face (Lab 27) + histograms (96) + edge (10)
+        parts: list[float] = []
+        for gy in range(3):
+            for gx in range(3):
+                cell_p = hsv[gy * 10:(gy + 1) * 10, gx * 8:(gx + 1) * 8]
+                cell_f = lab[gy * 8:(gy + 1) * 8, gx * 8:(gx + 1) * 8]
+                parts.extend((cell_p.mean(axis=(0, 1)) / np.array([180.0, 255.0, 255.0])).tolist())
+                parts.extend((cell_f.mean(axis=(0, 1)) / 255.0).tolist())
+        hist_h = cv2.calcHist([hsv], [0], None, [32], [0, 180]).ravel()
+        hist_h /= max(1.0, float(hist_h.sum()))
+        hist_a = cv2.calcHist([lab], [1], None, [32], [0, 256]).ravel()
+        hist_a /= max(1.0, float(hist_a.sum()))
+        hist_b = cv2.calcHist([lab], [2], None, [32], [0, 256]).ravel()
+        hist_b /= max(1.0, float(hist_b.sum()))
+        gx_f = cv2.Sobel(cv2.cvtColor(f_small, cv2.COLOR_BGR2GRAY), cv2.CV_32F, 1, 0, ksize=3)
+        gy_f = cv2.Sobel(cv2.cvtColor(f_small, cv2.COLOR_BGR2GRAY), cv2.CV_32F, 0, 1, ksize=3)
+        mag = np.sqrt(gx_f * gx_f + gy_f * gy_f)
+        edge_grid = [float(mag[gy * 8:(gy + 1) * 8, gx * 8:(gx + 1) * 8].mean() / 128.0) for gy in range(3) for gx in range(3)]
+        edge_grid.append(float(mag.std() / 128.0))
+        raw = np.array([*parts, *hist_h.tolist(), *hist_a.tolist(), *hist_b.tolist(), *edge_grid], dtype=np.float32)
+        vec = np.zeros(160, dtype=np.float32)
+        vec[:min(160, raw.size)] = raw[:160]
+        norm = float(np.linalg.norm(vec))
+        if norm > 1e-6:
+            vec /= norm
+            descs.append(vec)
+    return descs
+
+
+def _best_face_similarity(frame_faces: list[np.ndarray], gallery: list[np.ndarray]) -> float:
+    if not frame_faces or not gallery:
+        return 0.0
+    mat_g = np.vstack(gallery)
+    best = 0.0
+    for fvec in frame_faces:
+        sims = mat_g @ fvec
+        top = float(np.max(sims))
+        if top > best:
+            best = top
+    return best
+
+
+def _extend_stage_edges_with_faces(
+    xray_stages: list[dict[str, Any]],
+    kf_map: dict[int, Path],
+    kf_secs: list[int],
+    kf_feats: np.ndarray,
+    scores: np.ndarray | None,
+    speech_spans: list[tuple[float, float]],
+    duration: float,
+) -> tuple[dict[int, list[np.ndarray]], list[np.ndarray], dict[int, list[np.ndarray]]]:
+    """Use per-stage face+appearance galleries to extend boundaries over opening photo & ending fairy."""
+    face_cache: dict[int, list[np.ndarray]] = {}
+    if not xray_stages or not kf_map:
+        return face_cache, [], {}
+
+    def faces_at(sec: int) -> list[np.ndarray]:
+        if sec not in face_cache:
+            path = kf_map.get(sec)
+            if path is None:
+                face_cache[sec] = []
+            else:
+                img = cv2.imread(str(path))
+                face_cache[sec] = _extract_frame_faces(img) if img is not None else []
+        return face_cache[sec]
+
+    def audio_at(sec: float) -> tuple[float, float]:
+        if scores is None or scores.size == 0:
+            return 0.5, 0.0
+        stimes = scores[:, 0]
+        near = (stimes >= sec - 2.0) & (stimes <= sec + 2.0)
+        if not near.any():
+            return 0.5, 0.0
+        m = float(np.maximum(scores[near, 1], scores[near, 3]).mean())
+        sp = float(scores[near, 2].mean())
+        return m, sp
+
+    # Build MC face gallery from pure speech spans
+    mc_gallery: list[np.ndarray] = []
+    for sp_s, sp_e in speech_spans[:8]:
+        sp_secs = [s for s in kf_secs if sp_s + 2.0 <= s <= sp_e - 2.0]
+        for s in sp_secs[::max(1, len(sp_secs) // 3)]:
+            mc_gallery.extend(faces_at(s))
+            if len(mc_gallery) >= 16:
+                break
+
+    # Build interior stage face galleries
+    stage_galleries: dict[int, list[np.ndarray]] = {}
+    for idx, st in enumerate(xray_stages):
+        lo = st["approx_start"] + 4.0
+        hi = st["approx_end"] - 2.0
+        in_secs = [s for s in kf_secs if lo <= s <= hi]
+        gal: list[np.ndarray] = []
+        if in_secs:
+            step = max(1, len(in_secs) // 8)
+            for s in in_secs[::step]:
+                gal.extend(faces_at(s))
+                if len(gal) >= 20:
+                    break
+        stage_galleries[idx] = gal
+
+    secs_arr = np.asarray(kf_secs, dtype=np.float32)
+
+    for idx, st in enumerate(xray_stages):
+        gal = stage_galleries.get(idx, [])
+        prev_limit = xray_stages[idx - 1]["approx_end"] if idx > 0 else 0.0
+        next_limit = xray_stages[idx + 1]["approx_start"] if idx + 1 < len(xray_stages) else duration
+
+        # Compute stage prototype similarity curve for fallback visual closeup check
+        proto_idxs = np.flatnonzero((secs_arr >= st["card_first"]) & (secs_arr <= min(st["approx_end"], st["card_last"] + 12.0)))
+        stage_proto = np.mean(kf_feats[proto_idxs], axis=0) if proto_idxs.size > 0 else None
+
+        # 1) Backward Opening Photo / Closeup scan [max(prev_limit, approx_start - 14s), approx_start)
+        if gal or stage_proto is not None:
+            cand_back = [s for s in reversed(kf_secs) if max(prev_limit, st["approx_start"] - 14.0) <= s < st["approx_start"]]
+            extended_start = st["approx_start"]
+            face_matched_start = False
+            for s in cand_back:
+                m_lvl, sp_lvl = audio_at(float(s))
+                if sp_lvl >= 0.48 and m_lvl < 0.25:
+                    break
+                f_list = faces_at(s)
+                sim_f = _best_face_similarity(f_list, gal) if (f_list and gal) else 0.0
+                sim_mc = _best_face_similarity(f_list, mc_gallery) if (f_list and mc_gallery) else 0.0
+                if sim_f >= 0.72 and sim_f >= sim_mc + 0.06:
+                    extended_start = float(s)
+                    face_matched_start = True
+                elif stage_proto is not None and sp_lvl < 0.32 and (st["approx_start"] - s) <= 6.0:
+                    pos = int(np.searchsorted(secs_arr, s))
+                    if pos < len(kf_feats) and float(_cosine_sim(kf_feats[pos:pos + 1], stage_proto)[0]) >= 0.80:
+                        extended_start = float(s)
+                    else:
+                        break
+                else:
+                    break
+            if extended_start < st["approx_start"]:
+                st["approx_start"] = max(prev_limit, round(extended_start, 2))
+                if face_matched_start:
+                    st["start_note"] = f"Opening face match ({st['approx_start']:.1f}s)"
+
+        # 2) Forward Ending Fairy scan (approx_end, min(next_limit, approx_end + 16s)]
+        if gal:
+            next_gal = stage_galleries.get(idx + 1, [])
+            cand_fwd = [s for s in kf_secs if st["approx_end"] < s <= min(next_limit, st["approx_end"] + 16.0)]
+            extended_end = st["approx_end"]
+            face_matched_end = False
+            for s in cand_fwd:
+                m_lvl, sp_lvl = audio_at(float(s))
+                if sp_lvl >= 0.50 and m_lvl < 0.22:
+                    break
+                f_list = faces_at(s)
+                if not f_list:
+                    # Allow up to a 2s blank/zoom transition if stage music continues right into ending pose
+                    if m_lvl >= 0.40 and (s - extended_end) <= 2.5:
+                        continue
+                    break
+                sim_f = _best_face_similarity(f_list, gal)
+                sim_mc = _best_face_similarity(f_list, mc_gallery)
+                sim_next = _best_face_similarity(f_list, next_gal)
+                if sim_next >= 0.74 and sim_next > sim_f + 0.05:
+                    break
+                if sim_f >= 0.70 and sim_f >= sim_mc + 0.05:
+                    extended_end = min(next_limit, float(s) + 2.0)
+                    face_matched_end = True
+                else:
+                    break
+            if extended_end > st["approx_end"] and face_matched_end:
+                st["approx_end"] = round(min(next_limit, extended_end), 2)
+                st["end_note"] = f"Ending fairy face match ({st['approx_end']:.1f}s)"
+
+    return face_cache, mc_gallery, stage_galleries
+
+
+_AWARD_KEYWORDS = re.compile(r"(?:1위|후보|수상|트로피|총점|소감|음원|음반|WINNER|TROPHY)", re.IGNORECASE)
+_VCR_KEYWORDS = re.compile(r"(?:COMEBACK|HOT\s*DEBUT|NEXT|VCR|TEASER|PROLOGUE)", re.IGNORECASE)
+_INTERVIEW_KEYWORDS = re.compile(r"(?:인터뷰|INTERVIEW|WAITING\s*ROOM|대기실)", re.IGNORECASE)
+_AD_KEYWORDS = re.compile(r"(?:광고|제공|협찬|잠시\s*후)", re.IGNORECASE)
+
+
+def _classify_inter_stage_gaps(
+    source: Path,
+    index: FrameIndex,
+    stage_candidates: list[dict[str, Any]],
+    scores: np.ndarray | None,
+    kf_map: dict[int, Path],
+    parsed_by_sec: dict[int, tuple[str | None, str | None, list[dict]]],
+    scene_predictions: dict[str, dict],
+    face_cache: dict[int, list[np.ndarray]],
+    stage_galleries: dict[int, list[np.ndarray]],
+    mc_gallery: list[np.ndarray],
+    applause_spans: list[tuple[float, float]],
+    *,
+    preset: str,
+) -> list[dict[str, Any]]:
+    """Classify gaps between/before/after stages into complete award, encore, VCR, interview, MC, or ad."""
+    frame_count = len(index.pts)
+    duration = float(index.duration)
+    sorted_stages = sorted(stage_candidates, key=lambda c: c["suggested_start_frame"])
+
+    # Collect raw uncovered gaps >= 6.0s
+    raw_gaps: list[tuple[int, int, dict | None, dict | None]] = []
+    cursor = 0
+    prev_stage: dict | None = None
+    for idx_s, st in enumerate(sorted_stages):
+        sf = int(st["suggested_start_frame"])
+        ef = int(st["suggested_end_frame"])
+        if sf > cursor and (index.seconds(sf) - index.seconds(cursor)) >= 6.0:
+            raw_gaps.append((cursor, sf, prev_stage, st))
+        cursor = max(cursor, ef)
+        prev_stage = st
+    if frame_count > cursor and (duration - index.seconds(cursor)) >= 6.0:
+        raw_gaps.append((cursor, frame_count, prev_stage, None))
+
+    if not raw_gaps:
+        return []
+
+    def faces_for_sec(sec: int) -> list[np.ndarray]:
+        if sec not in face_cache and sec in kf_map:
+            img = cv2.imread(str(kf_map[sec]))
+            face_cache[sec] = _extract_frame_faces(img) if img is not None else []
+        return face_cache.get(sec, [])
+
+    def gap_audio_stats(s_sec: float, e_sec: float) -> tuple[float, float, float, float]:
+        if scores is None or scores.size == 0:
+            return 0.2, 0.2, 0.0, 0.0
+        stimes = scores[:, 0]
+        mask = (stimes >= s_sec) & (stimes <= e_sec)
+        if not mask.any():
+            return 0.2, 0.2, 0.0, 0.0
+        music = np.maximum(scores[mask, 1], scores[mask, 3])
+        speech = scores[mask, 2]
+        singing = scores[mask, 3]
+        return float(music.mean()), float(speech.mean()), float(speech.max()), float(singing.mean())
+
+    def gap_ocr_text(s_sec: float, e_sec: float) -> str:
+        chunks = []
+        for sec, (art, tit, lines) in parsed_by_sec.items():
+            if s_sec - 1.0 <= sec <= e_sec + 1.0:
+                if art:
+                    chunks.append(art)
+                if tit:
+                    chunks.append(tit)
+                for l in lines:
+                    if l.get("text"):
+                        chunks.append(str(l["text"]))
+        return " ".join(chunks)
+
+    def match_stage_by_face(s_sec: float, e_sec: float, preferred_idx: int | None = None) -> tuple[int | None, float]:
+        sample_secs = [sec for sec in sorted(kf_map.keys()) if s_sec <= sec <= e_sec]
+        if not sample_secs:
+            return None, 0.0
+        sample_secs = sample_secs[::max(1, len(sample_secs) // 5)]
+        gap_faces: list[np.ndarray] = []
+        for sec in sample_secs:
+            gap_faces.extend(faces_for_sec(sec))
+        if not gap_faces:
+            return None, 0.0
+        best_idx = None
+        best_sim = 0.0
+        for s_i, gal in stage_galleries.items():
+            if not gal:
+                continue
+            sim = _best_face_similarity(gap_faces, gal)
+            if preferred_idx is not None and s_i == preferred_idx:
+                sim += 0.03
+            if sim > best_sim:
+                best_sim = sim
+                best_idx = s_i
+        return best_idx, best_sim
+
+    out: list[dict[str, Any]] = []
+    mc_idx = 0
+    int_idx = 0
+    vcr_idx = 0
+    ad_idx = 0
+    award_created = False
+
+    for g_sf, g_ef, prev_st, next_st in raw_gaps:
+        s_sec = index.seconds(g_sf)
+        e_sec = index.seconds(g_ef)
+        g_dur = e_sec - s_sec
+        mean_m, mean_sp, max_sp, mean_sing = gap_audio_stats(s_sec, e_sec)
+        ocr_blob = gap_ocr_text(s_sec, e_sec)
+        mid_path = min(kf_map.items(), key=lambda kv: abs(kv[0] - (s_sec + e_sec) / 2.0))[1] if kf_map else None
+        pred = scene_predictions.get(str(mid_path)) if mid_path else None
+        has_applause = any(ap_s <= e_sec and ap_e >= s_sec for ap_s, ap_e in applause_spans)
+
+        next_stage_idx = sorted_stages.index(next_st) if next_st in sorted_stages else None
+        matched_idx, face_sim = match_stage_by_face(s_sec, e_sec, preferred_idx=next_stage_idx)
+
+        # Refine slight boundary snap within gap without overlapping neighboring stages
+        start_f = g_sf
+        end_f = g_ef
+
+        # 1) Encore: trailing music/singing block (>=18s) after award or in final 28% with strong singing
+        if (
+            preset in {"weekly-music", "award-show"}
+            and prev_st is not None
+            and next_st is None
+            and g_dur >= 18.0
+            and (award_created or (s_sec >= duration * 0.72 and mean_m >= 0.36 and mean_sing >= 0.16))
+        ):
+            winner_st = sorted_stages[matched_idx] if (matched_idx is not None and face_sim >= 0.70) else None
+            if winner_st is None and out and out[-1]["kind"] == "award":
+                rel_id = out[-1].get("related_stage_id")
+                winner_st = next((st for st in sorted_stages if st["id"] == rel_id), None)
+            out.append({
+                "id": "encore-01",
+                "kind": "encore",
+                "artist": winner_st.get("artist") if winner_st else None,
+                "title": winner_st.get("title") if winner_st else "Encore Stage",
+                "related_stage_id": winner_st.get("id") if winner_st else None,
+                "suggested_start_frame": start_f,
+                "suggested_end_frame": end_f,
+                "start_seconds": round(s_sec, 3),
+                "end_seconds": round(e_sec, 3),
+                "source_ends_during_clip": (duration - e_sec) <= 1.5,
+                "evidence": {"audio_seconds": [round(s_sec, 2), round(e_sec, 2)], "face_sim": round(face_sim, 3)},
+            })
+            continue
+
+        # 2) Complete Award / 1st Place Announcement (keeps nominee score board + speech together!)
+        is_award = (
+            preset in {"weekly-music", "award-show"}
+            and not award_created
+            and (
+                (pred and pred["label"] == "award_board" and pred["confidence"] >= 0.55)
+                or (_AWARD_KEYWORDS.search(ocr_blob) is not None and g_dur >= 10.0)
+                or (s_sec >= duration * 0.65 and g_dur >= 22.0 and (mean_sp >= 0.22 or has_applause))
+            )
+        )
+        if is_award:
+            # If the gap runs into the very end of a broadcast AND ends with a long singing block (>=22s),
+            # split Award speech vs trailing Encore cleanly so Award doesn't swallow Encore!
+            award_end_f = end_f
+            encore_tail_f: int | None = None
+            if next_st is None and scores is not None and scores.size > 0 and g_dur >= 55.0:
+                stimes = scores[:, 0]
+                tail_mask = (stimes >= s_sec + 20.0) & (stimes <= e_sec - 15.0)
+                tail_idxs = np.flatnonzero(tail_mask)
+                for p_i in tail_idxs:
+                    if p_i < 2 or p_i + 4 >= len(scores):
+                        continue
+                    prior_mask = (stimes >= max(s_sec, float(stimes[p_i]) - 12.0)) & (stimes < float(stimes[p_i]))
+                    m_next = float(np.maximum(scores[p_i:p_i + 4, 1], scores[p_i:p_i + 4, 3]).mean())
+                    sing_next = float(scores[p_i:p_i + 4, 3].mean())
+                    sp_next = float(scores[p_i:p_i + 4, 2].mean())
+                    if (
+                        prior_mask.any()
+                        and float(scores[prior_mask, 2].mean()) >= 0.24
+                        and m_next >= 0.45
+                        and sing_next >= 0.18
+                        and sp_next < 0.28
+                        and (e_sec - float(stimes[p_i])) >= 18.0
+                    ):
+                        split_sec = float(stimes[p_i])
+                        encore_tail_f, _ = _refine_visual_boundary(source, index, split_sec, window=1.5, edge="start", audio_scores=scores)
+                        if start_f < encore_tail_f < end_f - 10:
+                            award_end_f = encore_tail_f
+                        else:
+                            encore_tail_f = None
+                        break
+
+            # Detect winner face mainly in the second half (trophy/winner speech)
+            w_idx, w_sim = match_stage_by_face((s_sec + index.seconds(award_end_f)) / 2.0, index.seconds(award_end_f))
+            winner_st = sorted_stages[w_idx] if (w_idx is not None and w_sim >= 0.68) else None
+            out.append({
+                "id": "award-01",
+                "kind": "award",
+                "artist": winner_st.get("artist") if winner_st else None,
+                "title": "1위 수상 · Winner Announcement",
+                "related_stage_id": winner_st.get("id") if winner_st else None,
+                "suggested_start_frame": start_f,
+                "suggested_end_frame": award_end_f,
+                "start_seconds": round(s_sec, 3),
+                "end_seconds": round(index.seconds(award_end_f), 3),
+                "evidence": {"audio_seconds": [round(s_sec, 2), round(index.seconds(award_end_f), 2)], "scene_prediction": pred},
+            })
+            award_created = True
+            if encore_tail_f is not None and end_f > encore_tail_f:
+                out.append({
+                    "id": "encore-01",
+                    "kind": "encore",
+                    "artist": winner_st.get("artist") if winner_st else None,
+                    "title": winner_st.get("title") if winner_st else "Encore Stage",
+                    "related_stage_id": winner_st.get("id") if winner_st else None,
+                    "suggested_start_frame": encore_tail_f,
+                    "suggested_end_frame": end_f,
+                    "start_seconds": round(index.seconds(encore_tail_f), 3),
+                    "end_seconds": round(e_sec, 3),
+                    "source_ends_during_clip": (duration - e_sec) <= 1.5,
+                    "evidence": {"audio_seconds": [round(index.seconds(encore_tail_f), 2), round(e_sec, 2)]},
+                })
+            continue
+
+        # 3) Comeback VCR / Stage Intro immediately before next_st
+        if (
+            next_st is not None
+            and 6.0 <= g_dur <= 52.0
+            and (_VCR_KEYWORDS.search(ocr_blob) is not None or (matched_idx == next_stage_idx and face_sim >= 0.72 and mean_sp < 0.30))
+        ):
+            vcr_idx += 1
+            out.append({
+                "id": f"vcr-{vcr_idx:02d}",
+                "kind": "vcr",
+                "artist": next_st.get("artist"),
+                "title": f"{next_st.get('title') or next_st['id']} (Intro / VCR)",
+                "related_stage_id": next_st.get("id"),
+                "suggested_start_frame": start_f,
+                "suggested_end_frame": end_f,
+                "start_seconds": round(s_sec, 3),
+                "end_seconds": round(e_sec, 3),
+                "evidence": {"audio_seconds": [round(s_sec, 2), round(e_sec, 2)], "face_sim": round(face_sim, 3)},
+            })
+            continue
+
+        # 4) Interview vs MC Talk (gaps with clear speech >= 7s)
+        if g_dur >= 7.0 and (mean_sp >= 0.18 or max_sp >= 0.32 or has_applause):
+            is_interview = (_INTERVIEW_KEYWORDS.search(ocr_blob) is not None) or (
+                matched_idx is not None and face_sim >= 0.73 and mean_sp >= 0.20 and _best_face_similarity(
+                    [f for sec in sorted(kf_map.keys()) if s_sec <= sec <= e_sec for f in faces_for_sec(sec)][:5], mc_gallery
+                ) < face_sim - 0.05
+            )
+            if is_interview and matched_idx is not None:
+                rel_st = sorted_stages[matched_idx]
+                int_idx += 1
+                out.append({
+                    "id": f"interview-{int_idx:02d}",
+                    "kind": "interview",
+                    "artist": rel_st.get("artist"),
+                    "title": f"Interview · {rel_st.get('artist') or rel_st.get('title') or int_idx:02d}",
+                    "related_stage_id": rel_st.get("id"),
+                    "suggested_start_frame": start_f,
+                    "suggested_end_frame": end_f,
+                    "start_seconds": round(s_sec, 3),
+                    "end_seconds": round(e_sec, 3),
+                    "evidence": {"audio_seconds": [round(s_sec, 2), round(e_sec, 2)], "face_sim": round(face_sim, 3)},
+                })
+            else:
+                mc_idx += 1
+                out.append({
+                    "id": f"mc-{mc_idx:02d}",
+                    "kind": "mc",
+                    "title": f"MC / Talk {mc_idx:02d}",
+                    "suggested_start_frame": start_f,
+                    "suggested_end_frame": end_f,
+                    "start_seconds": round(s_sec, 3),
+                    "end_seconds": round(e_sec, 3),
+                    "evidence": {"audio_seconds": [round(s_sec, 2), round(e_sec, 2)], "scene_prediction": pred},
+                })
+            continue
+
+        # 5) Commercial / Ad Break (>=22s low speech & low music)
+        if g_dur >= 22.0 and (_AD_KEYWORDS.search(ocr_blob) is not None or (mean_sp < 0.16 and mean_m < 0.34)):
+            ad_idx += 1
+            out.append({
+                "id": f"ad-{ad_idx:02d}",
+                "kind": "ad",
+                "title": f"Ad / Break {ad_idx:02d}",
+                "suggested_start_frame": start_f,
+                "suggested_end_frame": end_f,
+                "start_seconds": round(s_sec, 3),
+                "end_seconds": round(e_sec, 3),
+                "evidence": {"audio_seconds": [round(s_sec, 2), round(e_sec, 2)]},
+            })
+
+    return out
+
+
 def _refine_visual_boundary(
     source: Path,
     index: FrameIndex,
@@ -1114,8 +1625,11 @@ def analyze_universal(
     parsed_by_sec = _scan_title_cards(kf_map, workspace, ocr, duration=index.duration, progress=progress)
     anchors = _group_ocr_stage_runs(parsed_by_sec, music_spans, min_stage_seconds=min_stage)
 
-    # 4. X-Ray stage similarity cliffs ("Pictures" curve)
+    # 4. X-Ray stage similarity cliffs + face-guided Opening Photo & Ending Fairy refinement
     xray_stages = _locate_xray_stage_edges(anchors, kf_secs, kf_feats, scores, index.duration)
+    face_cache, mc_gallery, stage_galleries = _extend_stage_edges_with_faces(
+        xray_stages, kf_map, kf_secs, kf_feats, scores, speech_spans, index.duration,
+    )
     emit(
         progress, "xray", "finished", percent=80.0, accel=accel_label,
         partial_candidates=[{
@@ -1202,46 +1716,12 @@ def analyze_universal(
                  "suggested_start_frame": c["suggested_start_frame"], "suggested_end_frame": c["suggested_end_frame"],
              } for c in candidates])
 
-    # Add non-overlapping MC / Award speech blocks
-    mc_idx = 0
-    award_idx = 0
-    for s, e in speech_spans:
-        start_f = index.frame_at(s)
-        end_f = min(frame_count, max(start_f + 1, index.frame_at(e)))
-        if any(not (end_f <= c["suggested_start_frame"] or start_f >= c["suggested_end_frame"]) for c in candidates):
-            continue
-        mid_path = min(kf_map.items(), key=lambda kv: abs(kv[0] - (s + e) / 2.0))[1] if kf_map else None
-        pred = scene_predictions.get(str(mid_path)) if mid_path else None
-        is_award = (
-            preset in {"weekly-music", "award-show"}
-            and (
-                (pred and pred["label"] == "award_board" and pred["confidence"] >= 0.6)
-                or (s >= index.duration * 0.72 and (e - s) >= 35.0 and any(ap_s >= s and ap_s <= e for ap_s, _ in applause_spans))
-            )
-        )
-        if is_award:
-            award_idx += 1
-            cid = f"award-{award_idx:02d}"
-            kind = "award"
-            label = "Award / Ranking Announcement"
-        else:
-            mc_idx += 1
-            cid = f"mc-{mc_idx:02d}"
-            kind = "mc"
-            label = f"MC / Talk {mc_idx:02d}"
-        candidates.append({
-            "id": cid,
-            "kind": kind,
-            "title": label,
-            "suggested_start_frame": start_f,
-            "suggested_end_frame": end_f,
-            "start_seconds": round(index.seconds(start_f), 3),
-            "end_seconds": round(index.seconds(end_f), 3),
-            "evidence": {
-                "audio_seconds": [round(s, 2), round(e, 2)],
-                "scene_prediction": pred,
-            },
-        })
+    # Add non-overlapping classified inter-stage & trailing blocks (Complete Award, Encore, VCR, Interview, MC, Ad)
+    gap_candidates = _classify_inter_stage_gaps(
+        source, index, candidates, scores, kf_map, parsed_by_sec, scene_predictions,
+        face_cache, stage_galleries, mc_gallery, applause_spans, preset=preset,
+    )
+    candidates.extend(gap_candidates)
 
     candidates.sort(key=lambda item: item["suggested_start_frame"])
     emit(progress, "boundaries", "finished", count=len(candidates), percent=98.0,

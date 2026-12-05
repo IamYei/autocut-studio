@@ -39,6 +39,22 @@ public partial class SourceStageView : UserControl
         }
     }
 
+    private async void OnOpenProjectFromSourceClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null) return;
+        var top = TopLevel.GetTopLevel(this);
+        if (top is null) return;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = LocalizationService.Instance["TopBar.OpenProject"],
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("AutoCut Project") { Patterns = ["*.autocutproj"] }]
+        });
+        var path = files.FirstOrDefault()?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(path))
+            Vm.OpenProjectFrom(path);
+    }
+
     private void OnSourceOpenCutClick(object? sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: EventSource src } && Vm is not null)

@@ -128,9 +128,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private int _totalSelectedExportCount;
     [ObservableProperty] private int _hiddenSelectedExportCount;
 
-    // Internal Dev Tools & Last Collage
+    // Internal Dev Tools & Last Collage & AutoSave
     [ObservableProperty] private string _internalDatasetOutputDir = "";
     [ObservableProperty] private string _lastCollagePath = "";
+    [ObservableProperty] private string _autoSaveStatusText = "";
+
+    public bool SuppressAutoSave { get; set; }
+    public bool HasAutoSaveSession => ProjectStorage.HasAutoSaveSession;
 
     public ObservableCollection<EventSource> Sources { get; } = new();
     public ObservableCollection<SegmentRowViewModel> AllSegments { get; } = new();
@@ -144,28 +148,36 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public ObservableCollection<ExportPlanJob> PlannedJobs { get; } = new();
     public ObservableCollection<ExportQueueItem> ExportQueue { get; } = new();
 
+    private static readonly string[] DefaultSegmentKinds =
+        ["stage", "encore", "mc", "interview", "award", "vcr", "intro", "chart", "promo", "ad", "red_carpet", "other", "unclassified"];
+    private static readonly string[] DefaultChapterKinds =
+        ["song", "intro", "interlude", "nomination", "reveal", "speech", "outro"];
+    private static readonly string[] DefaultParticipantRoleTypes =
+        ["performer", "winner", "presenter", "mc", "cameo", "mentioned"];
+    private static readonly string[] DefaultVideoCodecs =
+        ["stream-copy", "hevc-smart", "mpeg2-smart", "hevc-videotoolbox", "h264", "ffv1"];
+    private static readonly string[] DefaultCollageThemes =
+        ["studio-dark", "studio-light", "cinema"];
+    private static readonly string[] DefaultExportUnits =
+        ["segment", "chapter"];
+
     public IReadOnlyList<LanguageOption> Languages => LocalizationService.SupportedLanguages;
     public IReadOnlyList<LicenseEntry> Licenses => LicenseCatalog.All;
     public IReadOnlyList<PipMirrorOption> PipMirrors => SidecarClient.PipMirrors;
 
-    public IReadOnlyList<string> SegmentKinds { get; } =
-        ["stage", "encore", "mc", "interview", "award", "vcr", "intro", "chart", "promo", "ad", "red_carpet", "other", "unclassified"];
-
-    public IReadOnlyList<string> ChapterKinds { get; } =
-        ["song", "intro", "interlude", "nomination", "reveal", "speech", "outro"];
-
-    public IReadOnlyList<string> ParticipantRoleTypes { get; } =
-        ["performer", "winner", "presenter", "mc", "cameo", "mentioned"];
+    [ObservableProperty] private IReadOnlyList<string> _segmentKinds = DefaultSegmentKinds;
+    [ObservableProperty] private IReadOnlyList<string> _chapterKinds = DefaultChapterKinds;
+    [ObservableProperty] private IReadOnlyList<string> _participantRoleTypes = DefaultParticipantRoleTypes;
 
     public IReadOnlyList<string> PlaybackSpeeds { get; } = ["0.5x", "1.0x", "1.5x", "2.0x"];
 
-    public IReadOnlyList<string> VideoCodecs { get; } =
-        ["stream-copy", "hevc-smart", "mpeg2-smart", "hevc-videotoolbox", "h264", "ffv1"];
+    [ObservableProperty] private IReadOnlyList<string> _videoCodecs = DefaultVideoCodecs;
 
     public IReadOnlyList<string> AudioCodecs { get; } = ["copy", "aac", "flac"];
     public IReadOnlyList<string> OutputContainers => NamingEngine.SupportedContainers;
     public IReadOnlyList<string> CollageGrids { get; } = ["3x3", "4x3", "4x4", "5x4", "5x5"];
-    public IReadOnlyList<string> CollageThemes { get; } = ["studio-dark", "studio-light", "cinema"];
+    [ObservableProperty] private IReadOnlyList<string> _collageThemes = DefaultCollageThemes;
+    [ObservableProperty] private IReadOnlyList<string> _exportUnits = DefaultExportUnits;
     public IReadOnlyList<string> NamingTokens => NamingEngine.SupportedTokens;
 
     public PlayerCapabilities PlayerCapabilities => _player.Capabilities;
@@ -180,7 +192,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool IsExportClipsTab => !IsExportQueueTab;
     public bool HasMcSegments => AllSegments.Any(s => string.Equals(s.Kind, "mc", StringComparison.OrdinalIgnoreCase));
     public bool HasQueueItems => ExportQueue.Count > 0;
+    public bool IsQueueRunning => _queueService.IsRunning;
+    public bool HasPendingQueueJobs => ExportQueue.Any(q => q.Status is ExportTaskStatus.Queued or ExportTaskStatus.Interrupted);
+    public bool HasFailedQueueJobs => ExportQueue.Any(q => q.Status == ExportTaskStatus.Failed);
     public bool HasQueuedOrRunningJobs => ExportQueue.Any(q => q.Status is ExportTaskStatus.Queued or ExportTaskStatus.Running);
+    public bool IsFilterAll => string.Equals(SegmentFilterKind, "all", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterStage => string.Equals(SegmentFilterKind, "stage", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterMc => string.Equals(SegmentFilterKind, "mc", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterAward => string.Equals(SegmentFilterKind, "award", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterEncore => string.Equals(SegmentFilterKind, "encore", StringComparison.OrdinalIgnoreCase);
+    public bool CanMergeWithNext =>
+        SelectedSegment is not null && AllSegments.IndexOf(SelectedSegment) is >= 0 and var i && i + 1 < AllSegments.Count;
     public string McMergeButtonText => Loc.F("Export.MergeMcCount", AllSegments.Count(s => string.Equals(s.Kind, "mc", StringComparison.OrdinalIgnoreCase)));
     public string ExportStageActionText => Loc.F("Cut.GoExportCount", TotalSelectedExportCount);
     public string ExportNowButtonText => Loc.F("Export.ExportCount", TotalSelectedExportCount);
@@ -239,6 +261,40 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public string ActiveSourceHeaderSpec => ActiveSource is null
         ? ""
         : $"{ActiveSource.VideoCodecName.ToUpperInvariant()} {ActiveSource.ResolutionLabel}";
+    public string VideoTechSummary
+    {
+        get
+        {
+            if (ActiveSource is null) return "";
+            var fps = ActiveSource.VideoFps > 0
+                ? ActiveSource.VideoFps
+                : (ActiveSource.DurationSeconds > 0 ? ActiveSource.FrameCount / ActiveSource.DurationSeconds : 0);
+            var fpsStr = fps > 0 ? $" · {fps:F2} fps" : "";
+            var brStr = ActiveSource.VideoBitrateKbps > 0
+                ? (ActiveSource.VideoBitrateKbps >= 1000
+                    ? $" · {ActiveSource.VideoBitrateKbps / 1000.0:F1} Mbps"
+                    : $" · {ActiveSource.VideoBitrateKbps} kbps")
+                : "";
+            return $"{ActiveSource.VideoCodecName.ToUpperInvariant()} {ActiveSource.ResolutionLabel}{fpsStr}{brStr}";
+        }
+    }
+    public string AudioTechSummary
+    {
+        get
+        {
+            if (ActiveSource is null) return "";
+            if (ActiveSourceNoAudio || ActiveAudioStreams.Count == 0)
+                return Loc["OutputSetup.NoAudio"];
+            var track = SelectedPreviewAudioTrack ?? ActiveAudioStreams.FirstOrDefault(a => a.Enabled) ?? ActiveAudioStreams[0];
+            var khz = double.TryParse(track.SampleRate, NumberStyles.Any, CultureInfo.InvariantCulture, out var sr) && sr > 0
+                ? $" · {sr / 1000.0:0.#}kHz"
+                : "";
+            var kbps = track.BitrateKbps > 0
+                ? $" · {track.BitrateKbps} kbps"
+                : (ActiveSource.AudioBitrateKbps > 0 ? $" · {ActiveSource.AudioBitrateKbps} kbps" : "");
+            return $"{track.CodecName.ToUpperInvariant()} {track.Channels}ch{khz}{kbps}";
+        }
+    }
     public string ActiveSourceTotalDuration => ActiveSource is null
         ? "00:00:00"
         : TimeSpan.FromSeconds(Math.Clamp(ActiveSource.DurationSeconds, 0, 864000)).ToString(@"hh\:mm\:ss");
@@ -363,9 +419,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 if (!string.IsNullOrWhiteSpace(item.CollagePath))
                     LastCollagePath = item.CollagePath;
                 RaiseQueueStatsChanged();
-                StatusBanner = Loc.F("Status.QueueItemUpdate", item.DisplayName, item.Status);
+                var locStatus = Loc[$"Enum.{item.Status}"];
+                if (locStatus == $"Enum.{item.Status}") locStatus = item.Status.ToString();
+                StatusBanner = Loc.F("Status.QueueItemUpdate", item.DisplayName, locStatus);
             });
         };
+        _queueService.QueueChanged += () => Dispatcher.UIThread.Post(RaiseQueueStatsChanged);
     }
 
     partial void OnPythonExecutablePathChanged(string value)
@@ -407,11 +466,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     partial void OnSelectedPreviewAudioTrackChanged(AudioStreamInfo? value)
     {
-        if (value is null || ActiveAudioStreams.Count == 0) return;
-        var trackOrder = ActiveAudioStreams.IndexOf(value) + 1;
-        if (trackOrder > 0)
-            _player.SetAudioTrack(trackOrder);
+        if (value is not null && ActiveAudioStreams.Count > 0)
+        {
+            var trackOrder = ActiveAudioStreams.IndexOf(value) + 1;
+            if (trackOrder > 0)
+                _player.SetAudioTrack(trackOrder);
+        }
+        OnPropertyChanged(nameof(AudioTechSummary));
     }
+
+    partial void OnActiveSourceNoAudioChanged(bool value) => OnPropertyChanged(nameof(AudioTechSummary));
 
     partial void OnAnalysisProgressPercentChanged(double value) => OnPropertyChanged(nameof(AnalysisPercentText));
     partial void OnAnalysisAccelBadgeChanged(string value) => OnPropertyChanged(nameof(HasAnalysisAccel));
@@ -439,6 +503,31 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     partial void OnSelectedLanguageChanged(LanguageOption value)
     {
         LocalizationService.Instance.CurrentLanguage = value.Code;
+        // Refresh all localized dropdown options while keeping selected values intact
+        var prevCodec = SelectedVideoCodec;
+        var prevTheme = CollageTheme;
+        var prevUnit = ExportUnit;
+        var prevChKind = NewChapterKind;
+        var prevRoleType = NewRoleType;
+        var prevSegKind = SelectedSegment?.Kind;
+
+        SegmentKinds = [.. DefaultSegmentKinds];
+        ChapterKinds = [.. DefaultChapterKinds];
+        ParticipantRoleTypes = [.. DefaultParticipantRoleTypes];
+        VideoCodecs = [.. DefaultVideoCodecs];
+        CollageThemes = [.. DefaultCollageThemes];
+        ExportUnits = [.. DefaultExportUnits];
+
+        if (SelectedSegment is not null && !string.IsNullOrEmpty(prevSegKind))
+            SelectedSegment.Kind = prevSegKind;
+        SelectedVideoCodec = prevCodec;
+        CollageTheme = prevTheme;
+        ExportUnit = prevUnit;
+        NewChapterKind = prevChKind;
+        NewRoleType = prevRoleType;
+        foreach (var q in ExportQueue)
+            q.NotifyUpdated();
+
         // Refresh all computed localized properties immediately
         OnPropertyChanged(nameof(PlayPauseLabel));
         OnPropertyChanged(nameof(SelectedKeepBadge));
@@ -448,7 +537,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(FilteredSegmentsCountText));
         OnPropertyChanged(nameof(SelectedCountText));
         OnPropertyChanged(nameof(HiddenCountText));
-        OnPropertyChanged(nameof(SelectedKeepBadge));
         OnPropertyChanged(nameof(TotalKeptDurationText));
         OnPropertyChanged(nameof(ActiveSourceQuickStats));
         OnPropertyChanged(nameof(McMergeButtonText));
@@ -456,7 +544,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ExportNowButtonText));
         OnPropertyChanged(nameof(ClipsTabLabel));
         OnPropertyChanged(nameof(QueueTabLabel));
+        OnPropertyChanged(nameof(AudioTechSummary));
+        if (!HasSources && !IsBusy && !HasQueueItems)
+            StatusBanner = Loc["Status.Ready"];
         RaiseQueueStatsChanged();
+    }
+
+    partial void OnSegmentFilterKindChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterStage));
+        OnPropertyChanged(nameof(IsFilterMc));
+        OnPropertyChanged(nameof(IsFilterAward));
+        OnPropertyChanged(nameof(IsFilterEncore));
+        ApplySegmentFilter();
     }
 
     partial void OnSelectedNamingPresetChanged(NamingPreset? value)
@@ -473,7 +574,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     partial void OnBroadcastDateChanged(string value) => RefreshFilenamePreviews();
     partial void OnEventNameChanged(string value) => RefreshFilenamePreviews();
     partial void OnOutputDirectoryChanged(string value) => RefreshFilenamePreviews();
-    partial void OnSegmentFilterKindChanged(string value) => ApplySegmentFilter();
     partial void OnSegmentSearchQueryChanged(string value) => ApplySegmentFilter();
 
     partial void OnSelectedVideoCodecChanged(string value)
@@ -583,6 +683,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(ShouldShowNativeVideoHost));
         OnPropertyChanged(nameof(ShowFallbackFrameImage));
         OnPropertyChanged(nameof(ActiveSourceHeaderSpec));
+        OnPropertyChanged(nameof(VideoTechSummary));
+        OnPropertyChanged(nameof(AudioTechSummary));
         OnPropertyChanged(nameof(ActiveSourceTotalDuration));
         OnPropertyChanged(nameof(HasFilmstripItems));
         OnPropertyChanged(nameof(ResolvedContainerExt));
@@ -599,6 +701,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectedOutTimecode));
         OnPropertyChanged(nameof(SelectedDurationText));
         OnPropertyChanged(nameof(SelectedKeepBadge));
+        OnPropertyChanged(nameof(CanMergeWithNext));
         RaiseSelectedKindPropertiesChanged();
         if (ActiveSource is not null)
             ActiveSource.ViewState.SelectedSegmentId = value?.Id;
@@ -883,10 +986,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var scan = fieldOrder is "tt" or "bb" or "tb" or "bt" ? "i" : "p";
 
             var audioList = new List<AudioStreamInfo>();
+            var totalAudioKbps = 0;
             if (root.TryGetProperty("audio", out var audioArr))
             {
                 foreach (var a in audioArr.EnumerateArray())
                 {
+                    var aKbps = ParseBitrateKbps(a);
+                    totalAudioKbps += aKbps;
                     audioList.Add(new AudioStreamInfo
                     {
                         Index = a.GetProperty("index").GetInt32(),
@@ -895,6 +1001,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                         SampleRate = a.TryGetProperty("sample_rate", out var sr) ? sr.GetString() ?? "" : "",
                         Language = a.TryGetProperty("language", out var lg) ? lg.GetString() ?? "" : "",
                         Title = a.TryGetProperty("title", out var tt) ? tt.GetString() ?? "" : "",
+                        BitrateKbps = aKbps,
                         Enabled = true
                     });
                 }
@@ -902,13 +1009,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             var frameCount = root.GetProperty("frame_count").GetInt32();
             var duration = root.GetProperty("duration").GetDouble();
+            var fileSize = new FileInfo(filePath).Length;
+            var videoFps = ParseRationalFps(video.TryGetProperty("avg_frame_rate", out var afr) ? afr.GetString() : null)
+                ?? ParseRationalFps(video.TryGetProperty("r_frame_rate", out var rfr) ? rfr.GetString() : null)
+                ?? (duration > 0 ? frameCount / duration : 0);
+            var videoBitrateKbps = ParseBitrateKbps(video);
+            if (videoBitrateKbps <= 0 && duration > 0 && fileSize > 0)
+            {
+                var totalKbps = (int)Math.Round((double)fileSize * 8.0 / duration / 1000.0);
+                videoBitrateKbps = Math.Max(0, totalKbps - totalAudioKbps);
+            }
+
             var src = new EventSource
             {
                 FilePath = filePath,
                 DisplayName = Path.GetFileName(filePath),
                 WorkspaceDir = workDir,
                 SourceFingerprint = root.GetProperty("source_fingerprint").GetString() ?? "",
-                SourceSize = new FileInfo(filePath).Length,
+                SourceSize = fileSize,
                 FrameCount = frameCount,
                 DurationSeconds = duration,
                 FirstPts = root.GetProperty("first_pts").GetInt64(),
@@ -916,6 +1034,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 VideoTimeBase = root.GetProperty("time_base").GetString() ?? "1/90000",
                 VideoStreamIndex = video.GetProperty("index").GetInt32(),
                 VideoCodecName = video.TryGetProperty("codec_name", out var vc) ? vc.GetString() ?? "" : "",
+                VideoFps = videoFps,
+                VideoBitrateKbps = videoBitrateKbps,
+                AudioBitrateKbps = audioList.FirstOrDefault()?.BitrateKbps ?? 0,
                 FieldOrder = fieldOrder,
                 ResolutionLabel = $"{height}{scan}",
                 AudioStreams = audioList,
@@ -938,6 +1059,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 src.DisplayName, src.ResolutionLabel, src.VideoCodecName.ToUpperInvariant(),
                 src.FrameCount, EventName, BroadcastDate, ResolvedContainerExt);
 
+            AutoSaveProjectSafe();
             _ = LoadSourceVisualsAsync(src);
         }
         catch (Exception ex)
@@ -1073,6 +1195,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             SelectAllStages();
             RefreshFilenamePreviews();
             LastErrorDetails = "";
+            AutoSaveProjectSafe();
             StatusBanner = Loc.F("Status.AnalysisComplete",
                 EventName, BroadcastDate, segments.Count(s => s.Kind == "stage"),
                 segments.Count(s => s.Kind == "mc"), unresolved.Count);
@@ -1231,6 +1354,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             Project.Sources = Sources.ToList();
         }
         ActiveSource = source;
+        AutoSaveProjectSafe();
         StatusBanner = Loc.F("Status.SetPrimary", source.DisplayName);
     }
 
@@ -1243,6 +1367,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (ReferenceEquals(ActiveSource, source))
             ActiveSource = Sources.FirstOrDefault();
         OnPropertyChanged(nameof(HasSources));
+        AutoSaveProjectSafe();
         StatusBanner = Loc.F("Status.RemovedSource", source.DisplayName);
     }
 
@@ -1272,6 +1397,34 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             _fallbackPlayTimer.Tick += OnFallbackPlayTick;
             _fallbackPlayTimer.Start();
         }
+    }
+
+    [RelayCommand]
+    private void PausePlayback()
+    {
+        if (ActiveSource is null || !HasLocalVideoFile) return;
+        StopFallbackPlayTimer();
+        _player.Pause();
+        IsPlaying = false;
+    }
+
+    public void PlaySegment(SegmentRowViewModel? row)
+    {
+        if (row is null || ActiveSource is null) return;
+        SelectedSegment = row;
+        JumpToFrame(row.StartFrame);
+        if (HasLocalVideoFile && PlayerCapabilities.HardwareDecodeAvailable)
+            _player.Play();
+        else if (!IsPlaying)
+            TogglePlayPause();
+    }
+
+    public bool TryQuickSaveProject()
+    {
+        if (string.IsNullOrWhiteSpace(_projectFilePath))
+            return false;
+        SaveProjectTo(_projectFilePath);
+        return true;
     }
 
     private void OnFallbackPlayTick(object? sender, EventArgs e)
@@ -1868,6 +2021,59 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void SelectAllEncores()
+    {
+        foreach (var row in AllSegments)
+            row.IsSelectedForExport = string.Equals(row.Kind, "encore", StringComparison.OrdinalIgnoreCase);
+        SyncSelectionCounts();
+        RefreshFilenamePreviews();
+    }
+
+    [RelayCommand]
+    private void SelectAllSegments()
+    {
+        foreach (var row in AllSegments)
+            row.IsSelectedForExport = true;
+        SyncSelectionCounts();
+        RefreshFilenamePreviews();
+    }
+
+    [RelayCommand]
+    private void InvertSegmentSelection()
+    {
+        foreach (var row in AllSegments)
+            row.IsSelectedForExport = !row.IsSelectedForExport;
+        SyncSelectionCounts();
+        RefreshFilenamePreviews();
+    }
+
+    [RelayCommand]
+    private void SkipSelectedSegments()
+    {
+        var any = false;
+        foreach (var row in AllSegments)
+        {
+            if (row.IsSelectedForExport)
+            {
+                row.Kind = "ad";
+                row.IsSelectedForExport = false;
+                row.SyncBackToModel();
+                any = true;
+            }
+        }
+        if (!any)
+        {
+            StatusBanner = Loc["Status.SelectSegmentFirst"];
+            return;
+        }
+        RaiseSelectedKindPropertiesChanged();
+        SyncSelectionCounts();
+        RefreshFilenamePreviews();
+        OnPropertyChanged(nameof(TimelineSegments));
+        AutoSaveProjectSafe();
+    }
+
+    [RelayCommand]
     private void SelectNone()
     {
         foreach (var row in AllSegments)
@@ -1964,6 +2170,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void EnqueueOnly()
     {
         if (!AddSelectedToQueue()) return;
+        AutoSaveProjectSafe();
         StatusBanner = Loc.F("Output.AddedToQueue", TotalSelectedExportCount);
         IsExportQueueTab = true;
         CurrentStage = WorkspaceStage.OutputSetup;
@@ -1975,6 +2182,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             if (!AddSelectedToQueue()) return;
+            AutoSaveProjectSafe();
             IsExportQueueTab = true;
             CurrentStage = WorkspaceStage.OutputSetup;
             await StartExportQueueAsync();
@@ -2004,7 +2212,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 StatusBanner = Loc["Status.NoMcSegments"];
                 return;
             }
-            await EnqueueMergedAndStartAsync(mcRows, "MC Cut", "mc");
+            await EnqueueMergedAndStartAsync(mcRows, Loc["Merge.Mc"], "mc");
         }
         catch (OperationCanceledException)
         {
@@ -2035,11 +2243,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             var mergedKind = kinds.Count == 1 ? kinds[0] : "merged";
             var label = mergedKind switch
             {
-                "mc" => "MC Cut",
-                "award" => "Award Cut",
-                "stage" => "Stage Medley",
-                "encore" => "Encore Cut",
-                _ => "Merged Cut"
+                "mc" => Loc["Merge.Mc"],
+                "award" => Loc["Merge.Award"],
+                "stage" => Loc["Merge.Stage"],
+                "encore" => Loc["Merge.Encore"],
+                _ => Loc["Merge.Generic"]
             };
             await EnqueueMergedAndStartAsync(rows, label, mergedKind);
         }
@@ -2120,6 +2328,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         });
 
         Project.ExportQueue = ExportQueue.ToList();
+        AutoSaveProjectSafe();
         IsExportQueueTab = true;
         CurrentStage = WorkspaceStage.OutputSetup;
         await StartExportQueueAsync();
@@ -2135,6 +2344,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
         Project.ExportQueue = ExportQueue.ToList();
         AutoSaveProjectSafe();
+    }
+
+    [RelayCommand]
+    private void ClearAllQueue()
+    {
+        try { _queueService.CancelCurrentRun(); } catch { }
+        ExportQueue.Clear();
+        Project.ExportQueue = new List<ExportQueueItem>();
+        RaiseQueueStatsChanged();
+        AutoSaveProjectSafe();
+        StatusBanner = Loc["Output.QueueCleared"];
     }
 
     [RelayCommand]
@@ -2352,11 +2572,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public void SaveProjectTo(string path)
     {
+        SyncProjectSnapshot();
+        _projectFilePath = path;
+        ProjectStorage.Save(Project, path);
+        AutoSaveProjectSafe();
+        StatusBanner = Loc.F("Status.ProjectSaved", Path.GetFileName(path));
+    }
+
+    private void SyncProjectSnapshot()
+    {
         SyncAudioTracksToSource();
         foreach (var row in AllSegments)
             row.SyncBackToModel();
 
-        _projectFilePath = path;
         Project.EventName = EventName;
         Project.BroadcastDate = BroadcastDate;
         Project.ProgramPreset = "auto";
@@ -2375,8 +2603,39 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             TileWidth = CollageTileWidth
         };
         Project.ExportQueue = ExportQueue.ToList();
-        ProjectStorage.Save(Project, path);
-        StatusBanner = Loc.F("Status.ProjectSaved", Path.GetFileName(path));
+    }
+
+    [RelayCommand]
+    private void RestoreAutoSavedSession()
+    {
+        if (!ProjectStorage.HasAutoSaveSession) return;
+        try
+        {
+            OpenProjectFrom(ProjectStorage.DefaultAutoSavePath);
+            _projectFilePath = null;
+            if (ActiveSource is not null)
+                CurrentStage = WorkspaceStage.Cut;
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.ImportFailed"], ex);
+        }
+    }
+
+    public void TryRestoreAutoSaveOnStartup()
+    {
+        if (SuppressAutoSave || Sources.Count > 0 || !ProjectStorage.HasAutoSaveSession)
+            return;
+        try
+        {
+            var doc = ProjectStorage.Load(ProjectStorage.DefaultAutoSavePath);
+            if (doc.Sources.Count == 0 && doc.ExportQueue.Count == 0)
+                return;
+            OpenProjectFrom(ProjectStorage.DefaultAutoSavePath);
+            _projectFilePath = null;
+            AutoSaveStatusText = Loc.F("Status.AutoSavedAt", doc.UpdatedAtUtc.ToLocalTime().ToString("HH:mm"));
+        }
+        catch { }
     }
 
     public void OpenProjectFrom(string path)
@@ -2460,6 +2719,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(FailedQueueText));
         OnPropertyChanged(nameof(CollageQueueText));
         OnPropertyChanged(nameof(HasQueueItems));
+        OnPropertyChanged(nameof(IsQueueRunning));
+        OnPropertyChanged(nameof(HasPendingQueueJobs));
+        OnPropertyChanged(nameof(HasFailedQueueJobs));
         OnPropertyChanged(nameof(HasQueuedOrRunningJobs));
         OnPropertyChanged(nameof(QueueTabLabel));
     }
@@ -2592,10 +2854,46 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private void AutoSaveProjectSafe()
     {
-        if (!string.IsNullOrWhiteSpace(_projectFilePath))
+        if (SuppressAutoSave)
+            return;
+        try
         {
-            try { SaveProjectTo(_projectFilePath); } catch { }
+            SyncProjectSnapshot();
+            ProjectStorage.Save(Project, ProjectStorage.DefaultAutoSavePath);
+            if (!string.IsNullOrWhiteSpace(_projectFilePath))
+                ProjectStorage.Save(Project, _projectFilePath);
+            AutoSaveStatusText = Loc.F("Status.AutoSavedAt", DateTime.Now.ToString("HH:mm"));
+            OnPropertyChanged(nameof(HasAutoSaveSession));
         }
+        catch { }
+    }
+
+    private static double? ParseRationalFps(string? expr)
+    {
+        if (string.IsNullOrWhiteSpace(expr)) return null;
+        var parts = expr.Split('/');
+        if (parts.Length == 2
+            && double.TryParse(parts[0], NumberStyles.Any, CultureInfo.InvariantCulture, out var num)
+            && double.TryParse(parts[1], NumberStyles.Any, CultureInfo.InvariantCulture, out var den)
+            && den > 0 && num > 0)
+        {
+            var fps = num / den;
+            return fps is > 1.0 and < 240.0 ? fps : null;
+        }
+        if (double.TryParse(expr, NumberStyles.Any, CultureInfo.InvariantCulture, out var raw) && raw is > 1.0 and < 240.0)
+            return raw;
+        return null;
+    }
+
+    private static int ParseBitrateKbps(JsonElement obj)
+    {
+        if (!obj.TryGetProperty("bit_rate", out var el)) return 0;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out var n) && n > 0)
+            return (int)Math.Round(n / 1000.0);
+        if (el.ValueKind == JsonValueKind.String &&
+            double.TryParse(el.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var s) && s > 0)
+            return (int)Math.Round(s / 1000.0);
+        return 0;
     }
 
     private static void TryCollectEvidenceTicks(string rawJson, List<double> ticks)
@@ -2684,6 +2982,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
+        AutoSaveProjectSafe();
         StopFallbackPlayTimer();
         CancellationTokenSource? aCts;
         CancellationTokenSource? iCts;

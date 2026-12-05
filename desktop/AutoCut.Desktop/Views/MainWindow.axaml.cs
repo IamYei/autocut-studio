@@ -1,7 +1,9 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using AutoCut.Desktop.ViewModels;
 
 namespace AutoCut.Desktop.Views;
@@ -14,6 +16,28 @@ public partial class MainWindow : Window
         AddHandler(DragDrop.DropEvent, OnWindowDrop);
         // Tunnel routing guarantees Space/Arrow/Cut shortcuts NEVER activate a focused toolbar button.
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, OnWindowKeyUp, RoutingStrategies.Tunnel);
+        DataContextChanged += OnWindowDataContextChanged;
+    }
+
+    private MainWindowViewModel? _hookedVm;
+
+    private void OnWindowDataContextChanged(object? sender, EventArgs e)
+    {
+        if (_hookedVm is not null)
+            _hookedVm.PropertyChanged -= OnVmPropertyChanged;
+        _hookedVm = Vm;
+        if (_hookedVm is not null)
+            _hookedVm.PropertyChanged += OnVmPropertyChanged;
+    }
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MainWindowViewModel.CurrentStage) or nameof(MainWindowViewModel.HasSources))
+        {
+            WorkspaceHost.Opacity = 0.84;
+            Dispatcher.UIThread.Post(() => WorkspaceHost.Opacity = 1.0, DispatcherPriority.Render);
+        }
     }
 
     private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
@@ -60,10 +84,50 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (ctrlOrCmd && e.Key == Key.S)
+        {
+            if (!Vm.TryQuickSaveProject())
+                OnSaveProjectClick(null, new RoutedEventArgs());
+            e.Handled = true;
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Space:
+                FocusManager?.ClearFocus();
                 Vm.TogglePlayPauseCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.K when !ctrlOrCmd:
+                FocusManager?.ClearFocus();
+                Vm.PausePlaybackCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Home:
+                Vm.JumpToInPointCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.End:
+                Vm.JumpToOutPointCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                Vm.JumpPrevSegmentCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.Down:
+                Vm.JumpNextSegmentCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.OemPlus:
+            case Key.Add:
+                Vm.ZoomInCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.OemMinus:
+            case Key.Subtract:
+                Vm.ZoomOutCommand.Execute(null);
                 e.Handled = true;
                 break;
             case Key.Left:
@@ -151,6 +215,17 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
         }
+    }
+
+    private void OnWindowKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (FocusManager?.GetFocusedElement() is TextBox)
+            return;
+        if (e.Key is Key.Space or Key.Left or Key.Right or Key.Up or Key.Down
+            or Key.Home or Key.End or Key.K
+            or Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract
+            or Key.I or Key.O or Key.S or Key.N or Key.M or Key.L)
+            e.Handled = true;
     }
 
     private async void OnOpenVideoClick(object? sender, RoutedEventArgs e)

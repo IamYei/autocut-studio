@@ -8,35 +8,43 @@
              x:DataType="vm:MainWindowViewModel">
 
   <Grid Background="{DynamicResource BgCanvasBrush}">
-    <!-- REFINED EMPTY STATE -->
-    <Border IsVisible="{Binding !HasSources}" Classes="StudioCard" Padding="36,30"
-            HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="340">
-      <StackPanel Spacing="14" HorizontalAlignment="Center">
-        <Border Width="48" Height="48" CornerRadius="10" Background="{DynamicResource AccentPrimaryMutedBrush}" HorizontalAlignment="Center">
-          <PathIcon Data="{StaticResource IconFilm}" Width="24" Height="24" Foreground="{DynamicResource AccentPrimaryBrush}" />
+    <!-- REFINED INITIAL DROPZONE STATE -->
+    <Border IsVisible="{Binding !HasSources}" Classes="DropzoneCard" Padding="40,34"
+            HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520">
+      <StackPanel Spacing="16" HorizontalAlignment="Center">
+        <Border Width="54" Height="54" CornerRadius="13" Background="{DynamicResource AccentPrimaryMutedBrush}" HorizontalAlignment="Center">
+          <PathIcon Data="{StaticResource IconFilm}" Width="26" Height="26" Foreground="{DynamicResource AccentPrimaryBrush}" />
         </Border>
-        <TextBlock Text="{Binding Loc[Cut.EmptyTitle]}" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
-        <Button Classes="PrimaryCta" Padding="18,9" Click="OnImportMediaFromCutClick" HorizontalAlignment="Center">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />
-            <TextBlock Text="{Binding Loc[Source.AddFile]}" />
-          </StackPanel>
-        </Button>
+        <TextBlock Text="{Binding Loc[Cut.EmptyTitle]}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
+        <TextBlock Text="Space · I / O · S · N · M" Classes="MonoTimecode" FontSize="11"
+                   Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,4,0,0">
+          <Button Classes="PrimaryCta" Padding="20,10" Click="OnImportMediaFromCutClick">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />
+              <TextBlock Text="{Binding Loc[Source.AddFile]}" />
+            </StackPanel>
+          </Button>
+          <Button Classes="StudioTool" Padding="14,10" Click="OnOpenProjectFromCutClick"
+                  Content="{Binding Loc[TopBar.OpenProject]}" />
+          <Button Classes="StudioTool" Padding="14,10"
+                  IsVisible="{Binding HasAutoSaveSession}"
+                  Command="{Binding RestoreAutoSavedSessionCommand}"
+                  Content="{Binding Loc[Session.Restore]}" />
+        </StackPanel>
       </StackPanel>
     </Border>
 
     <!-- STREAMLINED CUT WORKSPACE -->
     <Grid IsVisible="{Binding HasSources}" RowDefinitions="34,*">
-      <!-- 1. COMPACT 34px MEDIA SPEC BAR -->
+      <!-- 1. COMPACT 34px MEDIA SPEC BAR (NO DUPLICATE BITRATE/RESOLUTION HERE) -->
       <Border Grid.Row="0" Background="{DynamicResource BgSurfaceBrush}"
               BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
               Padding="12,0">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
             <TextBlock Text="{Binding ActiveSource.DisplayName, FallbackValue=''}" FontWeight="SemiBold" FontSize="11.5"
-                       MaxWidth="340" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-            <TextBlock Text="{Binding ActiveSourceHeaderSpec}" Classes="MonoTimecode" FontSize="11"
-                       Foreground="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
+                       MaxWidth="360" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
             <ComboBox ItemsSource="{Binding ActiveAudioStreams}" SelectedItem="{Binding SelectedPreviewAudioTrack}"
                       MinWidth="128" MaxWidth="196" FontSize="11" Padding="6,2" VerticalAlignment="Center">
               <ComboBox.ItemTemplate>
@@ -93,26 +101,36 @@
             <StackPanel Grid.Row="1" Spacing="6">
               <TextBox Text="{Binding SegmentSearchQuery}" Watermark="{Binding Loc[Cut.SearchHint]}" FontSize="11.5" />
               <WrapPanel Orientation="Horizontal">
-                <Button Classes="GhostTool" Padding="6,3" Margin="0,0,3,2" FontSize="10.5" Content="{Binding Loc[Cut.FilterAll]}" Click="OnFilterKindClick" Tag="all" />
-                <Button Classes="GhostTool" Padding="6,3" Margin="0,0,3,2" FontSize="10.5" Click="OnFilterKindClick" Tag="stage">
+                <Button Classes="SegmentPill" Padding="8,4" Margin="0,0,4,3" FontSize="10.5"
+                        Classes.Active="{Binding IsFilterAll}"
+                        Content="{Binding Loc[Cut.FilterAll]}" Click="OnFilterKindClick" Tag="all" />
+                <Button Classes="SegmentPill" Padding="8,4" Margin="0,0,4,3" FontSize="10.5"
+                        Classes.Active="{Binding IsFilterStage}"
+                        Click="OnFilterKindClick" Tag="stage">
                   <StackPanel Orientation="Horizontal" Spacing="4">
                     <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatStageBrush}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding Loc[Cut.FilterStage]}" />
                   </StackPanel>
                 </Button>
-                <Button Classes="GhostTool" Padding="6,3" Margin="0,0,3,2" FontSize="10.5" Click="OnFilterKindClick" Tag="mc">
+                <Button Classes="SegmentPill" Padding="8,4" Margin="0,0,4,3" FontSize="10.5"
+                        Classes.Active="{Binding IsFilterMc}"
+                        Click="OnFilterKindClick" Tag="mc">
                   <StackPanel Orientation="Horizontal" Spacing="4">
                     <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding Loc[Cut.FilterMc]}" />
                   </StackPanel>
                 </Button>
-                <Button Classes="GhostTool" Padding="6,3" Margin="0,0,3,2" FontSize="10.5" Click="OnFilterKindClick" Tag="award">
+                <Button Classes="SegmentPill" Padding="8,4" Margin="0,0,4,3" FontSize="10.5"
+                        Classes.Active="{Binding IsFilterAward}"
+                        Click="OnFilterKindClick" Tag="award">
                   <StackPanel Orientation="Horizontal" Spacing="4">
                     <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatAwardBrush}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding Loc[Cut.FilterAward]}" />
                   </StackPanel>
                 </Button>
-                <Button Classes="GhostTool" Padding="6,3" Margin="0,0,3,2" FontSize="10.5" Click="OnFilterKindClick" Tag="encore">
+                <Button Classes="SegmentPill" Padding="8,4" Margin="0,0,4,3" FontSize="10.5"
+                        Classes.Active="{Binding IsFilterEncore}"
+                        Click="OnFilterKindClick" Tag="encore">
                   <StackPanel Orientation="Horizontal" Spacing="4">
                     <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatEncoreBrush}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding Loc[Cut.FilterEncore]}" />
@@ -132,8 +150,8 @@
                      Background="Transparent" BorderThickness="0">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:SegmentRowViewModel">
-                  <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="5" Padding="6,6" Margin="0,0,0,4"
-                          BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                  <Border Classes="InteractiveCard" Padding="6,6" Margin="0,0,0,4"
+                          DoubleTapped="OnSegmentCardDoubleTapped">
                     <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="6">
                       <Border Grid.RowSpan="2" Grid.Column="0" Width="3.5" CornerRadius="2"
                               Background="{Binding CategoryBrush}" VerticalAlignment="Stretch" />
@@ -168,7 +186,7 @@
         </Border>
 
         <!-- CENTER STAGE: VU METER + INLINE LIBMPV + LIVE GPU TELEMETRY + INLINE EDIT + TIMELINE + FILMSTRIP + TRANSPORT -->
-        <Grid Grid.Column="1" RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,56" Background="{DynamicResource BgCanvasBrush}">
+        <Grid Grid.Column="1" RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,62" Background="{DynamicResource BgCanvasBrush}">
           <Grid Grid.Row="0" ColumnDefinitions="16,*" Margin="8,8,8,4" ColumnSpacing="6">
             <controls:StereoVuMeterControl Grid.Column="0" Level="{Binding CurrentVuLevel}" />
 
@@ -189,8 +207,8 @@
                         Background="#B80B0E14" CornerRadius="6" Padding="14,5"
                         BorderBrush="#24FFFFFF" BorderThickness="1" IsHitTestVisible="False">
                   <StackPanel Orientation="Horizontal" Spacing="14">
-                    <TextBlock Text="{Binding CurrentFrame, StringFormat='{}{0:N0}'}" Classes="MonoTimecode"
-                               FontSize="13.5" FontWeight="SemiBold" Foreground="#F8FAFC" />
+                    <TextBlock Text="{Binding CurrentFrameSummary}" Classes="MonoTimecode"
+                               FontSize="12.5" FontWeight="SemiBold" Foreground="#F8FAFC" />
                     <TextBlock Text="{Binding CurrentTimecodeText}" Classes="MonoTimecode"
                                FontSize="13.5" FontWeight="SemiBold" Foreground="#E2E8F0" />
                   </StackPanel>
@@ -311,14 +329,12 @@
                     <TextBlock Text="{Binding Loc[Cut.LoopShort]}" />
                   </StackPanel>
                 </Button>
-                <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding MergeWithNextCommand}" ToolTip.Tip="{Binding Loc[Cut.Merge]}">
+                <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding MergeWithNextCommand}" IsEnabled="{Binding CanMergeWithNext}" ToolTip.Tip="{Binding Loc[Cut.Merge]}">
                   <StackPanel Orientation="Horizontal" Spacing="4">
                     <PathIcon Data="{StaticResource IconMerge}" Width="11" Height="11" />
                     <TextBlock Text="{Binding Loc[Cut.MergeShort]}" />
                   </StackPanel>
                 </Button>
-                <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding AddSegmentAtPlayheadCommand}"
-                        Content="{Binding Loc[Cut.AddSegment]}" />
               </StackPanel>
             </Grid>
           </Border>
@@ -373,44 +389,53 @@
                   BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
                   Padding="10,0">
             <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
-              <Border Grid.Column="0" Background="{DynamicResource BgTrackBrush}" CornerRadius="5" Padding="10,4"
-                      BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" VerticalAlignment="Center">
-                <StackPanel>
-                  <TextBlock Text="{Binding CurrentTimecodeText}" Classes="MonoTimecode" FontSize="13.5" FontWeight="Bold"
-                             Foreground="{DynamicResource TextPrimaryBrush}" />
-                  <TextBlock Text="{Binding CurrentFrameSummary}" Classes="MonoTimecode" FontSize="9.5"
-                             Foreground="{DynamicResource TextMutedBrush}" />
+              <!-- Bottom-Left: Audio/Video Bitrate & FPS Telemetry Box (replaces duplicate timecode) -->
+              <Border Grid.Column="0" Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10,5"
+                      BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" VerticalAlignment="Center" MinWidth="176">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding VideoTechSummary}" Classes="MonoTimecode" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource CatMcBrush}" />
+                  <TextBlock Text="{Binding AudioTechSummary}" Classes="MonoTimecode" FontSize="10"
+                             Foreground="{DynamicResource TextSecondaryBrush}" />
                 </StackPanel>
               </Border>
 
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
-                <Button Classes="TransportTile" Command="{Binding SetInPointCommand}" ToolTip.Tip="{Binding Loc[Cut.SetIn]}">
+              <!-- Prominent Cut Action Cluster -->
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <Button Classes="CutActionTile" Command="{Binding SetInPointCommand}" IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Cut.SetIn]}">
                   <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconMarkIn}" Width="12" Height="12" Foreground="{DynamicResource AccentEmeraldBrush}" />
-                    <TextBlock Text="{Binding Loc[Cut.ShortIn]}" FontSize="9.5" HorizontalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconMarkIn}" Width="13" Height="13" Foreground="{DynamicResource AccentEmeraldBrush}" />
+                    <TextBlock Text="{Binding Loc[Cut.ShortIn]}" FontSize="10" FontWeight="Medium" HorizontalAlignment="Center" />
                   </StackPanel>
                 </Button>
-                <Button Classes="TransportTile" Command="{Binding SetOutPointCommand}" ToolTip.Tip="{Binding Loc[Cut.SetOut]}">
+                <Button Classes="CutActionTile" Command="{Binding SetOutPointCommand}" IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Cut.SetOut]}">
                   <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconMarkOut}" Width="12" Height="12" Foreground="{DynamicResource AccentPrimaryBrush}" />
-                    <TextBlock Text="{Binding Loc[Cut.ShortOut]}" FontSize="9.5" HorizontalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconMarkOut}" Width="13" Height="13" Foreground="{DynamicResource AccentPrimaryBrush}" />
+                    <TextBlock Text="{Binding Loc[Cut.ShortOut]}" FontSize="10" FontWeight="Medium" HorizontalAlignment="Center" />
                   </StackPanel>
                 </Button>
-                <Button Classes="TransportTile" Command="{Binding SplitAtPlayheadCommand}" ToolTip.Tip="{Binding Loc[Cut.Split]}">
+                <Button Classes="CutActionTile" Command="{Binding SplitAtPlayheadCommand}" ToolTip.Tip="{Binding Loc[Cut.Split]}">
                   <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconSplit}" Width="12" Height="12" Foreground="{DynamicResource AccentSecondaryBrush}" />
-                    <TextBlock Text="{Binding Loc[Cut.Split]}" FontSize="9.5" HorizontalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconSplit}" Width="13" Height="13" Foreground="{DynamicResource AccentSecondaryBrush}" />
+                    <TextBlock Text="{Binding Loc[Cut.Split]}" FontSize="10" FontWeight="Medium" HorizontalAlignment="Center" />
                   </StackPanel>
                 </Button>
-                <Button Classes="TransportTile" Command="{Binding MarkSelectedAsSkipCommand}" ToolTip.Tip="{Binding Loc[Cut.MarkSkip]}">
+                <Button Classes="CutActionTile" Command="{Binding AddSegmentAtPlayheadCommand}" ToolTip.Tip="{Binding Loc[Cut.AddSegment]}">
                   <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconTrash}" Width="12" Height="12" Foreground="{DynamicResource AccentDangerBrush}" />
-                    <TextBlock Text="{Binding Loc[Footer.Delete]}" FontSize="9.5" HorizontalAlignment="Center" />
+                    <PathIcon Data="{StaticResource IconChapter}" Width="13" Height="13" Foreground="{DynamicResource CatEncoreBrush}" />
+                    <TextBlock Text="{Binding Loc[Cut.AddSegmentShort]}" FontSize="10" FontWeight="Medium" HorizontalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <Button Classes="CutActionTile" Command="{Binding MarkSelectedAsSkipCommand}" IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Cut.MarkSkip]}">
+                  <StackPanel Spacing="2" HorizontalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconTrash}" Width="13" Height="13" Foreground="{DynamicResource AccentDangerBrush}" />
+                    <TextBlock Text="{Binding Loc[Footer.Delete]}" FontSize="10" FontWeight="Medium" HorizontalAlignment="Center" />
                   </StackPanel>
                 </Button>
               </StackPanel>
 
-              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <!-- Center Hero Transport Controls -->
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Button Classes="TransportTile" Command="{Binding JumpPrevSegmentCommand}" ToolTip.Tip="{Binding Loc[Cut.PrevSeg]}">
                   <StackPanel Spacing="2" HorizontalAlignment="Center">
                     <PathIcon Data="{StaticResource IconSkipStart}" Width="12" Height="12" />
@@ -436,11 +461,11 @@
                   </StackPanel>
                 </Button>
 
-                <Button Classes="TransportTile PlayPrimary" Margin="4,0" Command="{Binding TogglePlayPauseCommand}" ToolTip.Tip="{Binding Loc[Shortcut.PlayPause]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconPlay}" Width="13" Height="13" IsVisible="{Binding IsNotPlaying}" />
-                    <PathIcon Data="{StaticResource IconPause}" Width="13" Height="13" IsVisible="{Binding IsPlaying}" />
-                    <TextBlock Text="{Binding PlayPauseLabel}" FontSize="9.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <Button Classes="PlayHero" Margin="6,0" Command="{Binding TogglePlayPauseCommand}" ToolTip.Tip="{Binding Loc[Shortcut.PlayPause]}">
+                  <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconPlay}" Width="14" Height="14" IsVisible="{Binding IsNotPlaying}" />
+                    <PathIcon Data="{StaticResource IconPause}" Width="14" Height="14" IsVisible="{Binding IsPlaying}" />
+                    <TextBlock Text="{Binding PlayPauseLabel}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
                   </StackPanel>
                 </Button>
 
@@ -488,11 +513,11 @@
         </Grid>
 
         <!-- RIGHT INSPECTOR DRAWER: PRIMARY FIELDS FIRST, SECONDARY DETAILS COLLAPSED -->
-        <Border Grid.Column="2" Width="304" IsVisible="{Binding IsMetadataDrawerOpen}"
+        <Border Grid.Column="2" Classes="InspectorDrawer" Classes.Open="{Binding IsMetadataDrawerOpen}"
+                ClipToBounds="True"
                 Background="{DynamicResource BgSurfaceBrush}"
-                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,0,0,0"
-                Padding="10">
-          <ScrollViewer Padding="2,0,4,4">
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,0,0,0">
+          <ScrollViewer Padding="10,10,12,10">
             <StackPanel Spacing="9" IsEnabled="{Binding HasSelectedSegment}">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
                 <Border Grid.Column="0" Width="8" Height="8" CornerRadius="4"
@@ -505,7 +530,13 @@
               <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
                 <StackPanel Grid.Column="0" Spacing="3">
                   <TextBlock Text="{Binding Loc[Meta.Kind]}" Classes="MutedCaption" FontSize="10.5" />
-                  <ComboBox ItemsSource="{Binding SegmentKinds}" SelectedItem="{Binding SelectedSegment.Kind}" HorizontalAlignment="Stretch" FontSize="11.5" />
+                  <ComboBox ItemsSource="{Binding SegmentKinds}" SelectedItem="{Binding SelectedSegment.Kind}" HorizontalAlignment="Stretch" FontSize="11.5">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding Converter={StaticResource LocCode}}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Spacing="3">
                   <TextBlock Text="{Binding Loc[Meta.RelatedStage]}" Classes="MutedCaption" FontSize="10.5" />
@@ -580,7 +611,13 @@
                   <TextBlock Text="{Binding Loc[Cut.TabChapters]}" Classes="MutedCaption" FontSize="10.5" />
                   <Grid ColumnDefinitions="*,70,Auto" ColumnSpacing="4">
                     <TextBox Grid.Column="0" Text="{Binding NewChapterTitle}" Watermark="{Binding Loc[Cut.ChapterTitleHint]}" FontSize="11" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding ChapterKinds}" SelectedItem="{Binding NewChapterKind}" FontSize="10.5" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding ChapterKinds}" SelectedItem="{Binding NewChapterKind}" FontSize="10.5">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <TextBlock Text="{Binding Converter={StaticResource LocCode}}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
                     <Button Grid.Column="2" Classes="StudioTool" Padding="6,4" Command="{Binding AddChapterToSelectedCommand}" Content="+" />
                   </Grid>
                   <ItemsControl ItemsSource="{Binding SelectedSegment.Chapters}">
@@ -601,7 +638,13 @@
                   <TextBlock Text="{Binding Loc[Meta.Roles]}" Classes="MutedCaption" FontSize="10.5" />
                   <Grid ColumnDefinitions="*,78,Auto" ColumnSpacing="4">
                     <TextBox Grid.Column="0" Text="{Binding NewRoleName}" Watermark="{Binding Loc[Meta.RoleNameHint]}" FontSize="11" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding ParticipantRoleTypes}" SelectedItem="{Binding NewRoleType}" FontSize="10.5" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding ParticipantRoleTypes}" SelectedItem="{Binding NewRoleType}" FontSize="10.5">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <TextBlock Text="{Binding Converter={StaticResource LocCode}}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
                     <Button Grid.Column="2" Classes="StudioTool" Padding="6,4" Command="{Binding AddParticipantRoleCommand}" Content="+" />
                   </Grid>
                   <ItemsControl ItemsSource="{Binding SelectedSegment.Roles}">
@@ -609,7 +652,7 @@
                       <DataTemplate x:DataType="models:ParticipantRole">
                         <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2" ColumnSpacing="6">
                           <TextBlock Text="{Binding Name}" FontSize="11" VerticalAlignment="Center" />
-                          <TextBlock Grid.Column="1" Text="{Binding Role}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{Binding Role, Converter={StaticResource LocCode}}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
                           <Button Grid.Column="2" Classes="GhostTool" Padding="5,1" FontSize="10" Content="×" Click="OnDeleteRoleClick" Tag="{Binding}" />
                         </Grid>
                       </DataTemplate>

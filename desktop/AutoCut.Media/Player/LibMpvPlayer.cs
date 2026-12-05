@@ -27,6 +27,8 @@ public sealed class LibMpvPlayer : IMediaPlayer
     private double? _loopStart;
     private double? _loopEnd;
     private long _seekGuardUntilTicks;
+    private long _playStateGuardUntilTicks;
+    private volatile bool _desiredPlaying;
     private bool _initializedOk;
     private bool _disposed;
 
@@ -111,6 +113,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
         LibMpvNative.SetOptionString?.Invoke(_ctx, "osd-level", "0");
         LibMpvNative.SetOptionString?.Invoke(_ctx, "input-default-bindings", "no");
         LibMpvNative.SetOptionString?.Invoke(_ctx, "input-vo-keyboard", "no");
+        LibMpvNative.SetOptionString?.Invoke(_ctx, "audio-fallback-to-null", "yes");
         LibMpvNative.SetOptionString?.Invoke(_ctx, "volume", ((int)Math.Clamp(_volume, 0, 100)).ToString(CultureInfo.InvariantCulture));
         LibMpvNative.SetOptionString?.Invoke(_ctx, "mute", _isMuted ? "yes" : "no");
 
@@ -234,6 +237,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
     {
         IsLoaded = true;
         _positionSeconds = 0;
+        _desiredPlaying = false;
         _isPlaying = false;
         PlaybackStateChanged?.Invoke(false);
         PositionChanged?.Invoke(0);
@@ -250,7 +254,7 @@ public sealed class LibMpvPlayer : IMediaPlayer
         if (_ctx == 0) return;
         var escaped = path.Replace("\\", "\\\\").Replace("\"", "\\\"");
         LibMpvNative.CommandString?.Invoke(_ctx, $"loadfile \"{escaped}\" replace");
-        LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "yes");
+        LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", _desiredPlaying ? "no" : "yes");
         LibMpvNative.SetPropertyString?.Invoke(_ctx, "deinterlace", _deinterlace ? "yes" : "no");
         LibMpvNative.SetPropertyString?.Invoke(_ctx, "speed", _playbackSpeed.ToString("F2", CultureInfo.InvariantCulture));
         LibMpvNative.SetPropertyString?.Invoke(_ctx, "volume", ((int)Math.Clamp(_volume, 0, 100)).ToString(CultureInfo.InvariantCulture));
@@ -259,12 +263,21 @@ public sealed class LibMpvPlayer : IMediaPlayer
 
     public void Play()
     {
+        _desiredPlaying = true;
+        Volatile.Write(ref _playStateGuardUntilTicks, Environment.TickCount64 + 500);
         SetPlaying(true);
         RunMpvAsync(() =>
         {
+            EnsureInitializedCore();
             if (_ctx != 0)
             {
-                LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "no");
+                if (LibMpvNative.GetPropertyFlag is not null &&
+                    LibMpvNative.GetPropertyFlag(_ctx, "eof-reached", LibMpvNative.MpvFormatFlag, out var eof) == 0 &&
+                    eof != 0)
+                {
+                    LibMpvNative.CommandString?.Invoke(_ctx, "seek 0 absolute exact");
+                }
+                LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", _desiredPlaying ? "no" : "yes");
                 FrameReady?.Invoke();
             }
         });
@@ -272,11 +285,13 @@ public sealed class LibMpvPlayer : IMediaPlayer
 
     public void Pause()
     {
+        _desiredPlaying = false;
+        Volatile.Write(ref _playStateGuardUntilTicks, Environment.TickCount64 + 400);
         SetPlaying(false);
         RunMpvAsync(() =>
         {
             if (_ctx != 0)
-                LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", "yes");
+                LibMpvNative.SetPropertyString?.Invoke(_ctx, "pause", _desiredPlaying ? "no" : "yes");
         });
     }
 
@@ -449,10 +464,13 @@ public sealed class LibMpvPlayer : IMediaPlayer
                 _durationSeconds = dur;
             }
 
-            if (LibMpvNative.GetPropertyFlag is not null &&
+            if (Environment.TickCount64 >= Volatile.Read(ref _playStateGuardUntilTicks) &&
+                LibMpvNative.GetPropertyFlag is not null &&
                 LibMpvNative.GetPropertyFlag(_ctx, "pause", LibMpvNative.MpvFormatFlag, out var paused) == 0)
             {
-                SetPlaying(paused == 0);
+                var actualPlaying = paused == 0;
+                _desiredPlaying = actualPlaying;
+                SetPlaying(actualPlaying);
             }
         }
         finally

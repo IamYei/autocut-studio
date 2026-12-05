@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using AutoCut.Core.Models;
@@ -28,6 +29,11 @@ public partial class CutStageView : UserControl
             if (DataContext is MainWindowViewModel vm)
                 vm.TrimSegmentEdge(segId, isStart, frame, commit);
         };
+        VideoSurface.SurfaceClicked += () =>
+        {
+            if (DataContext is MainWindowViewModel vm)
+                vm.TogglePlayPauseCommand.Execute(null);
+        };
     }
 
     private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
@@ -42,6 +48,15 @@ public partial class CutStageView : UserControl
     {
         if (sender is Button { Tag: string kind } && Vm is not null)
             Vm.SegmentFilterKind = kind;
+    }
+
+    private void OnSegmentCardDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control { DataContext: SegmentRowViewModel row } && Vm is not null)
+        {
+            Vm.PlaySegment(row);
+            e.Handled = true;
+        }
     }
 
     private void OnFilmstripTileClick(object? sender, RoutedEventArgs e)
@@ -95,5 +110,21 @@ public partial class CutStageView : UserControl
             if (!string.IsNullOrWhiteSpace(path))
                 await Vm.ImportMediaFileAsync(path);
         }
+    }
+
+    private async void OnOpenProjectFromCutClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null) return;
+        var top = TopLevel.GetTopLevel(this);
+        if (top is null) return;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = AutoCut.Desktop.Localization.LocalizationService.Instance["TopBar.OpenProject"],
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("AutoCut Project") { Patterns = ["*.autocutproj"] }]
+        });
+        var path = files.FirstOrDefault()?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(path))
+            Vm.OpenProjectFrom(path);
     }
 }
