@@ -1,36 +1,41 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ResourceDictionary.ThemeDictionaries>
-    <!-- Obsidian Carbon + Studio Cobalt (Pro NLE Dark, non-purple, semantic color-graded categories) -->
+    <!-- Obsidian Broadcast Dark: Achromatic neutral graphite surfaces for zero color-grading interference -->
     <ResourceDictionary x:Key="Dark">
-      <Color x:Key="BgCanvasColor">#0B0D12</Color>
-      <Color x:Key="BgSubtleColor">#10131A</Color>
-      <Color x:Key="BgSurfaceColor">#151922</Color>
-      <Color x:Key="BgElevatedColor">#1B202B</Color>
-      <Color x:Key="BgTrackColor">#11151E</Color>
-      <Color x:Key="BgHoverColor">#242B3A</Color>
-      <Color x:Key="BorderSubtleColor">#242A37</Color>
-      <Color x:Key="BorderStrongColor">#364054</Color>
-      <Color x:Key="AccentPrimaryColor">#2F81F7</Color>
-      <Color x:Key="AccentPrimaryHoverColor">#4C96FF</Color>
-      <Color x:Key="AccentPrimaryMutedColor">#1A2D4A</Color>
+      <Color x:Key="BgCanvasColor">#09090B</Color>
+      <Color x:Key="BgSubtleColor">#101013</Color>
+      <Color x:Key="BgSurfaceColor">#16161A</Color>
+      <Color x:Key="BgElevatedColor">#1E1E24</Color>
+      <Color x:Key="BgTrackColor">#0E0E11</Color>
+      <Color x:Key="BgHoverColor">#27272F</Color>
+      <Color x:Key="BorderSubtleColor">#23232A</Color>
+      <Color x:Key="BorderStrongColor">#34343D</Color>
+      <Color x:Key="BorderSpecularColor">#18FFFFFF</Color>
+
+      <Color x:Key="AccentPrimaryColor">#3B82F6</Color>
+      <Color x:Key="AccentPrimaryHoverColor">#5B9BFF</Color>
+      <Color x:Key="AccentPrimaryMutedColor">#1A2740</Color>
+      <Color x:Key="AccentPrimaryGlowColor">#383B82F6</Color>
       <Color x:Key="AccentSecondaryColor">#F59E0B</Color>
       <Color x:Key="AccentCyanColor">#14B8A6</Color>
-      <Color x:Key="AccentEmeraldColor">#10B981</Color>
-      <Color x:Key="AccentVioletColor">#60A5FA</Color>
+      <Color x:Key="AccentEmeraldColor">#22C55E</Color>
+      <Color x:Key="AccentVioletColor">#A855F7</Color>
       <Color x:Key="AccentDangerColor">#EF4444</Color>
-      <Color x:Key="TextPrimaryColor">#EDF1F7</Color>
-      <Color x:Key="TextSecondaryColor">#909DB2</Color>
-      <Color x:Key="TextMutedColor">#616E84</Color>
-      <Color x:Key="ViewportBgColor">#05070A</Color>
 
-      <!-- Semantic Broadcast Segment Category Colors -->
-      <Color x:Key="CatStageColor">#3B82F6</Color>
-      <Color x:Key="CatEncoreColor">#10B981</Color>
+      <Color x:Key="TextPrimaryColor">#EDEDF0</Color>
+      <Color x:Key="TextSecondaryColor">#A1A1AA</Color>
+      <Color x:Key="TextMutedColor">#6B6B76</Color>
+      <Color x:Key="ViewportBgColor">#000000</Color>
+
+      <!-- 6 Semantic Broadcast Segment Categories -->
+      <Color x:Key="CatStageColor">#4F8BFF</Color>
+      <Color x:Key="CatEncoreColor">#22C55E</Color>
       <Color x:Key="CatMcColor">#14B8A6</Color>
       <Color x:Key="CatAwardColor">#F59E0B</Color>
+      <Color x:Key="CatVcrColor">#A855F7</Color>
       <Color x:Key="CatAdColor">#EF4444</Color>
-      <Color x:Key="CatOtherColor">#64748B</Color>
+      <Color x:Key="CatOtherColor">#71717A</Color>
 
       <SolidColorBrush x:Key="BgCanvasBrush" Color="{StaticResource BgCanvasColor}" />
       <SolidColorBrush x:Key="BgSubtleBrush" Color="{StaticResource BgSubtleColor}" />
@@ -40,14 +45,18 @@
       <SolidColorBrush x:Key="BgHoverBrush" Color="{StaticResource BgHoverColor}" />
       <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderSubtleColor}" />
       <SolidColorBrush x:Key="BorderStrongBrush" Color="{StaticResource BorderStrongColor}" />
+      <SolidColorBrush x:Key="BorderSpecularBrush" Color="{StaticResource BorderSpecularColor}" />
+
       <SolidColorBrush x:Key="AccentPrimaryBrush" Color="{StaticResource AccentPrimaryColor}" />
       <SolidColorBrush x:Key="AccentPrimaryHoverBrush" Color="{StaticResource AccentPrimaryHoverColor}" />
       <SolidColorBrush x:Key="AccentPrimaryMutedBrush" Color="{StaticResource AccentPrimaryMutedColor}" />
+      <SolidColorBrush x:Key="AccentPrimaryGlowBrush" Color="{StaticResource AccentPrimaryGlowColor}" />
       <SolidColorBrush x:Key="AccentSecondaryBrush" Color="{StaticResource AccentSecondaryColor}" />
       <SolidColorBrush x:Key="AccentCyanBrush" Color="{StaticResource AccentCyanColor}" />
       <SolidColorBrush x:Key="AccentEmeraldBrush" Color="{StaticResource AccentEmeraldColor}" />
       <SolidColorBrush x:Key="AccentVioletBrush" Color="{StaticResource AccentVioletColor}" />
       <SolidColorBrush x:Key="AccentDangerBrush" Color="{StaticResource AccentDangerColor}" />
+
       <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
       <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
       <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
@@ -57,40 +66,46 @@
       <SolidColorBrush x:Key="CatEncoreBrush" Color="{StaticResource CatEncoreColor}" />
       <SolidColorBrush x:Key="CatMcBrush" Color="{StaticResource CatMcColor}" />
       <SolidColorBrush x:Key="CatAwardBrush" Color="{StaticResource CatAwardColor}" />
+      <SolidColorBrush x:Key="CatVcrBrush" Color="{StaticResource CatVcrColor}" />
       <SolidColorBrush x:Key="CatAdBrush" Color="{StaticResource CatAdColor}" />
       <SolidColorBrush x:Key="CatOtherBrush" Color="{StaticResource CatOtherColor}" />
     </ResourceDictionary>
 
-    <!-- Porcelain Studio Light (Crisp Swiss Neutral Surfaces + Neutral Hairline Borders) -->
+    <!-- Atelier Paper Light: Crisp layered neutral surfaces with distinct Surface vs Elevated contrast -->
     <ResourceDictionary x:Key="Light">
-      <Color x:Key="BgCanvasColor">#F5F6F8</Color>
-      <Color x:Key="BgSubtleColor">#FAFBFC</Color>
+      <Color x:Key="BgCanvasColor">#EFF1F4</Color>
+      <Color x:Key="BgSubtleColor">#F6F7F9</Color>
       <Color x:Key="BgSurfaceColor">#FFFFFF</Color>
-      <Color x:Key="BgElevatedColor">#FFFFFF</Color>
-      <Color x:Key="BgTrackColor">#EEF1F5</Color>
-      <Color x:Key="BgHoverColor">#F1F5F9</Color>
-      <Color x:Key="BorderSubtleColor">#E5E7EB</Color>
-      <Color x:Key="BorderStrongColor">#CBD5E1</Color>
+      <Color x:Key="BgElevatedColor">#F2F4F7</Color>
+      <Color x:Key="BgTrackColor">#E9ECF1</Color>
+      <Color x:Key="BgHoverColor">#E6E9EF</Color>
+      <Color x:Key="BorderSubtleColor">#DCE0E7</Color>
+      <Color x:Key="BorderStrongColor">#C5CBD5</Color>
+      <Color x:Key="BorderSpecularColor">#B0FFFFFF</Color>
+
       <Color x:Key="AccentPrimaryColor">#2563EB</Color>
       <Color x:Key="AccentPrimaryHoverColor">#1D4ED8</Color>
-      <Color x:Key="AccentPrimaryMutedColor">#EFF6FF</Color>
+      <Color x:Key="AccentPrimaryMutedColor">#E3ECFD</Color>
+      <Color x:Key="AccentPrimaryGlowColor">#242563EB</Color>
       <Color x:Key="AccentSecondaryColor">#D97706</Color>
-      <Color x:Key="AccentCyanColor">#0D9488</Color>
-      <Color x:Key="AccentEmeraldColor">#059669</Color>
-      <Color x:Key="AccentVioletColor">#3B82F6</Color>
+      <Color x:Key="AccentCyanColor">#0F9488</Color>
+      <Color x:Key="AccentEmeraldColor">#16A34A</Color>
+      <Color x:Key="AccentVioletColor">#9333EA</Color>
       <Color x:Key="AccentDangerColor">#DC2626</Color>
-      <Color x:Key="TextPrimaryColor">#0F172A</Color>
-      <Color x:Key="TextSecondaryColor">#475569</Color>
-      <Color x:Key="TextMutedColor">#94A3B8</Color>
-      <Color x:Key="ViewportBgColor">#0D1017</Color>
 
-      <!-- Semantic Broadcast Segment Category Colors -->
-      <Color x:Key="CatStageColor">#2563EB</Color>
-      <Color x:Key="CatEncoreColor">#059669</Color>
-      <Color x:Key="CatMcColor">#0D9488</Color>
+      <Color x:Key="TextPrimaryColor">#111318</Color>
+      <Color x:Key="TextSecondaryColor">#4B5563</Color>
+      <Color x:Key="TextMutedColor">#8A94A3</Color>
+      <Color x:Key="ViewportBgColor">#0B0B0D</Color>
+
+      <!-- Semantic Broadcast Segment Category Colors (12% deeper for crisp AA legibility on light canvas) -->
+      <Color x:Key="CatStageColor">#2F6FE8</Color>
+      <Color x:Key="CatEncoreColor">#16A34A</Color>
+      <Color x:Key="CatMcColor">#0F9488</Color>
       <Color x:Key="CatAwardColor">#D97706</Color>
+      <Color x:Key="CatVcrColor">#9333EA</Color>
       <Color x:Key="CatAdColor">#DC2626</Color>
-      <Color x:Key="CatOtherColor">#94A3B8</Color>
+      <Color x:Key="CatOtherColor">#8A94A3</Color>
 
       <SolidColorBrush x:Key="BgCanvasBrush" Color="{StaticResource BgCanvasColor}" />
       <SolidColorBrush x:Key="BgSubtleBrush" Color="{StaticResource BgSubtleColor}" />
@@ -100,14 +115,18 @@
       <SolidColorBrush x:Key="BgHoverBrush" Color="{StaticResource BgHoverColor}" />
       <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderSubtleColor}" />
       <SolidColorBrush x:Key="BorderStrongBrush" Color="{StaticResource BorderStrongColor}" />
+      <SolidColorBrush x:Key="BorderSpecularBrush" Color="{StaticResource BorderSpecularColor}" />
+
       <SolidColorBrush x:Key="AccentPrimaryBrush" Color="{StaticResource AccentPrimaryColor}" />
       <SolidColorBrush x:Key="AccentPrimaryHoverBrush" Color="{StaticResource AccentPrimaryHoverColor}" />
       <SolidColorBrush x:Key="AccentPrimaryMutedBrush" Color="{StaticResource AccentPrimaryMutedColor}" />
+      <SolidColorBrush x:Key="AccentPrimaryGlowBrush" Color="{StaticResource AccentPrimaryGlowColor}" />
       <SolidColorBrush x:Key="AccentSecondaryBrush" Color="{StaticResource AccentSecondaryColor}" />
       <SolidColorBrush x:Key="AccentCyanBrush" Color="{StaticResource AccentCyanColor}" />
       <SolidColorBrush x:Key="AccentEmeraldBrush" Color="{StaticResource AccentEmeraldColor}" />
       <SolidColorBrush x:Key="AccentVioletBrush" Color="{StaticResource AccentVioletColor}" />
       <SolidColorBrush x:Key="AccentDangerBrush" Color="{StaticResource AccentDangerColor}" />
+
       <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
       <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
       <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
@@ -117,11 +136,12 @@
       <SolidColorBrush x:Key="CatEncoreBrush" Color="{StaticResource CatEncoreColor}" />
       <SolidColorBrush x:Key="CatMcBrush" Color="{StaticResource CatMcColor}" />
       <SolidColorBrush x:Key="CatAwardBrush" Color="{StaticResource CatAwardColor}" />
+      <SolidColorBrush x:Key="CatVcrBrush" Color="{StaticResource CatVcrColor}" />
       <SolidColorBrush x:Key="CatAdBrush" Color="{StaticResource CatAdColor}" />
       <SolidColorBrush x:Key="CatOtherBrush" Color="{StaticResource CatOtherColor}" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
 
-  <FontFamily x:Key="StudioSansFont">-apple-system, BlinkMacSystemFont, Inter, PingFang SC, Microsoft YaHei UI, sans-serif</FontFamily>
-  <FontFamily x:Key="StudioMonoFont">SF Mono, JetBrains Mono, Consolas, Menlo, monospace</FontFamily>
+  <FontFamily x:Key="StudioSansFont">SF Pro Text, PingFang SC, Inter, Segoe UI, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif</FontFamily>
+  <FontFamily x:Key="StudioMonoFont">SF Mono, JetBrains Mono, Menlo, Consolas, monospace</FontFamily>
 </ResourceDictionary>

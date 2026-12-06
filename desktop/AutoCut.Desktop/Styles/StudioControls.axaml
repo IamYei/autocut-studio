@@ -7,39 +7,60 @@
     <Setter Property="FontSize" Value="12.5" />
   </Style>
 
-  <!-- Hairline precision card with subtle elevation -->
+  <!-- Modern Flat Surface Card (subtle shadow, zero heavy border noise) -->
   <Style Selector="Border.StudioCard">
     <Setter Property="Background" Value="{DynamicResource BgSurfaceBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="10" />
     <Setter Property="Padding" Value="12" />
-    <Setter Property="BoxShadow" Value="0 2 10 0 #14000000" />
+    <Setter Property="BoxShadow" Value="0 1 2 0 #0F000000" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" Easing="CubicEaseOut" />
         <BrushTransition Property="Background" Duration="0:0:0.16" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
   </Style>
 
-  <Style Selector="Border.StudioPill">
-    <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="5" />
-    <Setter Property="Padding" Value="8,3" />
+  <!-- Edge-to-Edge Precision Workstation Pane & Hairlines -->
+  <Style Selector="Border.Pane">
+    <Setter Property="Background" Value="{DynamicResource BgSubtleBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+  </Style>
+
+  <Style Selector="Border.HairlineH">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}" />
+  </Style>
+
+  <Style Selector="Border.HairlineV">
+    <Setter Property="Width" Value="1" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}" />
+  </Style>
+
+  <Style Selector="GridSplitter.StudioSplitter">
+    <Setter Property="Background" Value="{DynamicResource BorderSubtleBrush}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="GridSplitter.StudioSplitter:pointerover">
+    <Setter Property="Background" Value="{DynamicResource AccentPrimaryBrush}" />
   </Style>
 
   <Style Selector="Border.SegmentedTrack">
     <Setter Property="Background" Value="{DynamicResource BgTrackBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="Padding" Value="2" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="3" />
   </Style>
 
-  <!-- Clean flat ListBoxItem (eliminates jarring FluentTheme solid highlight blocks in Light/Dark modes) -->
+  <!-- Clean ListBoxItem (uses subtle translucent hover/selection without clunky Fluent highlight blocks) -->
   <Style Selector="ListBoxItem">
     <Setter Property="Padding" Value="0" />
     <Setter Property="Margin" Value="0" />
@@ -58,21 +79,21 @@
 
   <Style Selector="Expander.CompactExpander">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
-    <Setter Property="Background" Value="{DynamicResource BgSurfaceBrush}" />
+    <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="Padding" Value="8" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Padding" Value="0,6" />
   </Style>
 
-  <!-- Primary Action Button with tactile spring-like press & hover transition -->
+  <!-- Primary Action Button -->
   <Style Selector="Button.PrimaryCta">
     <Setter Property="Focusable" Value="False" />
     <Setter Property="Background" Value="{DynamicResource AccentPrimaryBrush}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="FontSize" Value="12" />
-    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="12,6" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Cursor" Value="Hand" />
@@ -89,17 +110,17 @@
     <Setter Property="Background" Value="{DynamicResource AccentPrimaryHoverBrush}" />
   </Style>
   <Style Selector="Button.PrimaryCta:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.975)" />
+    <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
 
-  <!-- Restrained flat hairline tool button -->
+  <!-- Neutral Elevated Studio Tool Button -->
   <Style Selector="Button.StudioTool">
     <Setter Property="Focusable" Value="False" />
     <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="9,5" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="Cursor" Value="Hand" />
@@ -118,24 +139,27 @@
     <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
   </Style>
   <Style Selector="Button.StudioTool:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.97)" />
+    <Setter Property="RenderTransform" Value="scale(0.965)" />
   </Style>
 
-  <!-- Subtle ghost / inline icon action button -->
+  <!-- Subtle Ghost Tool Button -->
   <Style Selector="Button.GhostTool">
     <Setter Property="Focusable" Value="False" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="7,4" />
     <Setter Property="FontSize" Value="11.5" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
         <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
         <BrushTransition Property="Foreground" Duration="0:0:0.12" Easing="CubicEaseOut" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.08" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
   </Style>
@@ -143,14 +167,56 @@
     <Setter Property="Background" Value="{DynamicResource BgHoverBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
+  <Style Selector="Button.GhostTool:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.95)" />
+  </Style>
 
-  <!-- Flat segmented toggle pill (inspired by Frame-accurate / At keyframes & TS/MP4/MKV) -->
+  <!-- Pure Vector 32x32 Icon Button for Pro Transport & Cut Toolbar -->
+  <Style Selector="Button.IconBtn">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.12" Easing="CubicEaseOut" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.08" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.IconBtn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource BgHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.IconBtn:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.94)" />
+  </Style>
+  <Style Selector="Button.IconBtn.Accent:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentPrimaryMutedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.IconBtn.Active">
+    <Setter Property="Background" Value="{DynamicResource AccentPrimaryMutedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource AccentPrimaryBrush}" />
+  </Style>
+
+  <!-- Elevated Tactile Segmented Pill -->
   <Style Selector="Button.SegmentPill">
     <Setter Property="Focusable" Value="False" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="10,4" />
     <Setter Property="FontSize" Value="11.5" />
     <Setter Property="FontWeight" Value="Medium" />
@@ -168,9 +234,39 @@
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
   </Style>
   <Style Selector="Button.SegmentPill.Active">
-    <Setter Property="Background" Value="{DynamicResource AccentPrimaryMutedBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource AccentPrimaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="BoxShadow" Value="0 1 3 0 #26000000" />
+  </Style>
+
+  <!-- Floating Top-Bar Segmented Stage Switcher Pill -->
+  <Style Selector="Button.StageTab">
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="14,5" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.StageTab:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource BgHoverBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+  </Style>
+  <Style Selector="Button.StageTab.Active">
+    <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="BoxShadow" Value="0 1 3 0 #26000000" />
   </Style>
 
   <Style Selector="Button.KindDot">
@@ -206,28 +302,31 @@
     <Setter Property="RenderTransform" Value="scale(1.18)" />
   </Style>
 
-  <!-- Tactile Hero Play/Pause and Prominent Cut Action Tiles -->
+  <!-- 40x40 Circular Tactile Hero Play/Pause -->
   <Style Selector="Button.PlayHero">
     <Setter Property="Focusable" Value="False" />
     <Setter Property="Background" Value="{DynamicResource AccentPrimaryBrush}" />
     <Setter Property="Foreground" Value="#FFFFFF" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="8" />
-    <Setter Property="MinWidth" Value="68" />
-    <Setter Property="Height" Value="42" />
-    <Setter Property="Padding" Value="14,4" />
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="Width" Value="40" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="BoxShadow" Value="0 2 10 0 #383B82F6" />
     <Setter Property="RenderTransformOrigin" Value="50%,50%" />
     <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.16" Easing="CubicEaseOut" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" Easing="CubicEaseOut" />
+        <BrushTransition Property="Background" Duration="0:0:0.14" Easing="CubicEaseOut" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.10" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
   </Style>
   <Style Selector="Button.PlayHero:pointerover">
-    <Setter Property="RenderTransform" Value="scale(1.04)" />
+    <Setter Property="RenderTransform" Value="scale(1.05)" />
   </Style>
   <Style Selector="Button.PlayHero:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource AccentPrimaryHoverBrush}" />
@@ -236,77 +335,41 @@
     <Setter Property="RenderTransform" Value="scale(0.94)" />
   </Style>
 
-  <Style Selector="Button.CutActionTile">
-    <Setter Property="Focusable" Value="False" />
-    <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
+  <Style Selector="Border.InteractiveCard">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="7" />
-    <Setter Property="MinWidth" Value="52" />
-    <Setter Property="Height" Value="42" />
-    <Setter Property="Padding" Value="9,4" />
-    <Setter Property="HorizontalContentAlignment" Value="Center" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-    <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
         <BrushTransition Property="Background" Duration="0:0:0.14" Easing="CubicEaseOut" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" Easing="CubicEaseOut" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.10" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Button.CutActionTile:pointerover">
-    <Setter Property="RenderTransform" Value="scale(1.03)" />
-  </Style>
-  <Style Selector="Button.CutActionTile:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource BgHoverBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
-  </Style>
-  <Style Selector="Button.CutActionTile:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.95)" />
-  </Style>
-
-  <Style Selector="Border.InteractiveCard">
-    <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.15" Easing="CubicEaseOut" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
   </Style>
   <Style Selector="Border.InteractiveCard:pointerover">
     <Setter Property="Background" Value="{DynamicResource BgHoverBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
   </Style>
 
   <Style Selector="Border.DropzoneCard">
     <Setter Property="Background" Value="{DynamicResource BgSurfaceBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
     <Setter Property="BorderThickness" Value="1.5" />
-    <Setter Property="CornerRadius" Value="14" />
-    <Setter Property="BoxShadow" Value="0 8 28 0 #1C000000" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="BoxShadow" Value="0 10 32 0 #18000000" />
     <Setter Property="RenderTransformOrigin" Value="50%,50%" />
     <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
       <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.20" Easing="CubicEaseOut" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.20" Easing="CubicEaseOut" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.20" Easing="CubicEaseOut" />
+        <BrushTransition Property="Background" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
       </Transitions>
     </Setter>
   </Style>
-  <Style Selector="Border.DropzoneCard:pointerover">
+  <Style Selector="Border.DropzoneCard:pointerover, Border.DropzoneCard.DragOver">
     <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}" />
-    <Setter Property="RenderTransform" Value="scale(1.006)" />
+    <Setter Property="RenderTransform" Value="scale(1.008)" />
   </Style>
 
   <Style Selector="Border.InspectorDrawer">
@@ -325,7 +388,7 @@
     </Setter>
   </Style>
   <Style Selector="Border.InspectorDrawer.Open">
-    <Setter Property="Width" Value="304" />
+    <Setter Property="Width" Value="296" />
     <Setter Property="Opacity" Value="1" />
     <Setter Property="IsHitTestVisible" Value="True" />
     <Setter Property="BorderThickness" Value="1,0,0,0" />
@@ -347,87 +410,16 @@
     </Style.Animations>
   </Style>
 
-  <!-- Pro NLE Flat Underline Top-Bar Navigation Tab -->
-  <Style Selector="Button.StageTab">
-    <Setter Property="Focusable" Value="False" />
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-    <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="FontSize" Value="12.5" />
-    <Setter Property="CornerRadius" Value="0" />
-    <Setter Property="Padding" Value="12,8" />
-    <Setter Property="BorderThickness" Value="0,0,0,2" />
-    <Setter Property="BorderBrush" Value="Transparent" />
-    <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Foreground" Duration="0:0:0.14" Easing="CubicEaseOut" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Button.StageTab:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-  </Style>
-  <Style Selector="Button.StageTab.Active">
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}" />
-    <Setter Property="FontWeight" Value="SemiBold" />
-  </Style>
-
-  <!-- Compact Broadcast Transport Tile (matches flat precision transport bar) -->
-  <Style Selector="Button.TransportTile">
-    <Setter Property="Focusable" Value="False" />
-    <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="4" />
-    <Setter Property="Padding" Value="8,4" />
-    <Setter Property="MinWidth" Value="46" />
-    <Setter Property="Height" Value="38" />
-    <Setter Property="HorizontalContentAlignment" Value="Center" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-    <Setter Property="RenderTransform" Value="scale(1)" />
-    <Setter Property="Transitions">
-      <Transitions>
-        <BrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
-        <BrushTransition Property="BorderBrush" Duration="0:0:0.12" Easing="CubicEaseOut" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.08" Easing="CubicEaseOut" />
-      </Transitions>
-    </Setter>
-  </Style>
-  <Style Selector="Button.TransportTile:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource BgHoverBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
-  </Style>
-  <Style Selector="Button.TransportTile:pressed">
-    <Setter Property="RenderTransform" Value="scale(0.95)" />
-  </Style>
-  <Style Selector="Button.TransportTile.PlayPrimary">
-    <Setter Property="Background" Value="{DynamicResource AccentPrimaryMutedBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource AccentPrimaryBrush}" />
-    <Setter Property="MinWidth" Value="54" />
-  </Style>
-  <Style Selector="Button.TransportTile.PlayPrimary:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource AccentPrimaryBrush}" />
-    <Setter Property="Foreground" Value="#FFFFFF" />
-  </Style>
-
   <Style Selector="TextBlock.MonoTimecode">
     <Setter Property="FontFamily" Value="{StaticResource StudioMonoFont}" />
     <Setter Property="FontWeight" Value="Medium" />
   </Style>
 
-  <Style Selector="TextBlock.SectionTitle">
-    <Setter Property="FontSize" Value="12.5" />
+  <Style Selector="TextBlock.SectionLabel">
+    <Setter Property="FontSize" Value="10.5" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="LetterSpacing" Value="0.6" />
+    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
   </Style>
 
   <Style Selector="TextBlock.MutedCaption">
@@ -437,10 +429,27 @@
 
   <Style Selector="Border.KeyBadge">
     <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="3" />
-    <Setter Property="Padding" Value="5,1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+    <Setter Property="BorderThickness" Value="1,1,1,2" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="6,2" />
+  </Style>
+
+  <!-- Refined Form Controls (overrides heavy Fluent defaults safely) -->
+  <Style Selector="CheckBox">
+    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+    <Setter Property="MinHeight" Value="22" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+
+  <Style Selector="Slider">
+    <Setter Property="Foreground" Value="{DynamicResource AccentPrimaryBrush}" />
+    <Setter Property="Background" Value="{DynamicResource BgTrackBrush}" />
+    <Setter Property="MinHeight" Value="24" />
+  </Style>
+
+  <Style Selector="ScrollBar">
+    <Setter Property="AllowAutoHide" Value="True" />
   </Style>
 
   <Style Selector="TextBox">
@@ -448,7 +457,7 @@
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="Padding" Value="8,5" />
     <Setter Property="Transitions">
@@ -457,17 +466,28 @@
       </Transitions>
     </Setter>
   </Style>
+  <Style Selector="TextBox:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+  </Style>
+  <Style Selector="TextBox:focus">
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimaryBrush}" />
+  </Style>
+
   <Style Selector="ComboBox">
     <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="FontSize" Value="12" />
   </Style>
+  <Style Selector="ComboBox:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}" />
+  </Style>
+
   <Style Selector="ProgressBar">
     <Setter Property="CornerRadius" Value="3" />
     <Setter Property="Foreground" Value="{DynamicResource AccentPrimaryBrush}" />
-    <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
+    <Setter Property="Background" Value="{DynamicResource BgTrackBrush}" />
   </Style>
 </Styles>

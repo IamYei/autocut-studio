@@ -13,6 +13,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AddHandler(DragDrop.DragOverEvent, OnWindowDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, OnWindowDragLeave);
         AddHandler(DragDrop.DropEvent, OnWindowDrop);
         // Tunnel routing guarantees Space/Arrow/Cut shortcuts NEVER activate a focused toolbar button.
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
@@ -42,9 +44,26 @@ public partial class MainWindow : Window
 
     private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
 
+    private void OnWindowDragOver(object? sender, DragEventArgs e)
+    {
+        if (Vm is null) return;
+        if (e.Data.Contains(DataFormats.Files))
+        {
+            e.DragEffects = DragDropEffects.Copy;
+            Vm.IsDragOver = true;
+        }
+    }
+
+    private void OnWindowDragLeave(object? sender, DragEventArgs e)
+    {
+        if (Vm is not null)
+            Vm.IsDragOver = false;
+    }
+
     private async void OnWindowDrop(object? sender, DragEventArgs e)
     {
         if (Vm is null) return;
+        Vm.IsDragOver = false;
         var files = e.Data.GetFiles();
         if (files is null) return;
         foreach (var item in files)
@@ -275,6 +294,8 @@ public partial class MainWindow : Window
             Vm.ShowDiagnosticsOverlay = false;
         else if (ReferenceEquals(backdrop, LicensesBackdrop))
             Vm.ShowLicensesOverlay = false;
+        else if (ReferenceEquals(backdrop, SettingsBackdrop))
+            Vm.ShowSettingsOverlay = false;
         e.Handled = true;
     }
 
@@ -325,5 +346,18 @@ public partial class MainWindow : Window
         var path = file?.TryGetLocalPath();
         if (!string.IsNullOrWhiteSpace(path))
             Vm.SaveProjectTo(path);
+    }
+
+    private async void OnPickDefaultOutputFolderClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is null) return;
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = AutoCut.Desktop.Localization.LocalizationService.Instance["OutputSetup.PickFolderTitle"],
+            AllowMultiple = false
+        });
+        var path = folders.FirstOrDefault()?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(path))
+            Vm.OutputDirectory = path;
     }
 }

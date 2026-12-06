@@ -89,6 +89,18 @@ public partial class CutStageView : UserControl
             Vm.DeleteChapterCommand.Execute(ch);
     }
 
+    private void OnSetChapterStartClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ChapterItem ch } && Vm is not null)
+            Vm.SetChapterStartToPlayheadCommand.Execute(ch);
+    }
+
+    private void OnSetChapterEndClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: ChapterItem ch } && Vm is not null)
+            Vm.SetChapterEndToPlayheadCommand.Execute(ch);
+    }
+
     private async void OnImportMediaFromCutClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is null) return;

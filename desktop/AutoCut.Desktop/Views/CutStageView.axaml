@@ -7,693 +7,740 @@
              x:Class="AutoCut.Desktop.Views.CutStageView"
              x:DataType="vm:MainWindowViewModel">
 
-  <Grid Background="{DynamicResource BgCanvasBrush}">
-    <!-- REFINED INITIAL DROPZONE STATE -->
-    <Border IsVisible="{Binding !HasSources}" Classes="DropzoneCard" Padding="40,34"
-            HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520">
+  <Grid>
+    <!-- EMPTY STATE DROPZONE (SHOWN UNTIL A VIDEO IS LOADED) -->
+    <Border IsVisible="{Binding !HasSources}" Classes="DropzoneCard" Margin="32" Padding="42" MaxWidth="560"
+            VerticalAlignment="Center" HorizontalAlignment="Center">
       <StackPanel Spacing="16" HorizontalAlignment="Center">
-        <Border Width="54" Height="54" CornerRadius="13" Background="{DynamicResource AccentPrimaryMutedBrush}" HorizontalAlignment="Center">
-          <PathIcon Data="{StaticResource IconFilm}" Width="26" Height="26" Foreground="{DynamicResource AccentPrimaryBrush}" />
+        <Border Width="52" Height="52" CornerRadius="14" Background="{DynamicResource AccentPrimaryMutedBrush}" HorizontalAlignment="Center">
+          <PathIcon Data="{StaticResource IconFilm}" Width="24" Height="24" Foreground="{DynamicResource AccentPrimaryBrush}" />
         </Border>
         <TextBlock Text="{Binding Loc[Cut.EmptyTitle]}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
-        <TextBlock Text="Space · I / O · S · N · M" Classes="MonoTimecode" FontSize="11"
+        <TextBlock Text="Space · J K L · I / O · S · E" Classes="MonoTimecode" FontSize="11.5"
                    Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" />
-        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,4,0,0">
-          <Button Classes="PrimaryCta" Padding="20,10" Click="OnImportMediaFromCutClick">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <PathIcon Data="{StaticResource IconFolder}" Width="14" Height="14" />
-              <TextBlock Text="{Binding Loc[Source.AddFile]}" />
-            </StackPanel>
-          </Button>
-          <Button Classes="StudioTool" Padding="14,10" Click="OnOpenProjectFromCutClick"
-                  Content="{Binding Loc[TopBar.OpenProject]}" />
-          <Button Classes="StudioTool" Padding="14,10"
-                  IsVisible="{Binding HasAutoSaveSession}"
-                  Command="{Binding RestoreAutoSavedSessionCommand}"
-                  Content="{Binding Loc[Session.Restore]}" />
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,4,0,0">
+          <Button Classes="PrimaryCta" Padding="18,9" Click="OnImportMediaFromCutClick" Content="{Binding Loc[Source.AddFile]}" />
+          <Button Classes="StudioTool" Padding="14,9" Click="OnOpenProjectFromCutClick" Content="{Binding Loc[TopBar.OpenProject]}" />
+          <Button Classes="StudioTool" Padding="14,9" IsVisible="{Binding HasAutoSaveSession}"
+                  Command="{Binding RestoreAutoSavedSessionCommand}" Content="{Binding Loc[Session.Restore]}" />
         </StackPanel>
       </StackPanel>
     </Border>
 
-    <!-- STREAMLINED CUT WORKSPACE -->
-    <Grid IsVisible="{Binding HasSources}" RowDefinitions="34,*">
-      <!-- 1. COMPACT 34px MEDIA SPEC BAR (NO DUPLICATE BITRATE/RESOLUTION HERE) -->
-      <Border Grid.Row="0" Background="{DynamicResource BgSurfaceBrush}"
-              BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
-              Padding="12,0">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-            <TextBlock Text="{Binding ActiveSource.DisplayName, FallbackValue=''}" FontWeight="SemiBold" FontSize="11.5"
-                       MaxWidth="360" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-            <ComboBox ItemsSource="{Binding ActiveAudioStreams}" SelectedItem="{Binding SelectedPreviewAudioTrack}"
-                      MinWidth="156" MaxWidth="240" FontSize="11" Padding="6,2" VerticalAlignment="Center">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="models:AudioStreamInfo">
-                  <TextBlock Text="{Binding DisplayLabel}" FontSize="11" Classes="MonoTimecode" />
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
-            <TextBlock Text="{Binding ActiveSourceTotalDuration}" Classes="MonoTimecode" FontSize="11"
-                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+    <!-- EDGE-TO-EDGE PRO NLE CUT WORKSPACE -->
+    <Grid IsVisible="{Binding HasSources}" ColumnDefinitions="260,4,*,Auto">
+      <!-- 1. LEFT RAIL: SEARCH, FULL CATEGORY FILTERS, SEGMENT LIST WITH VERIFIED/CONFLICT BADGES -->
+      <Border Grid.Column="0" Classes="Pane" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0">
+        <Grid RowDefinitions="Auto,*,Auto" Margin="10,8" RowSpacing="8">
+          <StackPanel Grid.Row="0" Spacing="6">
+            <TextBox Text="{Binding SegmentSearchQuery}" Watermark="{Binding Loc[Cut.SearchHint]}" FontSize="11.5" Padding="8,4" />
+            <WrapPanel Orientation="Horizontal">
+              <Button Classes="SegmentPill" Padding="7,3" Margin="0,0,3,3" FontSize="10.5"
+                      Classes.Active="{Binding IsFilterAll}" Content="{Binding Loc[Cut.FilterAll]}" Click="OnFilterKindClick" Tag="all" />
+              <Button Classes="SegmentPill" Padding="7,3" Margin="0,0,3,3" FontSize="10.5"
+                      Classes.Active="{Binding IsFilterStage}" Click="OnFilterKindClick" Tag="stage">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="6.5" Height="6.5" CornerRadius="3.5" Background="{DynamicResource CatStageBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Loc[Cut.FilterStage]}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="SegmentPill" Padding="7,3" Margin="0,0,3,3" FontSize="10.5"
+                      Classes.Active="{Binding IsFilterMc}" Click="OnFilterKindClick" Tag="mc">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="6.5" Height="6.5" CornerRadius="3.5" Background="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Loc[Cut.FilterMc]}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="SegmentPill" Padding="7,3" Margin="0,0,3,3" FontSize="10.5"
+                      Classes.Active="{Binding IsFilterAward}" Click="OnFilterKindClick" Tag="award">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="6.5" Height="6.5" CornerRadius="3.5" Background="{DynamicResource CatAwardBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Loc[Cut.FilterAward]}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="SegmentPill" Padding="7,3" Margin="0,0,3,3" FontSize="10.5"
+                      Classes.Active="{Binding IsFilterEncore}" Click="OnFilterKindClick" Tag="encore">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="6.5" Height="6.5" CornerRadius="3.5" Background="{DynamicResource CatEncoreBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Loc[Cut.FilterEncore]}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="SegmentPill" Padding="7,3" Margin="0,0,3,3" FontSize="10.5"
+                      Classes.Active="{Binding IsFilterVcr}" Click="OnFilterKindClick" Tag="vcr">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="6.5" Height="6.5" CornerRadius="3.5" Background="{DynamicResource CatVcrBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Loc[Cut.FilterVcr]}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="SegmentPill" Padding="7,3" Margin="0,0,3,3" FontSize="10.5"
+                      Classes.Active="{Binding IsFilterAd}" Click="OnFilterKindClick" Tag="ad">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="6.5" Height="6.5" CornerRadius="3.5" Background="{DynamicResource CatAdBrush}" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Loc[Cut.FilterAd]}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="SegmentPill" Padding="7,3" Margin="0,0,3,3" FontSize="10.5"
+                      Classes.Active="{Binding IsFilterUnclassified}" Content="{Binding Loc[Cut.FilterUnclassified]}"
+                      Click="OnFilterKindClick" Tag="unclassified" />
+            </WrapPanel>
+
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Button Grid.Column="0" Classes="GhostTool" Padding="6,2" FontSize="10.5"
+                      Command="{Binding ToggleSelectVisibleSegmentsCommand}" Content="{Binding Loc[Cut.SelectVisible]}" />
+              <TextBlock Grid.Column="2" Text="{Binding SelectedKeepSummaryText}" Classes="MonoTimecode" FontSize="10.5"
+                         Foreground="{DynamicResource AccentPrimaryBrush}" VerticalAlignment="Center" />
+            </Grid>
           </StackPanel>
 
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-            <Button Classes="GhostTool" Padding="8,3" FontSize="11" Command="{Binding VerifyCutBoundaryFramesCommand}"
-                    Content="{Binding Loc[Cut.ExactFrameCheck]}" />
-            <Button Classes="GhostTool" Padding="8,3" FontSize="11" Command="{Binding ToggleMetadataDrawerCommand}">
-              <StackPanel Orientation="Horizontal" Spacing="4">
-                <PathIcon Data="{StaticResource IconTag}" Width="12" Height="12" Foreground="{DynamicResource AccentPrimaryBrush}" />
-                <TextBlock Text="{Binding Loc[Cut.TabMetadata]}" />
+          <ListBox Grid.Row="1" ItemsSource="{Binding FilteredSegments}" SelectedItem="{Binding SelectedSegment}"
+                   Background="Transparent" BorderThickness="0">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:SegmentRowViewModel">
+                <Border Classes="InteractiveCard" Padding="6,7"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1" CornerRadius="0"
+                        DoubleTapped="OnSegmentCardDoubleTapped">
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+                    <Border Grid.RowSpan="2" Grid.Column="0" Width="3" CornerRadius="1.5"
+                            Background="{Binding CategoryBrush}" VerticalAlignment="Stretch" />
+                    <CheckBox Grid.RowSpan="2" Grid.Column="1" IsChecked="{Binding IsSelectedForExport}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding DisplayTitle}" FontWeight="Medium" FontSize="11.5"
+                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DisplayTitle}" />
+                    <Border Grid.Row="0" Grid.Column="3" CornerRadius="3" Padding="4,1" Background="{DynamicResource AccentSecondaryBrush}"
+                            IsVisible="{Binding HasNameConflict}" VerticalAlignment="Center" Margin="2,0,0,0">
+                      <TextBlock Text="{Binding [Cut.ConflictBadge], Source={x:Static loc:LocalizationService.Instance}}"
+                                 FontSize="9" FontWeight="SemiBold" Foreground="#0B0D12" />
+                    </Border>
+                    <StackPanel Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="7" Margin="0,3,0,0">
+                      <TextBlock Text="{Binding TimeRangeText}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource TextSecondaryBrush}" />
+                      <TextBlock Text="{Binding DurationText}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource TextMutedBrush}" />
+                      <PathIcon Data="{StaticResource IconCheck}" Width="10" Height="10" Foreground="{DynamicResource AccentEmeraldBrush}"
+                                IsVisible="{Binding IsConfirmed}" VerticalAlignment="Center"
+                                ToolTip.Tip="{Binding [Cut.Verified], Source={x:Static loc:LocalizationService.Instance}}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <StackPanel Grid.Row="2" Spacing="5" Margin="0,2,0,0">
+            <Button Classes="StudioTool" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="8,6"
+                    IsVisible="{Binding HasMcSegments}" Command="{Binding MergeAllMcNowCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource IconMerge}" Width="12" Height="12" Foreground="{DynamicResource CatMcBrush}" />
+                <TextBlock Text="{Binding McMergeButtonText}" FontSize="11.5" />
               </StackPanel>
             </Button>
+            <Button Classes="PrimaryCta" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,7"
+                    Command="{Binding SwitchStageCommand}" CommandParameter="OutputSetup"
+                    Content="{Binding ExportStageActionText}" />
           </StackPanel>
         </Grid>
       </Border>
 
-      <!-- 2. MAIN 3-COLUMN STUDIO AREA -->
-      <Grid Grid.Row="1" ColumnDefinitions="248,*,Auto">
-        <!-- LEFT RAIL: AI DETECT + COLOR-GRADED FILTER DOTS + SPACIOUS SEGMENT LIST + EXPORT / MERGE MC -->
-        <Border Grid.Column="0" Background="{DynamicResource BgSurfaceBrush}"
-                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0"
-                Padding="10">
-          <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
-            <!-- Top Row: AI Analyze Primary Action + Undo/Redo -->
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="4">
-              <Button Grid.Column="0" Classes="PrimaryCta" Padding="10,6" HorizontalAlignment="Stretch"
-                      HorizontalContentAlignment="Center"
-                      Command="{Binding AnalyzeActiveSourceCommand}" IsEnabled="{Binding HasLocalVideoFile}">
+      <GridSplitter Grid.Column="1" Classes="StudioSplitter" ResizeDirection="Columns" />
+
+      <!-- 2. CENTER WORKSPACE: COMPACT TOP TOOLBAR | CINEMA VIEWPORT | QUICK BAR | TIMELINE + SPLITTER | 48px TRANSPORT -->
+      <Grid Grid.Column="2" RowDefinitions="36,*,Auto,Auto,4,132,Auto,48" Background="{DynamicResource BgCanvasBrush}">
+        <!-- Slim 36px Cut Top Toolbar -->
+        <Border Grid.Row="0" Background="{DynamicResource BgSubtleBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
+                Padding="10,0">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+              <Button Classes="PrimaryCta" Padding="10,4" FontSize="11.5"
+                      Command="{Binding AnalyzeActiveSourceCommand}" IsEnabled="{Binding HasLocalVideoFile}"
+                      ToolTip.Tip="{Binding Loc[Source.AnalyzeOnly]}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <PathIcon Data="{StaticResource IconSparkle}" Width="12" Height="12" />
-                  <TextBlock Text="{Binding Loc[Source.AnalyzeOnly]}" FontSize="11.5" />
+                  <TextBlock Text="{Binding Loc[Cut.AiDetect]}" />
                 </StackPanel>
               </Button>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
-                <Button Classes="GhostTool" Padding="5,4" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" ToolTip.Tip="{Binding Loc[Cut.Undo]}">
-                  <PathIcon Data="{StaticResource IconUndo}" Width="12" Height="12" />
-                </Button>
-                <Button Classes="GhostTool" Padding="5,4" Command="{Binding RedoCommand}" IsEnabled="{Binding CanRedo}" ToolTip.Tip="{Binding Loc[Cut.Redo]}">
-                  <PathIcon Data="{StaticResource IconRedo}" Width="12" Height="12" />
-                </Button>
-              </StackPanel>
-            </Grid>
-
-            <!-- Search + Color-Graded Category Dots + Quick Select/Count -->
-            <StackPanel Grid.Row="1" Spacing="6">
-              <TextBox Text="{Binding SegmentSearchQuery}" Watermark="{Binding Loc[Cut.SearchHint]}" FontSize="11.5" />
-              <WrapPanel Orientation="Horizontal">
-                <Button Classes="SegmentPill" Padding="8,4" Margin="0,0,4,3" FontSize="10.5"
-                        Classes.Active="{Binding IsFilterAll}"
-                        Content="{Binding Loc[Cut.FilterAll]}" Click="OnFilterKindClick" Tag="all" />
-                <Button Classes="SegmentPill" Padding="8,4" Margin="0,0,4,3" FontSize="10.5"
-                        Classes.Active="{Binding IsFilterStage}"
-                        Click="OnFilterKindClick" Tag="stage">
-                  <StackPanel Orientation="Horizontal" Spacing="4">
-                    <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatStageBrush}" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding Loc[Cut.FilterStage]}" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="SegmentPill" Padding="8,4" Margin="0,0,4,3" FontSize="10.5"
-                        Classes.Active="{Binding IsFilterMc}"
-                        Click="OnFilterKindClick" Tag="mc">
-                  <StackPanel Orientation="Horizontal" Spacing="4">
-                    <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding Loc[Cut.FilterMc]}" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="SegmentPill" Padding="8,4" Margin="0,0,4,3" FontSize="10.5"
-                        Classes.Active="{Binding IsFilterAward}"
-                        Click="OnFilterKindClick" Tag="award">
-                  <StackPanel Orientation="Horizontal" Spacing="4">
-                    <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatAwardBrush}" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding Loc[Cut.FilterAward]}" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="SegmentPill" Padding="8,4" Margin="0,0,4,3" FontSize="10.5"
-                        Classes.Active="{Binding IsFilterEncore}"
-                        Click="OnFilterKindClick" Tag="encore">
-                  <StackPanel Orientation="Horizontal" Spacing="4">
-                    <Border Width="7" Height="7" CornerRadius="3.5" Background="{DynamicResource CatEncoreBrush}" VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding Loc[Cut.FilterEncore]}" />
-                  </StackPanel>
-                </Button>
-              </WrapPanel>
-              <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,0">
-                <Button Grid.Column="0" Classes="GhostTool" Padding="5,2" FontSize="10.5"
-                        Command="{Binding ToggleSelectVisibleSegmentsCommand}" Content="{Binding Loc[Cut.SelectVisible]}" />
-                <TextBlock Grid.Column="2" Text="{Binding SelectedKeepSummaryText}" Classes="MonoTimecode" FontSize="10.5"
-                           Foreground="{DynamicResource AccentPrimaryBrush}" VerticalAlignment="Center" />
-              </Grid>
+              <ComboBox ItemsSource="{Binding ProgramPresets}" SelectedItem="{Binding SelectedProgramPreset}"
+                        Width="136" FontSize="11" Padding="6,2" VerticalAlignment="Center">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <TextBlock Text="{Binding Converter={StaticResource LocCode}}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Border Classes="HairlineV" Height="16" Margin="2,0" />
+              <Button Classes="GhostTool" Padding="7,3" FontSize="11" Command="{Binding ToggleSetlistCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Data="{StaticResource IconSetlist}" Width="12" Height="12" />
+                  <TextBlock Text="{Binding Loc[Cut.SetlistBtn]}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="GhostTool" Padding="7,3" FontSize="11" Command="{Binding ToggleFaceLibraryCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Data="{StaticResource IconFace}" Width="12" Height="12" />
+                  <TextBlock Text="{Binding Loc[Cut.FaceLibBtn]}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="GhostTool" Padding="7,3" FontSize="11" Command="{Binding OpenXRayCommand}"
+                      IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Shortcut.XRay]}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Data="{StaticResource IconXRay}" Width="12" Height="12" Foreground="{DynamicResource AccentPrimaryBrush}" />
+                  <TextBlock Text="{Binding Loc[Cut.XRayBtn]}" />
+                </StackPanel>
+              </Button>
             </StackPanel>
 
-            <!-- Segment List (Color-Coded 3.5px Left Stripe — Zero Noisy Text Tags) -->
-            <ListBox Grid.Row="2" ItemsSource="{Binding FilteredSegments}" SelectedItem="{Binding SelectedSegment}"
-                     Background="Transparent" BorderThickness="0">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="vm:SegmentRowViewModel">
-                  <Border Classes="InteractiveCard" Padding="6,6" Margin="0,0,0,4"
-                          DoubleTapped="OnSegmentCardDoubleTapped">
-                    <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="6">
-                      <Border Grid.RowSpan="2" Grid.Column="0" Width="3.5" CornerRadius="2"
-                              Background="{Binding CategoryBrush}" VerticalAlignment="Stretch" />
-                      <CheckBox Grid.RowSpan="2" Grid.Column="1" IsChecked="{Binding IsSelectedForExport}" VerticalAlignment="Center" />
-                      <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding DisplayTitle}" FontWeight="SemiBold" FontSize="11.5"
-                                 TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DisplayTitle}" />
-                      <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
-                        <TextBlock Text="{Binding TimeRangeText}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource TextSecondaryBrush}" />
-                        <TextBlock Text="{Binding DurationText}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource TextMutedBrush}" />
-                      </StackPanel>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-
-            <!-- Pinned Export & One-Click Merge MC Actions -->
-            <StackPanel Grid.Row="3" Spacing="6">
-              <Button Classes="PrimaryCta" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="10,8"
-                      Command="{Binding SwitchStageCommand}" CommandParameter="OutputSetup"
-                      Content="{Binding ExportStageActionText}" />
-              <Button Classes="StudioTool" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="8,6"
-                      IsVisible="{Binding HasMcSegments}"
-                      Command="{Binding MergeAllMcNowCommand}">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <PathIcon Data="{StaticResource IconMerge}" Width="12" Height="12" Foreground="{DynamicResource CatMcBrush}" />
-                  <TextBlock Text="{Binding McMergeButtonText}" FontSize="11.5" />
-                </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+              <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" ToolTip.Tip="{Binding Loc[Cut.Undo]}">
+                <PathIcon Data="{StaticResource IconUndo}" Width="13" Height="13" />
+              </Button>
+              <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding RedoCommand}" IsEnabled="{Binding CanRedo}" ToolTip.Tip="{Binding Loc[Cut.Redo]}">
+                <PathIcon Data="{StaticResource IconRedo}" Width="13" Height="13" />
+              </Button>
+              <Border Classes="HairlineV" Height="16" Margin="4,0" />
+              <Button Classes="IconBtn" Width="28" Height="28" Classes.Active="{Binding ShowViewportHud}"
+                      Command="{Binding ToggleViewportHudCommand}" ToolTip.Tip="{Binding Loc[Cut.HudToggleTip]}">
+                <PathIcon Data="{StaticResource IconCamera}" Width="13" Height="13" />
+              </Button>
+              <Button Classes="IconBtn" Width="28" Height="28" Classes.Active="{Binding IsMetadataDrawerOpen}"
+                      Command="{Binding ToggleMetadataDrawerCommand}" ToolTip.Tip="{Binding Loc[Cut.TabMetadata]}">
+                <PathIcon Data="{StaticResource IconInspector}" Width="13" Height="13" />
               </Button>
             </StackPanel>
           </Grid>
         </Border>
 
-        <!-- CENTER STAGE: VU METER + INLINE LIBMPV + LIVE GPU TELEMETRY + INLINE EDIT + TIMELINE + FILMSTRIP + TRANSPORT -->
-        <Grid Grid.Column="1" RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,62" Background="{DynamicResource BgCanvasBrush}">
-          <Grid Grid.Row="0" ColumnDefinitions="16,*" Margin="8,8,8,4" ColumnSpacing="6">
-            <controls:StereoVuMeterControl Grid.Column="0" Level="{Binding CurrentVuLevel}" />
+        <!-- Cinema Video Viewport + VU Meter + Corner Floating HUD + Live AI Toast -->
+        <Grid Grid.Row="1" ColumnDefinitions="12,*" Background="{DynamicResource ViewportBgBrush}">
+          <controls:StereoVuMeterControl Grid.Column="0" Level="{Binding CurrentVuLevel}" Margin="3,6,2,6" />
+          <Grid Grid.Column="1">
+            <controls:MpvVideoSurface x:Name="VideoSurface"
+                                      IsVisible="{Binding ShouldShowNativeVideoHost}"
+                                      IsRenderingSuspended="{Binding !IsCutStage}" />
+            <Image Source="{Binding CurrentFrameBitmap}" Stretch="Uniform"
+                   IsVisible="{Binding ShowFallbackFrameImage}" IsHitTestVisible="False" />
 
-            <Border Grid.Column="1" Background="{DynamicResource ViewportBgBrush}" CornerRadius="6" ClipToBounds="True"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-              <Grid>
-                <controls:MpvVideoSurface x:Name="VideoSurface"
-                                          IsVisible="{Binding ShouldShowNativeVideoHost}"
-                                          IsRenderingSuspended="{Binding !IsCutStage}" />
-                <Image Source="{Binding CurrentFrameBitmap}" Stretch="Uniform"
-                       IsVisible="{Binding ShowFallbackFrameImage}" IsHitTestVisible="False" />
+            <!-- Bottom-Left Translucent Corner HUD (Toggleable, never covers center stage) -->
+            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12"
+                    IsVisible="{Binding ShowViewportHud}" IsHitTestVisible="False"
+                    Background="#BA09090B" CornerRadius="6" Padding="10,4"
+                    BorderBrush="#22FFFFFF" BorderThickness="1">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="{Binding CurrentTimecodeText}" Classes="MonoTimecode" FontSize="12.5" FontWeight="SemiBold" Foreground="#F4F4F5" />
+                <TextBlock Text="{Binding CurrentFrameSummary}" Classes="MonoTimecode" FontSize="11" Foreground="#A1A1AA" VerticalAlignment="Center" />
+              </StackPanel>
+            </Border>
 
-                <Button Classes="StudioTool" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"
-                        Padding="6,5" Background="#A810141D" BorderBrush="#24FFFFFF"
-                        Command="{Binding CaptureSnapshotCommand}" ToolTip.Tip="{Binding Loc[Cut.Snapshot]}">
-                  <PathIcon Data="{StaticResource IconCamera}" Width="13" Height="13" Foreground="#EDF1F7" />
-                </Button>
-
-                <Border HorizontalAlignment="Center" VerticalAlignment="Top" Margin="10"
-                        Background="#B80B0E14" CornerRadius="6" Padding="14,5"
-                        BorderBrush="#24FFFFFF" BorderThickness="1" IsHitTestVisible="False">
-                  <StackPanel Orientation="Horizontal" Spacing="14">
-                    <TextBlock Text="{Binding CurrentFrameSummary}" Classes="MonoTimecode"
-                               FontSize="12.5" FontWeight="SemiBold" Foreground="#F8FAFC" />
-                    <TextBlock Text="{Binding CurrentTimecodeText}" Classes="MonoTimecode"
-                               FontSize="13.5" FontWeight="SemiBold" Foreground="#E2E8F0" />
-                  </StackPanel>
+            <!-- Floating Live Recognition Telemetry Card -->
+            <Border IsVisible="{Binding IsAnalyzing}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="12"
+                    Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource AccentPrimaryBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="12,9" Width="540" BoxShadow="0 8 24 0 #48000000">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Border Grid.Column="0" Width="104" Height="58" CornerRadius="5" ClipToBounds="True" Background="#000000">
+                  <Image Source="{Binding AnalysisPreviewBitmap}" Stretch="UniformToFill" />
                 </Border>
+                <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto" RowSpacing="5" VerticalAlignment="Center">
+                  <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                    <Border Grid.Column="0" Background="{DynamicResource AccentPrimaryMutedBrush}" CornerRadius="4" Padding="5,1"
+                            IsVisible="{Binding HasAnalysisAccel}">
+                      <TextBlock Text="{Binding AnalysisAccelBadge}" Classes="MonoTimecode" FontSize="10" Foreground="{DynamicResource AccentPrimaryBrush}" />
+                    </Border>
+                    <TextBlock Grid.Column="1" Text="{Binding AnalysisPhaseLabel}" FontSize="11.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="2" Text="{Binding AnalysisPercentText}" Classes="MonoTimecode" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentPrimaryBrush}" />
+                    <Button Grid.Column="3" Classes="GhostTool" Padding="6,2" FontSize="11" Command="{Binding CancelAnalysisCommand}" Content="{Binding Loc[Common.Cancel]}" />
+                  </Grid>
+                  <ProgressBar Grid.Row="1" Minimum="0" Maximum="100" Value="{Binding AnalysisProgressPercent}" Height="4" />
+                  <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{Binding AnalysisKeyframesDecoded, StringFormat='KF: {0:N0}'}" Classes="MonoTimecode" FontSize="10" Foreground="{DynamicResource CatMcBrush}" />
+                    <TextBlock Text="{Binding AnalysisOcrLinesRead, StringFormat='OCR: {0:N0}'}" Classes="MonoTimecode" FontSize="10" Foreground="{DynamicResource AccentSecondaryBrush}" />
+                    <TextBlock Text="{Binding LiveDiscoveredCount, StringFormat='+{0}'}" Classes="MonoTimecode" FontSize="10"
+                               IsVisible="{Binding HasLiveDiscoveredSegments}" Foreground="{DynamicResource AccentEmeraldBrush}" />
+                  </StackPanel>
+                </Grid>
               </Grid>
             </Border>
           </Grid>
+        </Grid>
 
-          <!-- LIVE GPU RECOGNITION CARD -->
-          <Border Grid.Row="1" Margin="8,2,8,4" IsVisible="{Binding IsAnalyzing}"
-                  Background="{DynamicResource BgSurfaceBrush}"
-                  BorderBrush="{DynamicResource AccentPrimaryBrush}" BorderThickness="1"
-                  CornerRadius="6" Padding="10,8">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-              <Border Grid.Column="0" Width="116" Height="64" CornerRadius="4" ClipToBounds="True"
-                      Background="{DynamicResource ViewportBgBrush}"
-                      BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-                <Image Source="{Binding AnalysisPreviewBitmap}" Stretch="UniformToFill" />
-              </Border>
-              <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto" RowSpacing="5" VerticalAlignment="Center">
-                <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
-                  <Border Grid.Column="0" Background="{DynamicResource AccentPrimaryMutedBrush}" CornerRadius="4" Padding="6,2"
-                          IsVisible="{Binding HasAnalysisAccel}">
-                    <TextBlock Text="{Binding AnalysisAccelBadge}" Classes="MonoTimecode" FontSize="10"
-                               Foreground="{DynamicResource AccentPrimaryBrush}" FontWeight="SemiBold" />
-                  </Border>
-                  <TextBlock Grid.Column="1" Text="{Binding AnalysisPhaseLabel}" FontSize="11.5" FontWeight="Medium"
-                             Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Grid.Column="2" Text="{Binding AnalysisPercentText}" Classes="MonoTimecode" FontSize="12"
-                             FontWeight="Bold" Foreground="{DynamicResource AccentPrimaryBrush}" VerticalAlignment="Center" />
-                  <Button Grid.Column="3" Classes="GhostTool" Padding="7,2" FontSize="11"
-                          Command="{Binding CancelAnalysisCommand}" Content="{Binding Loc[Common.Cancel]}" />
-                </Grid>
-                <ProgressBar Grid.Row="1" Minimum="0" Maximum="100" Value="{Binding AnalysisProgressPercent}" Height="5" />
-                <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="14">
-                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="{Binding Loc[Live.Keyframes]}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
-                    <TextBlock Text="{Binding AnalysisKeyframesDecoded}" Classes="MonoTimecode" FontSize="10.5" Foreground="{DynamicResource CatMcBrush}" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                    <TextBlock Text="{Binding Loc[Live.OcrLines]}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
-                    <TextBlock Text="{Binding AnalysisOcrLinesRead}" Classes="MonoTimecode" FontSize="10.5" Foreground="{DynamicResource AccentSecondaryBrush}" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasLiveDiscoveredSegments}">
-                    <TextBlock Text="{Binding Loc[Live.StagesDecided]}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" />
-                    <TextBlock Text="{Binding LiveDiscoveredCount}" Classes="MonoTimecode" FontSize="10.5" Foreground="{DynamicResource AccentEmeraldBrush}" />
-                  </StackPanel>
-                  <TextBlock Grid.Column="3" Text="{Binding AnalysisLatestOcrText}" FontSize="10.5" Classes="MonoTimecode"
+        <!-- Boundary Check Strip (Dismissible when open; replaced by X-Ray in Phase 4) -->
+        <Border Grid.Row="2" IsVisible="{Binding CutLastKeptBitmap, Converter={x:Static ObjectConverters.IsNotNull}}"
+                Background="{DynamicResource BgSurfaceBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0" Padding="8,6">
+          <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="8" Height="82">
+            <Border Grid.Column="0" Background="{DynamicResource ViewportBgBrush}" CornerRadius="4" ClipToBounds="True">
+              <Grid>
+                <Image Source="{Binding CutLastKeptBitmap}" Stretch="Uniform" />
+                <Border Background="#CC16A34A" CornerRadius="3" Padding="6,1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4">
+                  <TextBlock Text="{Binding Loc[Cut.LastKeptBadge]}" FontSize="9.5" FontWeight="SemiBold" Foreground="White" />
+                </Border>
+              </Grid>
+            </Border>
+            <Border Grid.Column="1" Background="{DynamicResource ViewportBgBrush}" CornerRadius="4" ClipToBounds="True">
+              <Grid>
+                <Image Source="{Binding CutFirstExcludedBitmap}" Stretch="Uniform" />
+                <Border Background="#CCDC2626" CornerRadius="3" Padding="6,1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4">
+                  <TextBlock Text="{Binding Loc[Cut.FirstExcludedBadge]}" FontSize="9.5" FontWeight="SemiBold" Foreground="White" />
+                </Border>
+              </Grid>
+            </Border>
+            <Button Grid.Column="2" Classes="IconBtn" VerticalAlignment="Top" Command="{Binding CloseBoundaryPreviewCommand}">
+              <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" />
+            </Button>
+          </Grid>
+        </Border>
+
+        <!-- Clean Quick-Edit Strip (Edge-to-Edge Hairline Bar) -->
+        <Border Grid.Row="3" IsVisible="{Binding HasSelectedSegment}"
+                Background="{DynamicResource BgSubtleBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0" Padding="10,4">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+              <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindStage}" Command="{Binding SetSelectedKindCommand}" CommandParameter="stage" ToolTip.Tip="{Binding Loc[Cut.FilterStage]}">
+                <Border Width="9" Height="9" CornerRadius="4.5" Background="{DynamicResource CatStageBrush}" />
+              </Button>
+              <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindMc}" Command="{Binding SetSelectedKindCommand}" CommandParameter="mc" ToolTip.Tip="{Binding Loc[Cut.FilterMc]}">
+                <Border Width="9" Height="9" CornerRadius="4.5" Background="{DynamicResource CatMcBrush}" />
+              </Button>
+              <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindAward}" Command="{Binding SetSelectedKindCommand}" CommandParameter="award" ToolTip.Tip="{Binding Loc[Cut.FilterAward]}">
+                <Border Width="9" Height="9" CornerRadius="4.5" Background="{DynamicResource CatAwardBrush}" />
+              </Button>
+              <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindEncore}" Command="{Binding SetSelectedKindCommand}" CommandParameter="encore" ToolTip.Tip="{Binding Loc[Cut.FilterEncore]}">
+                <Border Width="9" Height="9" CornerRadius="4.5" Background="{DynamicResource CatEncoreBrush}" />
+              </Button>
+              <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindVcr}" Command="{Binding SetSelectedKindCommand}" CommandParameter="vcr" ToolTip.Tip="{Binding Loc[Cut.FilterVcr]}">
+                <Border Width="9" Height="9" CornerRadius="4.5" Background="{DynamicResource CatVcrBrush}" />
+              </Button>
+              <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindAd}" Command="{Binding SetSelectedKindCommand}" CommandParameter="ad" ToolTip.Tip="{Binding Loc[Cut.FilterAd]}">
+                <Border Width="9" Height="9" CornerRadius="4.5" Background="{DynamicResource CatAdBrush}" />
+              </Button>
+            </StackPanel>
+
+            <Grid Grid.Column="1" ColumnDefinitions="*,*" ColumnSpacing="6" VerticalAlignment="Center">
+              <TextBox Grid.Column="0" Text="{Binding SelectedSegment.Artist, FallbackValue=''}" Watermark="{Binding Loc[Meta.ArtistHint]}"
+                       FontSize="11.5" Padding="7,3" />
+              <TextBox Grid.Column="1" Text="{Binding SelectedSegment.Title, FallbackValue=''}" Watermark="{Binding Loc[Meta.TitleHint]}"
+                       FontSize="11.5" Padding="7,3" />
+            </Grid>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+              <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding JumpToInPointCommand}" ToolTip.Tip="{Binding Loc[Cut.JumpIn]}"
+                      Content="{Binding Loc[Cut.JumpInShort]}" />
+              <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding JumpToOutPointCommand}" ToolTip.Tip="{Binding Loc[Cut.JumpOut]}"
+                      Content="{Binding Loc[Cut.JumpOutShort]}" />
+              <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding VerifyCutBoundaryFramesCommand}" ToolTip.Tip="{Binding Loc[Cut.ExactFrameCheck]}">
+                <PathIcon Data="{StaticResource IconCheck}" Width="12" Height="12" Foreground="{DynamicResource AccentEmeraldBrush}" />
+              </Button>
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <GridSplitter Grid.Row="4" Classes="StudioSplitter" ResizeDirection="Rows" />
+
+        <!-- Interactive Multi-Track Timeline with Compiled Context Menu -->
+        <controls:StageRibbonTimelineControl
+            Grid.Row="5"
+            x:Name="RibbonTimeline"
+            Segments="{Binding TimelineSegments}"
+            WaveformPeaks="{Binding WaveformPeaks}"
+            FrameCount="{Binding ActiveFrameCount}"
+            DurationSeconds="{Binding ActiveDurationSeconds}"
+            CurrentFrame="{Binding CurrentFrame}"
+            SelectedSegmentId="{Binding SelectedSegmentId}"
+            SelectedExportIds="{Binding SelectedExportIds}"
+            ZoomLevel="{Binding ZoomLevel, Mode=TwoWay}"
+            EvidenceTicksSeconds="{Binding EvidenceTicksSeconds}"
+            KeyframeSeconds="{Binding KeyframeSeconds}">
+          <controls:StageRibbonTimelineControl.ContextMenu>
+            <ContextMenu x:DataType="vm:MainWindowViewModel">
+              <MenuItem Header="{Binding Loc[Cut.ContextSplit]}" Command="{Binding SplitAtPlayheadCommand}" />
+              <MenuItem Header="{Binding Loc[Cut.ContextMerge]}" Command="{Binding MergeWithNextCommand}" IsEnabled="{Binding CanMergeWithNext}" />
+              <MenuItem Header="{Binding Loc[Cut.ContextXRay]}" Command="{Binding OpenXRayCommand}" IsEnabled="{Binding HasSelectedSegment}" />
+              <Separator />
+              <MenuItem Header="{Binding Loc[Cut.ContextSetKind]}">
+                <MenuItem Header="{Binding Loc[Cut.FilterStage]}" Command="{Binding SetSelectedKindCommand}" CommandParameter="stage" />
+                <MenuItem Header="{Binding Loc[Cut.FilterMc]}" Command="{Binding SetSelectedKindCommand}" CommandParameter="mc" />
+                <MenuItem Header="{Binding Loc[Cut.FilterAward]}" Command="{Binding SetSelectedKindCommand}" CommandParameter="award" />
+                <MenuItem Header="{Binding Loc[Cut.FilterEncore]}" Command="{Binding SetSelectedKindCommand}" CommandParameter="encore" />
+                <MenuItem Header="{Binding Loc[Cut.FilterVcr]}" Command="{Binding SetSelectedKindCommand}" CommandParameter="vcr" />
+                <MenuItem Header="{Binding Loc[Cut.FilterAd]}" Command="{Binding SetSelectedKindCommand}" CommandParameter="ad" />
+              </MenuItem>
+            </ContextMenu>
+          </controls:StageRibbonTimelineControl.ContextMenu>
+        </controls:StageRibbonTimelineControl>
+
+        <!-- Compact Filmstrip Thumbnails -->
+        <Border Grid.Row="6" Background="{DynamicResource BgSubtleBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0" Padding="6,3"
+                IsVisible="{Binding HasFilmstripItems}">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <ItemsControl ItemsSource="{Binding FilmstripItems}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="2" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:FilmstripItemViewModel">
+                  <Button Padding="0" Background="Transparent" BorderThickness="0" Click="OnFilmstripTileClick" Tag="{Binding Frame}" Cursor="Hand" Focusable="False">
+                    <Border CornerRadius="3" ClipToBounds="True" Width="88" Height="42">
+                      <Grid>
+                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                        <Border Background="#B0000000" Padding="3,0" CornerRadius="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="2">
+                          <TextBlock Text="{Binding TimeLabel}" Classes="MonoTimecode" FontSize="8.5" Foreground="White" />
+                        </Border>
+                      </Grid>
+                    </Border>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Border>
+
+        <!-- COMPACT PRO 48px PURE-VECTOR TRANSPORT & CUT BAR (ZERO CLIPPING / ZERO TMPGEnc BOXES) -->
+        <Border Grid.Row="7" Background="{DynamicResource BgSubtleBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
+                Padding="10,0">
+          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" MinWidth="700">
+              <!-- Bottom-Left: Audio/Video Bitrate & FPS Telemetry + Audio Track Selector -->
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <StackPanel Spacing="1" VerticalAlignment="Center" MaxWidth="168">
+                  <TextBlock Text="{Binding VideoTechSummary}" Classes="MonoTimecode" FontSize="10.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource CatMcBrush}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding AudioTechSummary}" Classes="MonoTimecode" FontSize="9.5"
                              Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                </Grid>
-              </Grid>
-            </Grid>
-          </Border>
-
-          <!-- A/B CUT BOUNDARY CHECK STRIP -->
-          <Border Grid.Row="2" Margin="8,2" Classes="StudioCard" Padding="6"
-                  IsVisible="{Binding CutLastKeptBitmap, Converter={x:Static ObjectConverters.IsNotNull}}">
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" Height="84">
-              <Border Grid.Column="0" Background="{DynamicResource ViewportBgBrush}" CornerRadius="4" ClipToBounds="True">
-                <Grid>
-                  <Image Source="{Binding CutLastKeptBitmap}" Stretch="Uniform" />
-                  <Border Background="#CC10B981" CornerRadius="3" Padding="6,1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5">
-                    <TextBlock Text="{Binding Loc[Cut.LastKeptBadge]}" FontSize="10" FontWeight="Bold" Foreground="White" />
-                  </Border>
-                </Grid>
-              </Border>
-              <Border Grid.Column="1" Background="{DynamicResource ViewportBgBrush}" CornerRadius="4" ClipToBounds="True">
-                <Grid>
-                  <Image Source="{Binding CutFirstExcludedBitmap}" Stretch="Uniform" />
-                  <Border Background="#CCEF4444" CornerRadius="3" Padding="6,1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5">
-                    <TextBlock Text="{Binding Loc[Cut.FirstExcludedBadge]}" FontSize="10" FontWeight="Bold" Foreground="White" />
-                  </Border>
-                </Grid>
-              </Border>
-            </Grid>
-          </Border>
-
-          <!-- INLINE QUICK-EDIT BAR (1-CLICK CATEGORY DOTS, ARTIST/TITLE, JUMP IN/OUT, LOOP, MERGE, +NEW) -->
-          <Border Grid.Row="3" Margin="8,2,8,2" IsVisible="{Binding HasSelectedSegment}"
-                  Background="{DynamicResource BgSurfaceBrush}"
-                  BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
-                  CornerRadius="6" Padding="8,4">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
-                <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindStage}" Command="{Binding SetSelectedKindCommand}" CommandParameter="stage" ToolTip.Tip="{Binding Loc[Cut.FilterStage]}">
-                  <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource CatStageBrush}" />
-                </Button>
-                <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindMc}" Command="{Binding SetSelectedKindCommand}" CommandParameter="mc" ToolTip.Tip="{Binding Loc[Cut.FilterMc]}">
-                  <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource CatMcBrush}" />
-                </Button>
-                <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindAward}" Command="{Binding SetSelectedKindCommand}" CommandParameter="award" ToolTip.Tip="{Binding Loc[Cut.FilterAward]}">
-                  <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource CatAwardBrush}" />
-                </Button>
-                <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindEncore}" Command="{Binding SetSelectedKindCommand}" CommandParameter="encore" ToolTip.Tip="{Binding Loc[Cut.FilterEncore]}">
-                  <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource CatEncoreBrush}" />
-                </Button>
-                <Button Classes="KindDot" Classes.Active="{Binding IsSelectedKindAd}" Command="{Binding SetSelectedKindCommand}" CommandParameter="ad" ToolTip.Tip="{Binding Loc[Cut.FilterAd]}">
-                  <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource CatAdBrush}" />
-                </Button>
-              </StackPanel>
-
-              <Grid Grid.Column="1" ColumnDefinitions="*,*" ColumnSpacing="6" VerticalAlignment="Center">
-                <TextBox Grid.Column="0" Text="{Binding SelectedSegment.Artist, FallbackValue=''}" Watermark="{Binding Loc[Meta.ArtistHint]}"
-                         FontSize="11.5" Padding="7,3" />
-                <TextBox Grid.Column="1" Text="{Binding SelectedSegment.Title, FallbackValue=''}" Watermark="{Binding Loc[Meta.TitleHint]}"
-                         FontSize="11.5" Padding="7,3" />
-              </Grid>
-
-              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
-                <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding JumpToInPointCommand}" ToolTip.Tip="{Binding Loc[Cut.JumpIn]}"
-                        Content="{Binding Loc[Cut.JumpInShort]}" />
-                <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding JumpToOutPointCommand}" ToolTip.Tip="{Binding Loc[Cut.JumpOut]}"
-                        Content="{Binding Loc[Cut.JumpOutShort]}" />
-                <Button Classes="SegmentPill" Padding="7,3" FontSize="11" Classes.Active="{Binding IsLooping}"
-                        Command="{Binding ToggleLoopCommand}" ToolTip.Tip="{Binding Loc[Cut.Loop]}">
-                  <StackPanel Orientation="Horizontal" Spacing="4">
-                    <PathIcon Data="{StaticResource IconLoop}" Width="11" Height="11" />
-                    <TextBlock Text="{Binding Loc[Cut.LoopShort]}" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="GhostTool" Padding="6,3" FontSize="11" Command="{Binding MergeWithNextCommand}" IsEnabled="{Binding CanMergeWithNext}" ToolTip.Tip="{Binding Loc[Cut.Merge]}">
-                  <StackPanel Orientation="Horizontal" Spacing="4">
-                    <PathIcon Data="{StaticResource IconMerge}" Width="11" Height="11" />
-                    <TextBlock Text="{Binding Loc[Cut.MergeShort]}" />
-                  </StackPanel>
-                </Button>
-              </StackPanel>
-            </Grid>
-          </Border>
-
-          <!-- TIMELINE -->
-          <Border Grid.Row="4" Margin="8,2,8,2" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="6" Padding="3"
-                  BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" Height="116">
-            <controls:StageRibbonTimelineControl
-                x:Name="RibbonTimeline"
-                Segments="{Binding TimelineSegments}"
-                WaveformPeaks="{Binding WaveformPeaks}"
-                FrameCount="{Binding ActiveFrameCount}"
-                DurationSeconds="{Binding ActiveDurationSeconds}"
-                CurrentFrame="{Binding CurrentFrame}"
-                SelectedSegmentId="{Binding SelectedSegmentId}"
-                SelectedExportIds="{Binding SelectedExportIds}"
-                ZoomLevel="{Binding ZoomLevel, Mode=TwoWay}"
-                EvidenceTicksSeconds="{Binding EvidenceTicksSeconds}" />
-          </Border>
-
-          <!-- FILMSTRIP -->
-          <Border Grid.Row="5" Margin="8,2,8,4" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="5" Padding="3"
-                  BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
-                  IsVisible="{Binding HasFilmstripItems}">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-              <ItemsControl ItemsSource="{Binding FilmstripItems}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <StackPanel Orientation="Horizontal" Spacing="2" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:FilmstripItemViewModel">
-                    <Button Padding="0" Background="Transparent" BorderThickness="0" Click="OnFilmstripTileClick" Tag="{Binding Frame}" Cursor="Hand">
-                      <Border CornerRadius="2" ClipToBounds="True" Width="96" Height="48">
-                        <Grid>
-                          <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
-                          <Border Background="#B0000000" Padding="3,0" CornerRadius="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="2">
-                            <TextBlock Text="{Binding TimeLabel}" Classes="MonoTimecode" FontSize="8.5" Foreground="White" />
-                          </Border>
-                        </Grid>
-                      </Border>
-                    </Button>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </Border>
-
-          <!-- TRANSPORT & CUT DOCK -->
-          <Border Grid.Row="6" Background="{DynamicResource BgSurfaceBrush}"
-                  BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
-                  Padding="10,0">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
-              <!-- Bottom-Left: Audio/Video Bitrate & FPS Telemetry Box (replaces duplicate timecode) -->
-              <Border Grid.Column="0" Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10,5"
-                      BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" VerticalAlignment="Center" MinWidth="176">
-                <StackPanel Spacing="2">
-                  <TextBlock Text="{Binding VideoTechSummary}" Classes="MonoTimecode" FontSize="11" FontWeight="SemiBold"
-                             Foreground="{DynamicResource CatMcBrush}" />
-                  <TextBlock Text="{Binding AudioTechSummary}" Classes="MonoTimecode" FontSize="10"
-                             Foreground="{DynamicResource TextSecondaryBrush}" />
                 </StackPanel>
-              </Border>
+                <ComboBox ItemsSource="{Binding ActiveAudioStreams}" SelectedItem="{Binding SelectedPreviewAudioTrack}"
+                          Width="112" FontSize="10.5" Padding="5,2" VerticalAlignment="Center"
+                          IsVisible="{Binding ActiveAudioStreams.Count, Converter={StaticResource CountGtZero}}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="models:AudioStreamInfo">
+                      <TextBlock Text="{Binding DisplayLabel}" FontSize="10.5" Classes="MonoTimecode" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </StackPanel>
 
-              <!-- Prominent Cut Action Cluster -->
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                <Button Classes="CutActionTile" Command="{Binding SetInPointCommand}" IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Cut.SetIn]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconMarkIn}" Width="13" Height="13" Foreground="{DynamicResource AccentEmeraldBrush}" />
-                    <TextBlock Text="{Binding Loc[Cut.ShortIn]}" FontSize="10" FontWeight="Medium" HorizontalAlignment="Center" />
-                  </StackPanel>
+              <!-- Center: Pure Vector Transport + Circular 40px PlayHero -->
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding JumpPrevSegmentCommand}" ToolTip.Tip="{Binding Loc[Cut.PrevSeg]}">
+                  <PathIcon Data="{StaticResource IconSkipStart}" Width="13" Height="13" />
                 </Button>
-                <Button Classes="CutActionTile" Command="{Binding SetOutPointCommand}" IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Cut.SetOut]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconMarkOut}" Width="13" Height="13" Foreground="{DynamicResource AccentPrimaryBrush}" />
-                    <TextBlock Text="{Binding Loc[Cut.ShortOut]}" FontSize="10" FontWeight="Medium" HorizontalAlignment="Center" />
-                  </StackPanel>
+                <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding StepSecondsCommand}" CommandParameter="-10" ToolTip.Tip="{Binding Loc[Cut.Back10s]}">
+                  <PathIcon Data="{StaticResource IconBack10}" Width="13" Height="13" />
                 </Button>
-                <Button Classes="CutActionTile" Command="{Binding SplitAtPlayheadCommand}" ToolTip.Tip="{Binding Loc[Cut.Split]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconSplit}" Width="13" Height="13" Foreground="{DynamicResource AccentSecondaryBrush}" />
-                    <TextBlock Text="{Binding Loc[Cut.Split]}" FontSize="10" FontWeight="Medium" HorizontalAlignment="Center" />
-                  </StackPanel>
+                <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding SeekKeyframeCommand}" CommandParameter="-1" ToolTip.Tip="{Binding Loc[Cut.PrevKey]}">
+                  <PathIcon Data="{StaticResource IconPrevKey}" Width="13" Height="13" />
                 </Button>
-                <Button Classes="CutActionTile" Command="{Binding AddSegmentAtPlayheadCommand}" ToolTip.Tip="{Binding Loc[Cut.AddSegment]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconChapter}" Width="13" Height="13" Foreground="{DynamicResource CatEncoreBrush}" />
-                    <TextBlock Text="{Binding Loc[Cut.AddSegmentShort]}" FontSize="10" FontWeight="Medium" HorizontalAlignment="Center" />
-                  </StackPanel>
+                <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding StepFrameCommand}" CommandParameter="-1" ToolTip.Tip="{Binding Loc[Cut.Back1f]}">
+                  <PathIcon Data="{StaticResource IconPrevFrame}" Width="13" Height="13" />
                 </Button>
-                <Button Classes="CutActionTile" Command="{Binding MarkSelectedAsSkipCommand}" IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Cut.MarkSkip]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconTrash}" Width="13" Height="13" Foreground="{DynamicResource AccentDangerBrush}" />
-                    <TextBlock Text="{Binding Loc[Footer.Delete]}" FontSize="10" FontWeight="Medium" HorizontalAlignment="Center" />
-                  </StackPanel>
+
+                <Button Classes="PlayHero" Margin="4,0" Command="{Binding TogglePlayPauseCommand}" ToolTip.Tip="{Binding Loc[Shortcut.PlayPause]}">
+                  <Grid>
+                    <PathIcon Data="{StaticResource IconPlay}" Width="17" Height="17" IsVisible="{Binding IsNotPlaying}" />
+                    <PathIcon Data="{StaticResource IconPause}" Width="17" Height="17" IsVisible="{Binding IsPlaying}" />
+                  </Grid>
+                </Button>
+
+                <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding StepFrameCommand}" CommandParameter="1" ToolTip.Tip="{Binding Loc[Cut.Fwd1f]}">
+                  <PathIcon Data="{StaticResource IconNextFrame}" Width="13" Height="13" />
+                </Button>
+                <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding SeekKeyframeCommand}" CommandParameter="1" ToolTip.Tip="{Binding Loc[Cut.NextKey]}">
+                  <PathIcon Data="{StaticResource IconNextKey}" Width="13" Height="13" />
+                </Button>
+                <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding StepSecondsCommand}" CommandParameter="10" ToolTip.Tip="{Binding Loc[Cut.Fwd10s]}">
+                  <PathIcon Data="{StaticResource IconFwd10}" Width="13" Height="13" />
+                </Button>
+                <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding JumpNextSegmentCommand}" ToolTip.Tip="{Binding Loc[Cut.NextSeg]}">
+                  <PathIcon Data="{StaticResource IconSkipEnd}" Width="13" Height="13" />
+                </Button>
+                <Button Classes="IconBtn" Width="28" Height="28" Classes.Active="{Binding IsLooping}"
+                        Command="{Binding ToggleLoopCommand}" ToolTip.Tip="{Binding Loc[Cut.Loop]}">
+                  <PathIcon Data="{StaticResource IconLoop}" Width="13" Height="13" />
                 </Button>
               </StackPanel>
 
-              <!-- Center Hero Transport Controls -->
-              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <Button Classes="TransportTile" Command="{Binding JumpPrevSegmentCommand}" ToolTip.Tip="{Binding Loc[Cut.PrevSeg]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconSkipStart}" Width="12" Height="12" />
-                    <TextBlock Text="{Binding Loc[Cut.ScenePrev]}" FontSize="9.5" HorizontalAlignment="Center" />
+              <!-- Right: Compact Cut Actions + Playback Speed / Mute / Zoom -->
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Border Classes="SegmentedTrack" Padding="2">
+                  <StackPanel Orientation="Horizontal" Spacing="1">
+                    <Button Classes="IconBtn Accent" Width="28" Height="28" Command="{Binding SetInPointCommand}" IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Cut.SetIn]}">
+                      <PathIcon Data="{StaticResource IconMarkIn}" Width="13" Height="13" Foreground="{DynamicResource AccentEmeraldBrush}" />
+                    </Button>
+                    <Button Classes="IconBtn Accent" Width="28" Height="28" Command="{Binding SetOutPointCommand}" IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Cut.SetOut]}">
+                      <PathIcon Data="{StaticResource IconMarkOut}" Width="13" Height="13" Foreground="{DynamicResource AccentPrimaryBrush}" />
+                    </Button>
+                    <Button Classes="IconBtn Accent" Width="28" Height="28" Command="{Binding SplitAtPlayheadCommand}" ToolTip.Tip="{Binding Loc[Cut.Split]}">
+                      <PathIcon Data="{StaticResource IconSplit}" Width="13" Height="13" Foreground="{DynamicResource AccentSecondaryBrush}" />
+                    </Button>
+                    <Button Classes="IconBtn Accent" Width="28" Height="28" Command="{Binding AddSegmentAtPlayheadCommand}" ToolTip.Tip="{Binding Loc[Cut.AddSegment]}">
+                      <PathIcon Data="{StaticResource IconPlus}" Width="13" Height="13" Foreground="{DynamicResource CatEncoreBrush}" />
+                    </Button>
+                    <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding MarkSelectedAsSkipCommand}" IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Cut.MarkSkip]}">
+                      <PathIcon Data="{StaticResource IconTrash}" Width="13" Height="13" Foreground="{DynamicResource AccentDangerBrush}" />
+                    </Button>
                   </StackPanel>
-                </Button>
-                <Button Classes="TransportTile" Command="{Binding StepSecondsCommand}" CommandParameter="-10" ToolTip.Tip="{Binding Loc[Cut.Back10s]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <TextBlock Text="«" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,-2,0,-1" />
-                    <TextBlock Text="{Binding Loc[Cut.SecPrev]}" FontSize="9.5" HorizontalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="TransportTile" Command="{Binding SeekKeyframeCommand}" CommandParameter="-1" ToolTip.Tip="{Binding Loc[Cut.PrevKey]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconRewind}" Width="12" Height="12" />
-                    <TextBlock Text="{Binding Loc[Cut.KeyPrev]}" FontSize="9.5" HorizontalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="TransportTile" Command="{Binding StepFrameCommand}" CommandParameter="-1" ToolTip.Tip="{Binding Loc[Cut.Back1f]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <TextBlock Text="‹|" Classes="MonoTimecode" FontSize="11" HorizontalAlignment="Center" />
-                    <TextBlock Text="{Binding Loc[Cut.FramePrev]}" FontSize="9.5" HorizontalAlignment="Center" />
-                  </StackPanel>
-                </Button>
+                </Border>
 
-                <Button Classes="PlayHero" Margin="6,0" Command="{Binding TogglePlayPauseCommand}" ToolTip.Tip="{Binding Loc[Shortcut.PlayPause]}">
-                  <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconPlay}" Width="14" Height="14" IsVisible="{Binding IsNotPlaying}" />
-                    <PathIcon Data="{StaticResource IconPause}" Width="14" Height="14" IsVisible="{Binding IsPlaying}" />
-                    <TextBlock Text="{Binding PlayPauseLabel}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-
-                <Button Classes="TransportTile" Command="{Binding StepFrameCommand}" CommandParameter="1" ToolTip.Tip="{Binding Loc[Cut.Fwd1f]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <TextBlock Text="|›" Classes="MonoTimecode" FontSize="11" HorizontalAlignment="Center" />
-                    <TextBlock Text="{Binding Loc[Cut.FrameNext]}" FontSize="9.5" HorizontalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="TransportTile" Command="{Binding SeekKeyframeCommand}" CommandParameter="1" ToolTip.Tip="{Binding Loc[Cut.NextKey]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconFastForward}" Width="12" Height="12" />
-                    <TextBlock Text="{Binding Loc[Cut.KeyNext]}" FontSize="9.5" HorizontalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="TransportTile" Command="{Binding StepSecondsCommand}" CommandParameter="10" ToolTip.Tip="{Binding Loc[Cut.Fwd10s]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <TextBlock Text="»" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,-2,0,-1" />
-                    <TextBlock Text="{Binding Loc[Cut.SecNext]}" FontSize="9.5" HorizontalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-                <Button Classes="TransportTile" Command="{Binding JumpNextSegmentCommand}" ToolTip.Tip="{Binding Loc[Cut.NextSeg]}">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <PathIcon Data="{StaticResource IconSkipEnd}" Width="12" Height="12" />
-                    <TextBlock Text="{Binding Loc[Cut.SceneNext]}" FontSize="9.5" HorizontalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-              </StackPanel>
-
-              <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <ComboBox ItemsSource="{Binding PlaybackSpeeds}" SelectedItem="{Binding SelectedPlaybackSpeed}" Width="64" FontSize="11" />
-                <Button Classes="GhostTool" Padding="6,5" Command="{Binding ToggleMuteCommand}" ToolTip.Tip="{Binding Loc[Cut.Mute]}">
+                <ComboBox ItemsSource="{Binding PlaybackSpeeds}" SelectedItem="{Binding SelectedPlaybackSpeed}" Width="60" FontSize="11" Padding="5,2" />
+                <Button Classes="IconBtn" Width="28" Height="28" Command="{Binding ToggleMuteCommand}" ToolTip.Tip="{Binding Loc[Cut.Mute]}">
                   <Grid>
                     <PathIcon Data="{StaticResource IconVolume}" Width="13" Height="13" IsVisible="{Binding IsNotMuted}" />
                     <PathIcon Data="{StaticResource IconVolumeMute}" Width="13" Height="13" IsVisible="{Binding IsMuted}" Foreground="{DynamicResource AccentDangerBrush}" />
                   </Grid>
                 </Button>
-                <Slider Minimum="0" Maximum="100" Value="{Binding Volume}" Width="64" VerticalAlignment="Center" />
-                <Button Classes="GhostTool" Padding="6,4" FontSize="11" Command="{Binding ZoomOutCommand}" Content="-" />
-                <TextBlock Text="{Binding ZoomDisplayText}" Classes="MonoTimecode" FontSize="10.5" VerticalAlignment="Center" Width="28" TextAlignment="Center" />
-                <Button Classes="GhostTool" Padding="6,4" FontSize="11" Command="{Binding ZoomInCommand}" Content="+" />
+                <Slider Minimum="0" Maximum="100" Value="{Binding Volume}" Width="56" VerticalAlignment="Center" />
+
+                <StackPanel Orientation="Horizontal" Spacing="1" VerticalAlignment="Center">
+                  <Button Classes="IconBtn" Width="26" Height="26" Command="{Binding ZoomOutCommand}">
+                    <PathIcon Data="{StaticResource IconMinus}" Width="12" Height="12" />
+                  </Button>
+                  <TextBlock Text="{Binding ZoomDisplayText}" Classes="MonoTimecode" FontSize="10.5" Width="32"
+                             TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  <Button Classes="IconBtn" Width="26" Height="26" Command="{Binding ZoomInCommand}">
+                    <PathIcon Data="{StaticResource IconPlus}" Width="12" Height="12" />
+                  </Button>
+                  <Button Classes="IconBtn" Width="26" Height="26" Command="{Binding ZoomToFitCommand}" ToolTip.Tip="{Binding Loc[Shortcut.ZoomFit]}">
+                    <PathIcon Data="{StaticResource IconZoomFit}" Width="12" Height="12" />
+                  </Button>
+                </StackPanel>
               </StackPanel>
             </Grid>
+          </ScrollViewer>
+        </Border>
+      </Grid>
+
+      <!-- 3. RIGHT INSPECTOR DRAWER WITH SEGMENTED TABS (PROPS | CHAPTERS | ROLES | TAGS) -->
+      <Border Grid.Column="3" Classes="InspectorDrawer" Classes.Open="{Binding IsMetadataDrawerOpen}">
+        <Grid RowDefinitions="Auto,Auto,*" Margin="12,10">
+          <!-- Header -->
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6" Margin="0,0,0,8">
+            <Border Grid.Column="0" Width="8" Height="8" CornerRadius="4"
+                    Background="{Binding SelectedSegment.CategoryBrush, FallbackValue=#71717A}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Loc[Cut.TabMetadata]}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Classes="IconBtn" Width="26" Height="26" Command="{Binding ConfirmSelectedSegmentCommand}"
+                    IsEnabled="{Binding HasSelectedSegment}" ToolTip.Tip="{Binding Loc[Meta.Confirm]}">
+              <PathIcon Data="{StaticResource IconLock}" Width="12" Height="12" Foreground="{DynamicResource AccentEmeraldBrush}" />
+            </Button>
+            <Button Grid.Column="3" Classes="IconBtn" Width="26" Height="26" Command="{Binding ToggleMetadataDrawerCommand}">
+              <PathIcon Data="{StaticResource IconClose}" Width="12" Height="12" />
+            </Button>
+          </Grid>
+
+          <!-- Segmented Inspector Sub-Tabs -->
+          <Border Grid.Row="1" Classes="SegmentedTrack" Margin="0,0,0,10">
+            <UniformGrid Columns="4">
+              <Button Classes="SegmentPill" Padding="4,4" FontSize="11" Classes.Active="{Binding IsInspectorTabProps}"
+                      Command="{Binding SetInspectorTabCommand}" CommandParameter="props" Content="{Binding Loc[Cut.InspectorProps]}" />
+              <Button Classes="SegmentPill" Padding="4,4" FontSize="11" Classes.Active="{Binding IsInspectorTabChapters}"
+                      Command="{Binding SetInspectorTabCommand}" CommandParameter="chapters" Content="{Binding Loc[Cut.InspectorChapters]}" />
+              <Button Classes="SegmentPill" Padding="4,4" FontSize="11" Classes.Active="{Binding IsInspectorTabRoles}"
+                      Command="{Binding SetInspectorTabCommand}" CommandParameter="roles" Content="{Binding Loc[Cut.InspectorRoles]}" />
+              <Button Classes="SegmentPill" Padding="4,4" FontSize="11" Classes.Active="{Binding IsInspectorTabTags}"
+                      Command="{Binding SetInspectorTabCommand}" CommandParameter="tags" Content="{Binding Loc[Cut.InspectorTags]}" />
+            </UniformGrid>
           </Border>
-        </Grid>
 
-        <!-- RIGHT INSPECTOR DRAWER: PRIMARY FIELDS FIRST, SECONDARY DETAILS COLLAPSED -->
-        <Border Grid.Column="2" Classes="InspectorDrawer" Classes.Open="{Binding IsMetadataDrawerOpen}"
-                ClipToBounds="True"
-                Background="{DynamicResource BgSurfaceBrush}"
-                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1,0,0,0">
-          <ScrollViewer Padding="10,10,12,10">
-            <StackPanel Spacing="9" IsEnabled="{Binding HasSelectedSegment}">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                <Border Grid.Column="0" Width="8" Height="8" CornerRadius="4"
-                        Background="{Binding SelectedSegment.CategoryBrush, FallbackValue=#64748B}" VerticalAlignment="Center" />
-                <TextBlock Grid.Column="1" Text="{Binding Loc[Cut.TabMetadata]}" FontWeight="SemiBold" FontSize="12.5" VerticalAlignment="Center" />
-                <Button Grid.Column="2" Classes="GhostTool" Padding="6,2" FontSize="11" Command="{Binding ToggleMetadataDrawerCommand}" Content="×" />
-              </Grid>
+          <ScrollViewer Grid.Row="2" IsEnabled="{Binding HasSelectedSegment}" Padding="0,0,4,6">
+            <Grid>
+              <!-- TAB 1: PROPS -->
+              <StackPanel Spacing="9" IsVisible="{Binding IsInspectorTabProps}">
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                  <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Text="{Binding Loc[Meta.Kind]}" Classes="MutedCaption" FontSize="10.5" />
+                    <ComboBox ItemsSource="{Binding SegmentKinds}" SelectedItem="{Binding SelectedSegment.Kind}" HorizontalAlignment="Stretch" FontSize="11.5">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <TextBlock Text="{Binding Converter={StaticResource LocCode}}" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock Text="{Binding Loc[Meta.RelatedStage]}" Classes="MutedCaption" FontSize="10.5" />
+                    <ComboBox ItemsSource="{Binding AvailableStageIds}" SelectedItem="{Binding SelectedSegment.RelatedStageId}" HorizontalAlignment="Stretch" FontSize="11.5" />
+                  </StackPanel>
+                </Grid>
 
-              <!-- Primary Fields -->
-              <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                <StackPanel Grid.Column="0" Spacing="3">
-                  <TextBlock Text="{Binding Loc[Meta.Kind]}" Classes="MutedCaption" FontSize="10.5" />
-                  <ComboBox ItemsSource="{Binding SegmentKinds}" SelectedItem="{Binding SelectedSegment.Kind}" HorizontalAlignment="Stretch" FontSize="11.5">
+                <!-- In / Out Timecode Readout & Quick Jump -->
+                <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="8,6">
+                  <Grid ColumnDefinitions="*,Auto,*,Auto" ColumnSpacing="6">
+                    <Button Grid.Column="0" Classes="GhostTool" Padding="4,2" Command="{Binding JumpToInPointCommand}" ToolTip.Tip="{Binding Loc[Cut.JumpIn]}">
+                      <TextBlock Text="{Binding SelectedSegmentInTimecode}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource AccentEmeraldBrush}" />
+                    </Button>
+                    <TextBlock Grid.Column="1" Text="→" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                    <Button Grid.Column="2" Classes="GhostTool" Padding="4,2" Command="{Binding JumpToOutPointCommand}" ToolTip.Tip="{Binding Loc[Cut.JumpOut]}">
+                      <TextBlock Text="{Binding SelectedSegmentOutTimecode}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource AccentPrimaryBrush}" />
+                    </Button>
+                    <TextBlock Grid.Column="3" Text="{Binding SelectedSegmentDurationText}" Classes="MonoTimecode" FontSize="10.5"
+                               Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                  </Grid>
+                </Border>
+
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{Binding Loc[Meta.Artist]}" Classes="MutedCaption" FontSize="10.5" />
+                  <TextBox Text="{Binding SelectedSegment.Artist}" Watermark="{Binding Loc[Meta.ArtistHint]}" FontSize="12" />
+                </StackPanel>
+
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{Binding Loc[Meta.Title]}" Classes="MutedCaption" FontSize="10.5" />
+                  <TextBox Text="{Binding SelectedSegment.Title}" Watermark="{Binding Loc[Meta.TitleHint]}" FontSize="12" />
+                </StackPanel>
+
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{Binding Loc[Meta.ArtistAliases]}" Classes="MutedCaption" FontSize="10.5" />
+                  <TextBox Text="{Binding SelectedSegment.ArtistAliases}" Watermark="{Binding Loc[Meta.AliasesHint]}" FontSize="11.5" />
+                </StackPanel>
+
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{Binding Loc[Meta.FilenameLabel]}" Classes="MutedCaption" FontSize="10.5" />
+                  <TextBox Text="{Binding SelectedSegment.FilenameLabel}" Watermark="{Binding Loc[Meta.FilenameLabelHint]}" FontSize="11.5" />
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                  <StackPanel Grid.Column="0" Spacing="3">
+                    <TextBlock Text="{Binding Loc[Meta.Event]}" Classes="MutedCaption" FontSize="10.5" />
+                    <TextBox Text="{Binding SelectedSegment.EventName}" Watermark="{Binding Loc[Meta.EventHint]}" FontSize="11.5" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Classes="StudioTool" VerticalAlignment="Bottom" Padding="7,5" FontSize="10.5"
+                          Command="{Binding ApplyEventMetadataToAllSegmentsCommand}" Content="{Binding Loc[Meta.ApplyAll]}" />
+                </Grid>
+
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{Binding Loc[Meta.Award]}" Classes="MutedCaption" FontSize="10.5" />
+                  <TextBox Text="{Binding SelectedSegment.Award}" Watermark="{Binding Loc[Meta.AwardHint]}" FontSize="11.5" />
+                </StackPanel>
+
+                <!-- Padding Sliders (Wired to service.py Export/Plan) -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                  <StackPanel Grid.Column="0">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <TextBlock Text="{Binding Loc[Meta.PadBefore]}" Classes="MutedCaption" FontSize="10.5" />
+                      <TextBlock Text="{Binding SelectedSegment.PadBeforeSeconds, FallbackValue=0, StringFormat='{}{0:F1}s'}" Classes="MonoTimecode" FontSize="10.5" />
+                    </StackPanel>
+                    <Slider Minimum="0" Maximum="10" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                            Value="{Binding SelectedSegment.PadBeforeSeconds, FallbackValue=0}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <TextBlock Text="{Binding Loc[Meta.PadAfter]}" Classes="MutedCaption" FontSize="10.5" />
+                      <TextBlock Text="{Binding SelectedSegment.PadAfterSeconds, FallbackValue=0, StringFormat='{}{0:F1}s'}" Classes="MonoTimecode" FontSize="10.5" />
+                    </StackPanel>
+                    <Slider Minimum="0" Maximum="10" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                            Value="{Binding SelectedSegment.PadAfterSeconds, FallbackValue=0}" />
+                  </StackPanel>
+                </Grid>
+
+                <Button Classes="PrimaryCta" Command="{Binding ConfirmSelectedSegmentCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <PathIcon Data="{StaticResource IconCheck}" Width="12" Height="12" />
+                    <TextBlock Text="{Binding Loc[Meta.Confirm]}" FontSize="12" />
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+
+              <!-- TAB 2: CHAPTERS (IN-LINE EDITABLE WITH PLAYHEAD START/END) -->
+              <StackPanel Spacing="8" IsVisible="{Binding IsInspectorTabChapters}">
+                <Grid ColumnDefinitions="*,74,Auto" ColumnSpacing="4">
+                  <TextBox Grid.Column="0" Text="{Binding NewChapterTitle}" Watermark="{Binding Loc[Cut.ChapterTitleHint]}" FontSize="11" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding ChapterKinds}" SelectedItem="{Binding NewChapterKind}" FontSize="10.5">
                     <ComboBox.ItemTemplate>
                       <DataTemplate x:DataType="x:String">
                         <TextBlock Text="{Binding Converter={StaticResource LocCode}}" />
                       </DataTemplate>
                     </ComboBox.ItemTemplate>
                   </ComboBox>
-                </StackPanel>
-                <StackPanel Grid.Column="1" Spacing="3">
-                  <TextBlock Text="{Binding Loc[Meta.RelatedStage]}" Classes="MutedCaption" FontSize="10.5" />
-                  <ComboBox ItemsSource="{Binding AvailableStageIds}" SelectedItem="{Binding SelectedSegment.RelatedStageId}" HorizontalAlignment="Stretch" FontSize="11.5" />
-                </StackPanel>
-              </Grid>
+                  <Button Grid.Column="2" Classes="StudioTool" Padding="7,4" Command="{Binding AddChapterToSelectedCommand}" Content="+" />
+                </Grid>
 
-              <StackPanel Spacing="3">
-                <TextBlock Text="{Binding Loc[Meta.Artist]}" Classes="MutedCaption" FontSize="10.5" />
-                <TextBox Text="{Binding SelectedSegment.Artist}" Watermark="{Binding Loc[Meta.ArtistHint]}" FontSize="12" />
+                <ItemsControl ItemsSource="{Binding SelectedSegment.Chapters}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:ChapterItem">
+                      <Border Padding="0,6" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+                        <StackPanel Spacing="4">
+                          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+                            <TextBox Grid.Column="0" Text="{Binding Title}" FontSize="11" Padding="6,3" />
+                            <Button Grid.Column="1" Classes="GhostTool" Padding="5,2" FontSize="10"
+                                    Content="{Binding [Common.SeekBtn], Source={x:Static loc:LocalizationService.Instance}}"
+                                    Click="OnJumpChapterClick" Tag="{Binding}" />
+                            <Button Grid.Column="2" Classes="IconBtn" Width="22" Height="22" Click="OnDeleteChapterClick" Tag="{Binding}">
+                              <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+                            </Button>
+                          </Grid>
+                          <StackPanel Orientation="Horizontal" Spacing="4">
+                            <TextBlock Text="{Binding Kind, Converter={StaticResource LocCode}}" FontSize="10" Foreground="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
+                            <Button Classes="GhostTool" Padding="5,1" FontSize="10"
+                                    Content="{Binding [Cut.SetChStart], Source={x:Static loc:LocalizationService.Instance}}"
+                                    Click="OnSetChapterStartClick" Tag="{Binding}" />
+                            <Button Classes="GhostTool" Padding="5,1" FontSize="10"
+                                    Content="{Binding [Cut.SetChEnd], Source={x:Static loc:LocalizationService.Instance}}"
+                                    Click="OnSetChapterEndClick" Tag="{Binding}" />
+                          </StackPanel>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
               </StackPanel>
 
-              <StackPanel Spacing="3">
-                <TextBlock Text="{Binding Loc[Meta.Title]}" Classes="MutedCaption" FontSize="10.5" />
-                <TextBox Text="{Binding SelectedSegment.Title}" Watermark="{Binding Loc[Meta.TitleHint]}" FontSize="12" />
+              <!-- TAB 3: PARTICIPANT ROLES -->
+              <StackPanel Spacing="8" IsVisible="{Binding IsInspectorTabRoles}">
+                <Grid ColumnDefinitions="*,82,Auto" ColumnSpacing="4">
+                  <TextBox Grid.Column="0" Text="{Binding NewRoleName}" Watermark="{Binding Loc[Meta.RoleNameHint]}" FontSize="11" />
+                  <ComboBox Grid.Column="1" ItemsSource="{Binding ParticipantRoleTypes}" SelectedItem="{Binding NewRoleType}" FontSize="10.5">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="x:String">
+                        <TextBlock Text="{Binding Converter={StaticResource LocCode}}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <Button Grid.Column="2" Classes="StudioTool" Padding="7,4" Command="{Binding AddParticipantRoleCommand}" Content="+" />
+                </Grid>
+
+                <ItemsControl ItemsSource="{Binding SelectedSegment.Roles}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:ParticipantRole">
+                      <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,3" ColumnSpacing="6">
+                        <TextBlock Text="{Binding Name}" FontSize="11.5" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding Role, Converter={StaticResource LocCode}}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
+                        <Button Grid.Column="2" Classes="IconBtn" Width="22" Height="22" Click="OnDeleteRoleClick" Tag="{Binding}">
+                          <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+                        </Button>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
               </StackPanel>
 
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                <StackPanel Grid.Column="0" Spacing="3">
-                  <TextBlock Text="{Binding Loc[Meta.Event]}" Classes="MutedCaption" FontSize="10.5" />
-                  <TextBox Text="{Binding SelectedSegment.EventName}" Watermark="{Binding Loc[Meta.EventHint]}" FontSize="12" />
-                </StackPanel>
-                <Button Grid.Column="1" Classes="StudioTool" VerticalAlignment="Bottom" Padding="7,5" FontSize="10.5"
-                        Command="{Binding ApplyEventMetadataToAllSegmentsCommand}" Content="{Binding Loc[Meta.ApplyAll]}" />
-              </Grid>
+              <!-- TAB 4: CUSTOM TAGS, X-RAY NOTES & NOTES -->
+              <StackPanel Spacing="8" IsVisible="{Binding IsInspectorTabTags}">
+                <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="4">
+                  <TextBox Grid.Column="0" Text="{Binding NewTagKey}" Watermark="{Binding Loc[Meta.TagKeyHint]}" FontSize="11" />
+                  <TextBox Grid.Column="1" Text="{Binding NewTagValue}" Watermark="{Binding Loc[Meta.TagValueHint]}" FontSize="11" />
+                  <Button Grid.Column="2" Classes="StudioTool" Padding="7,4" Command="{Binding AddCustomMetadataTagCommand}" Content="+" />
+                </Grid>
+                <ItemsControl ItemsSource="{Binding SelectedSegment.CustomMetadataEntries}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:MetadataTagItem">
+                      <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,2" ColumnSpacing="6">
+                        <TextBlock Text="{Binding Key}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Button Grid.Column="2" Classes="IconBtn" Width="22" Height="22" Click="OnDeleteTagClick" Tag="{Binding}">
+                          <PathIcon Data="{StaticResource IconClose}" Width="10" Height="10" />
+                        </Button>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
 
-              <Button Classes="PrimaryCta" Command="{Binding ConfirmSelectedSegmentCommand}" HorizontalAlignment="Stretch">
-                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
-                  <PathIcon Data="{StaticResource IconCheck}" Width="12" Height="12" />
-                  <TextBlock Text="{Binding Loc[Meta.Confirm]}" FontSize="12" />
-                </StackPanel>
-              </Button>
-
-              <!-- Collapsible Secondary Fields (Keeps Cut Stage Calm & Focused) -->
-              <Expander Classes="CompactExpander" IsExpanded="False" Header="{Binding Loc[Common.AdvancedOptions]}">
-                <StackPanel Spacing="8" Margin="0,6,0,0">
-                  <StackPanel Spacing="3">
-                    <TextBlock Text="{Binding Loc[Meta.ArtistAliases]}" Classes="MutedCaption" FontSize="10.5" />
-                    <TextBox Text="{Binding SelectedSegment.ArtistAliases}" Watermark="{Binding Loc[Meta.AliasesHint]}" FontSize="11.5" />
-                  </StackPanel>
-
-                  <StackPanel Spacing="3">
-                    <TextBlock Text="{Binding Loc[Meta.FilenameLabel]}" Classes="MutedCaption" FontSize="10.5" />
-                    <TextBox Text="{Binding SelectedSegment.FilenameLabel}" Watermark="{Binding Loc[Meta.FilenameLabelHint]}" FontSize="11.5" />
-                  </StackPanel>
-
-                  <StackPanel Spacing="3">
-                    <TextBlock Text="{Binding Loc[Meta.Award]}" Classes="MutedCaption" FontSize="10.5" />
-                    <TextBox Text="{Binding SelectedSegment.Award}" Watermark="{Binding Loc[Meta.AwardHint]}" FontSize="11.5" />
-                  </StackPanel>
-
-                  <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                    <StackPanel Grid.Column="0">
-                      <StackPanel Orientation="Horizontal" Spacing="4">
-                        <TextBlock Text="{Binding Loc[Meta.PadBefore]}" Classes="MutedCaption" FontSize="10.5" />
-                        <TextBlock Text="{Binding SelectedSegment.PadBeforeSeconds, FallbackValue=0, StringFormat='{}{0:F1}s'}" Classes="MonoTimecode" FontSize="10.5" />
-                      </StackPanel>
-                      <Slider Minimum="0" Maximum="10" TickFrequency="0.5" IsSnapToTickEnabled="True"
-                              Value="{Binding SelectedSegment.PadBeforeSeconds, FallbackValue=0}" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="1">
-                      <StackPanel Orientation="Horizontal" Spacing="4">
-                        <TextBlock Text="{Binding Loc[Meta.PadAfter]}" Classes="MutedCaption" FontSize="10.5" />
-                        <TextBlock Text="{Binding SelectedSegment.PadAfterSeconds, FallbackValue=0, StringFormat='{}{0:F1}s'}" Classes="MonoTimecode" FontSize="10.5" />
-                      </StackPanel>
-                      <Slider Minimum="0" Maximum="10" TickFrequency="0.5" IsSnapToTickEnabled="True"
-                              Value="{Binding SelectedSegment.PadAfterSeconds, FallbackValue=0}" />
-                    </StackPanel>
-                  </Grid>
-
-                  <!-- Chapters (Moved Out of Left Rail) -->
-                  <TextBlock Text="{Binding Loc[Cut.TabChapters]}" Classes="MutedCaption" FontSize="10.5" />
-                  <Grid ColumnDefinitions="*,70,Auto" ColumnSpacing="4">
-                    <TextBox Grid.Column="0" Text="{Binding NewChapterTitle}" Watermark="{Binding Loc[Cut.ChapterTitleHint]}" FontSize="11" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding ChapterKinds}" SelectedItem="{Binding NewChapterKind}" FontSize="10.5">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="x:String">
-                          <TextBlock Text="{Binding Converter={StaticResource LocCode}}" />
-                        </DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <Button Grid.Column="2" Classes="StudioTool" Padding="6,4" Command="{Binding AddChapterToSelectedCommand}" Content="+" />
-                  </Grid>
-                  <ItemsControl ItemsSource="{Binding SelectedSegment.Chapters}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="models:ChapterItem">
-                        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2" ColumnSpacing="4">
-                          <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                          <Button Grid.Column="1" Classes="GhostTool" Padding="5,1" FontSize="10"
-                                  Content="{Binding [Common.SeekBtn], Source={x:Static loc:LocalizationService.Instance}}"
-                                  Click="OnJumpChapterClick" Tag="{Binding}" />
-                          <Button Grid.Column="2" Classes="GhostTool" Padding="5,1" FontSize="10" Content="×"
-                                  Click="OnDeleteChapterClick" Tag="{Binding}" />
-                        </Grid>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-
-                  <TextBlock Text="{Binding Loc[Meta.Roles]}" Classes="MutedCaption" FontSize="10.5" />
-                  <Grid ColumnDefinitions="*,78,Auto" ColumnSpacing="4">
-                    <TextBox Grid.Column="0" Text="{Binding NewRoleName}" Watermark="{Binding Loc[Meta.RoleNameHint]}" FontSize="11" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding ParticipantRoleTypes}" SelectedItem="{Binding NewRoleType}" FontSize="10.5">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate x:DataType="x:String">
-                          <TextBlock Text="{Binding Converter={StaticResource LocCode}}" />
-                        </DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <Button Grid.Column="2" Classes="StudioTool" Padding="6,4" Command="{Binding AddParticipantRoleCommand}" Content="+" />
-                  </Grid>
-                  <ItemsControl ItemsSource="{Binding SelectedSegment.Roles}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="models:ParticipantRole">
-                        <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2" ColumnSpacing="6">
-                          <TextBlock Text="{Binding Name}" FontSize="11" VerticalAlignment="Center" />
-                          <TextBlock Grid.Column="1" Text="{Binding Role, Converter={StaticResource LocCode}}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
-                          <Button Grid.Column="2" Classes="GhostTool" Padding="5,1" FontSize="10" Content="×" Click="OnDeleteRoleClick" Tag="{Binding}" />
-                        </Grid>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-
-                  <TextBlock Text="{Binding Loc[Meta.CustomTags]}" Classes="MutedCaption" FontSize="10.5" />
-                  <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="4">
-                    <TextBox Grid.Column="0" Text="{Binding NewTagKey}" Watermark="{Binding Loc[Meta.TagKeyHint]}" FontSize="11" />
-                    <TextBox Grid.Column="1" Text="{Binding NewTagValue}" Watermark="{Binding Loc[Meta.TagValueHint]}" FontSize="11" />
-                    <Button Grid.Column="2" Classes="StudioTool" Padding="6,4" Command="{Binding AddCustomMetadataTagCommand}" Content="+" />
-                  </Grid>
-                  <ItemsControl ItemsSource="{Binding SelectedSegment.CustomMetadataEntries}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:MetadataTagItem">
-                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,2" ColumnSpacing="6">
-                          <TextBlock Text="{Binding Key}" FontSize="10" Classes="MonoTimecode" Foreground="{DynamicResource CatMcBrush}" VerticalAlignment="Center" />
-                          <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                          <Button Grid.Column="2" Classes="GhostTool" Padding="5,1" FontSize="10" Content="×" Click="OnDeleteTagClick" Tag="{Binding}" />
-                        </Grid>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-
-                  <StackPanel Spacing="3">
-                    <TextBlock Text="{Binding Loc[Meta.XRayNotes]}" Classes="MutedCaption" FontSize="10.5" Foreground="{DynamicResource CatMcBrush}" />
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-                      <TextBox Grid.Column="0" Text="{Binding SelectedSegment.StartNote}" Watermark="{Binding Loc[Meta.StartNote]}" FontSize="10.5" />
-                      <TextBox Grid.Column="1" Text="{Binding SelectedSegment.EndNote}" Watermark="{Binding Loc[Meta.EndNote]}" FontSize="10.5" />
-                    </Grid>
-                  </StackPanel>
-
-                  <TextBox Text="{Binding SelectedSegment.Notes}" AcceptsReturn="True" Height="42" Watermark="{Binding Loc[Meta.Notes]}" FontSize="11" />
-                </StackPanel>
-              </Expander>
-            </StackPanel>
+                <Border Classes="HairlineH" Margin="0,4" />
+                <TextBlock Text="{Binding Loc[Meta.XRayNotes]}" Classes="MutedCaption" FontSize="10.5" Foreground="{DynamicResource CatMcBrush}" />
+                <TextBox Text="{Binding SelectedSegment.StartNote}" Watermark="{Binding Loc[Meta.StartNote]}" FontSize="11" />
+                <TextBox Text="{Binding SelectedSegment.EndNote}" Watermark="{Binding Loc[Meta.EndNote]}" FontSize="11" />
+                <TextBox Text="{Binding SelectedSegment.Notes}" AcceptsReturn="True" Height="56" Watermark="{Binding Loc[Meta.Notes]}" FontSize="11" />
+              </StackPanel>
+            </Grid>
           </ScrollViewer>
-        </Border>
-      </Grid>
+        </Grid>
+      </Border>
     </Grid>
   </Grid>
 </UserControl>

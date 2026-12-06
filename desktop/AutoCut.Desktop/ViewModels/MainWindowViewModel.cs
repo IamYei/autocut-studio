@@ -73,6 +73,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _selectedProgramPreset = "auto";
     [ObservableProperty] private double _leftRailWidth = 260;
     [ObservableProperty] private double _timelineHeight = 128;
+    [ObservableProperty] private string _inspectorTab = "props";
+    [ObservableProperty] private bool _showViewportHud = true;
 
     // Live Recognition Telemetry state
     [ObservableProperty] private bool _isAnalyzing;
@@ -183,6 +185,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ["studio-dark", "studio-light", "cinema"];
     private static readonly string[] DefaultExportUnits =
         ["segment", "chapter"];
+    private static readonly string[] DefaultProgramPresets =
+        ["auto", "inkigayo", "music-bank", "weekly-music", "gayo-festival", "award-show", "concert-festival", "generic"];
 
     public IReadOnlyList<LanguageOption> Languages => LocalizationService.SupportedLanguages;
     public IReadOnlyList<LicenseEntry> Licenses => LicenseCatalog.All;
@@ -191,6 +195,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private IReadOnlyList<string> _segmentKinds = DefaultSegmentKinds;
     [ObservableProperty] private IReadOnlyList<string> _chapterKinds = DefaultChapterKinds;
     [ObservableProperty] private IReadOnlyList<string> _participantRoleTypes = DefaultParticipantRoleTypes;
+    [ObservableProperty] private IReadOnlyList<string> _programPresets = DefaultProgramPresets;
 
     public IReadOnlyList<string> PlaybackSpeeds { get; } = ["0.5x", "1.0x", "1.5x", "2.0x"];
 
@@ -224,8 +229,23 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool IsFilterMc => string.Equals(SegmentFilterKind, "mc", StringComparison.OrdinalIgnoreCase);
     public bool IsFilterAward => string.Equals(SegmentFilterKind, "award", StringComparison.OrdinalIgnoreCase);
     public bool IsFilterEncore => string.Equals(SegmentFilterKind, "encore", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterVcr => string.Equals(SegmentFilterKind, "vcr", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterAd => string.Equals(SegmentFilterKind, "ad", StringComparison.OrdinalIgnoreCase);
+    public bool IsFilterUnclassified => string.Equals(SegmentFilterKind, "unclassified", StringComparison.OrdinalIgnoreCase);
     public bool CanMergeWithNext =>
         SelectedSegment is not null && AllSegments.IndexOf(SelectedSegment) is >= 0 and var i && i + 1 < AllSegments.Count;
+    public bool IsInspectorTabProps => string.Equals(InspectorTab, "props", StringComparison.OrdinalIgnoreCase);
+    public bool IsInspectorTabChapters => string.Equals(InspectorTab, "chapters", StringComparison.OrdinalIgnoreCase);
+    public bool IsInspectorTabRoles => string.Equals(InspectorTab, "roles", StringComparison.OrdinalIgnoreCase);
+    public bool IsInspectorTabTags => string.Equals(InspectorTab, "tags", StringComparison.OrdinalIgnoreCase);
+    public string SelectedSegmentInTimecode => SelectedSegment is null
+        ? "00:00:00"
+        : TimeSpan.FromSeconds(Math.Clamp(SelectedSegment.StartSeconds, 0, 864000)).ToString(@"hh\:mm\:ss\.f");
+    public string SelectedSegmentOutTimecode => SelectedSegment is null
+        ? "00:00:00"
+        : TimeSpan.FromSeconds(Math.Clamp(SelectedSegment.EndSeconds, 0, 864000)).ToString(@"hh\:mm\:ss\.f");
+    public string SelectedSegmentDurationText => SelectedSegment?.DurationText ?? "00:00";
+    public IReadOnlyList<double> KeyframeSeconds => Array.Empty<double>();
     public string McMergeButtonText => Loc.F("Export.MergeMcCount", AllSegments.Count(s => string.Equals(s.Kind, "mc", StringComparison.OrdinalIgnoreCase)));
     public string ExportStageActionText => Loc.F("Cut.GoExportCount", TotalSelectedExportCount);
     public string ExportNowButtonText => Loc.F("Export.ExportCount", TotalSelectedExportCount);
@@ -239,7 +259,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool IsSelectedKindMc => string.Equals(SelectedSegment?.Kind, "mc", StringComparison.OrdinalIgnoreCase);
     public bool IsSelectedKindAward => string.Equals(SelectedSegment?.Kind, "award", StringComparison.OrdinalIgnoreCase);
     public bool IsSelectedKindEncore => string.Equals(SelectedSegment?.Kind, "encore", StringComparison.OrdinalIgnoreCase);
+    public bool IsSelectedKindVcr => string.Equals(SelectedSegment?.Kind, "vcr", StringComparison.OrdinalIgnoreCase);
     public bool IsSelectedKindAd => string.Equals(SelectedSegment?.Kind, "ad", StringComparison.OrdinalIgnoreCase);
+    public bool IsNotDarkTheme => !IsDarkTheme;
     public bool IsNotPlaying => !IsPlaying;
     public string PlayPauseLabel => IsPlaying ? Loc["Cut.Pause"] : Loc["Cut.Play"];
     public bool HasSources => Sources.Count > 0;
@@ -269,6 +291,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool IsContainerMp4 => OutputContainer.Equals("mp4", StringComparison.OrdinalIgnoreCase);
     public bool IsContainerMkv => OutputContainer.Equals("mkv", StringComparison.OrdinalIgnoreCase);
     public bool IsContainerMov => OutputContainer.Equals("mov", StringComparison.OrdinalIgnoreCase);
+    public bool IsContainerRestricted => SelectedVideoCodec is "ffv1" or "hevc-smart" or "mpeg2-smart";
+    public bool IsMp4Allowed => !IsContainerRestricted;
+    public bool IsTsAllowed => !IsContainerRestricted;
+    public bool IsMovAllowed => !IsContainerRestricted;
     public bool IsAudioCopy => SelectedAudioCodec.Equals("copy", StringComparison.OrdinalIgnoreCase);
     public bool IsAudioAac => SelectedAudioCodec.Equals("aac", StringComparison.OrdinalIgnoreCase);
     public bool IsAudioFlac => SelectedAudioCodec.Equals("flac", StringComparison.OrdinalIgnoreCase);
@@ -510,7 +536,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (Application.Current is not null)
             Application.Current.RequestedThemeVariant = value ? ThemeVariant.Dark : ThemeVariant.Light;
+        OnPropertyChanged(nameof(IsNotDarkTheme));
         SaveAppSettingsSafe();
+    }
+
+    partial void OnInspectorTabChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsInspectorTabProps));
+        OnPropertyChanged(nameof(IsInspectorTabChapters));
+        OnPropertyChanged(nameof(IsInspectorTabRoles));
+        OnPropertyChanged(nameof(IsInspectorTabTags));
     }
 
     partial void OnSelectedPipMirrorChanged(PipMirrorOption value) => SaveAppSettingsSafe();
@@ -601,6 +636,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         var prevChKind = NewChapterKind;
         var prevRoleType = NewRoleType;
         var prevSegKind = SelectedSegment?.Kind;
+        var prevPreset = SelectedProgramPreset;
 
         SegmentKinds = [.. DefaultSegmentKinds];
         ChapterKinds = [.. DefaultChapterKinds];
@@ -608,6 +644,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         VideoCodecs = [.. DefaultVideoCodecs];
         CollageThemes = [.. DefaultCollageThemes];
         ExportUnits = [.. DefaultExportUnits];
+        ProgramPresets = [.. DefaultProgramPresets];
 
         if (SelectedSegment is not null && !string.IsNullOrEmpty(prevSegKind))
             SelectedSegment.Kind = prevSegKind;
@@ -616,6 +653,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ExportUnit = prevUnit;
         NewChapterKind = prevChKind;
         NewRoleType = prevRoleType;
+        SelectedProgramPreset = prevPreset;
         foreach (var q in ExportQueue)
             q.NotifyUpdated();
 
@@ -645,6 +683,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsFilterMc));
         OnPropertyChanged(nameof(IsFilterAward));
         OnPropertyChanged(nameof(IsFilterEncore));
+        OnPropertyChanged(nameof(IsFilterVcr));
+        OnPropertyChanged(nameof(IsFilterAd));
+        OnPropertyChanged(nameof(IsFilterUnclassified));
         ApplySegmentFilter();
     }
 
@@ -675,6 +716,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             IsFrameAccurateCut = exact;
         OnPropertyChanged(nameof(ResolvedContainerExt));
         OnPropertyChanged(nameof(ResolvedContainerHint));
+        OnPropertyChanged(nameof(IsContainerRestricted));
+        OnPropertyChanged(nameof(IsMp4Allowed));
+        OnPropertyChanged(nameof(IsTsAllowed));
+        OnPropertyChanged(nameof(IsMovAllowed));
         OnPropertyChanged(nameof(IsVideoCopyMode));
         OnPropertyChanged(nameof(IsVideoReencodeMode));
         RefreshFilenamePreviews();
@@ -738,9 +783,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             CurrentVuLevel = 0;
             return;
         }
-        var idx = Math.Clamp((int)((double)frame / frameCount * WaveformPeaks.Length), 0, WaveformPeaks.Length - 1);
-        var amp = double.IsFinite(WaveformPeaks[idx]) ? Math.Clamp(WaveformPeaks[idx], 0.0, 1.0) : 0.0;
-        CurrentVuLevel = amp * (Volume / 100.0);
+        var exactIdx = Math.Clamp((double)frame / frameCount * (WaveformPeaks.Length - 1), 0.0, WaveformPeaks.Length - 1);
+        var lo = (int)Math.Floor(exactIdx);
+        var hi = Math.Min(WaveformPeaks.Length - 1, lo + 1);
+        var frac = exactIdx - lo;
+        var a0 = double.IsFinite(WaveformPeaks[lo]) ? Math.Clamp(WaveformPeaks[lo], 0.0, 1.0) : 0.0;
+        var a1 = double.IsFinite(WaveformPeaks[hi]) ? Math.Clamp(WaveformPeaks[hi], 0.0, 1.0) : 0.0;
+        var target = (a0 + (a1 - a0) * frac) * (Volume / 100.0);
+        // Smooth exponential attack / release envelope without fabricating stereo differences
+        var smoothed = target >= CurrentVuLevel
+            ? CurrentVuLevel * 0.25 + target * 0.75
+            : CurrentVuLevel * 0.65 + target * 0.35;
+        CurrentVuLevel = Math.Clamp(smoothed, 0.0, 1.0);
     }
 
     partial void OnActiveSourceChanged(EventSource? value)
@@ -801,6 +855,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         OnPropertyChanged(nameof(HasSelectedSegment));
         OnPropertyChanged(nameof(SelectedSegmentId));
+        OnPropertyChanged(nameof(SelectedSegmentInTimecode));
+        OnPropertyChanged(nameof(SelectedSegmentOutTimecode));
+        OnPropertyChanged(nameof(SelectedSegmentDurationText));
         OnPropertyChanged(nameof(CanMergeWithNext));
         RaiseSelectedKindPropertiesChanged();
         CutLastKeptBitmap = null;
@@ -945,6 +1002,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand] private void ToggleLicenses() => ShowLicensesOverlay = !ShowLicensesOverlay;
     [RelayCommand] private void ToggleDiagnostics() => ShowDiagnosticsOverlay = !ShowDiagnosticsOverlay;
     [RelayCommand] private void ToggleSettings() => ShowSettingsOverlay = !ShowSettingsOverlay;
+    [RelayCommand] private void ToggleViewportHud() => ShowViewportHud = !ShowViewportHud;
+    [RelayCommand] private void SetInspectorTab(string? tab)
+    {
+        if (!string.IsNullOrWhiteSpace(tab))
+            InspectorTab = tab.Trim().ToLowerInvariant();
+    }
     [RelayCommand] private void OpenXRay() { if (SelectedSegment is not null) ShowXRayOverlay = true; }
     [RelayCommand] private void ToggleFaceLibrary() => ShowFaceLibraryOverlay = !ShowFaceLibraryOverlay;
     [RelayCommand] private void ToggleSetlist() => ShowSetlistOverlay = !ShowSetlistOverlay;
@@ -1835,6 +1898,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void CloseBoundaryPreview()
+    {
+        CutLastKeptBitmap = null;
+        CutFirstExcludedBitmap = null;
+    }
+
+    [RelayCommand]
     private void SetInPoint()
     {
         if (ActiveSource is null || SelectedSegment is null) return;
@@ -1956,6 +2026,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(CanRedo));
         OnPropertyChanged(nameof(TimelineSegments));
+        OnPropertyChanged(nameof(SelectedSegmentInTimecode));
+        OnPropertyChanged(nameof(SelectedSegmentOutTimecode));
+        OnPropertyChanged(nameof(SelectedSegmentDurationText));
 
         var previewFrame = Math.Clamp(targetFrame, 0, Math.Max(0, ActiveSource.FrameCount - 1));
         var sec = TimelineOperations.FrameToSeconds(previewFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
@@ -1976,10 +2049,40 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsSelectedKindMc));
         OnPropertyChanged(nameof(IsSelectedKindAward));
         OnPropertyChanged(nameof(IsSelectedKindEncore));
+        OnPropertyChanged(nameof(IsSelectedKindVcr));
         OnPropertyChanged(nameof(IsSelectedKindAd));
     }
 
     // --- Full PRD Metadata, Chapters, Roles, Custom Container Tags ---
+    [RelayCommand]
+    private void SetChapterStartToPlayhead(ChapterItem? chapter)
+    {
+        if (ActiveSource is null || SelectedSegment is null || chapter is null) return;
+        CurrentUndoRedo.Record(ActiveSource.Segments);
+        var s = Math.Clamp(CurrentFrame, SelectedSegment.StartFrame, Math.Max(SelectedSegment.StartFrame, chapter.EndFrame - 1));
+        chapter.StartFrame = s;
+        chapter.StartSeconds = TimelineOperations.FrameToSeconds(s, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
+        SelectedSegment.SyncBackToModel();
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(TimelineSegments));
+        AutoSaveProjectSafe();
+    }
+
+    [RelayCommand]
+    private void SetChapterEndToPlayhead(ChapterItem? chapter)
+    {
+        if (ActiveSource is null || SelectedSegment is null || chapter is null) return;
+        CurrentUndoRedo.Record(ActiveSource.Segments);
+        var e = Math.Clamp(CurrentFrame, Math.Min(SelectedSegment.EndFrame, chapter.StartFrame + 1), SelectedSegment.EndFrame);
+        chapter.EndFrame = e;
+        chapter.EndSeconds = TimelineOperations.FrameToSeconds(e, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
+        SelectedSegment.SyncBackToModel();
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(TimelineSegments));
+        AutoSaveProjectSafe();
+    }
     [RelayCommand]
     private void AddChapterToSelected()
     {
@@ -2123,6 +2226,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(CanRedo));
         OnPropertyChanged(nameof(TimelineSegments));
+        OnPropertyChanged(nameof(SelectedSegmentInTimecode));
+        OnPropertyChanged(nameof(SelectedSegmentOutTimecode));
+        OnPropertyChanged(nameof(SelectedSegmentDurationText));
         RefreshFilenamePreviews();
         AutoSaveProjectSafe();
     }
@@ -2138,6 +2244,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(CanRedo));
         OnPropertyChanged(nameof(TimelineSegments));
+        OnPropertyChanged(nameof(SelectedSegmentInTimecode));
+        OnPropertyChanged(nameof(SelectedSegmentOutTimecode));
+        OnPropertyChanged(nameof(SelectedSegmentDurationText));
         RefreshFilenamePreviews();
         AutoSaveProjectSafe();
     }
@@ -2783,6 +2892,46 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
+    [RelayCommand]
+    private async Task ExportMetadataSidecarAsync(string? format)
+    {
+        if (ActiveSource is null || !HasLocalVideoFile || string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
+        {
+            StatusBanner = Loc["Status.ImportVideoFirst"];
+            return;
+        }
+        var fmt = string.IsNullOrWhiteSpace(format) ? "csv" : format.Trim().ToLowerInvariant();
+        if (!TryEnsureOutputDirectory(out var outDir))
+            return;
+
+        IsBusy = true;
+        try
+        {
+            var reviewedPath = await _sidecar.ReviewAndSaveAsync(
+                ActiveSource.FilePath, ActiveSource.WorkspaceDir, ActiveSource.Segments,
+                ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
+            var ext = fmt switch
+            {
+                "edl" => "edl",
+                "xml" or "chapters-xml" => "xml",
+                _ => "csv"
+            };
+            var baseName = Path.GetFileNameWithoutExtension(ActiveSource.FilePath);
+            var dest = Path.Combine(outDir, $"{baseName}.{ext}");
+            using var doc = await _sidecar.ExportMetadataSidecarAsync(
+                ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, dest, fmt);
+            StatusBanner = Loc.F("Status.MetadataExported", Path.GetFileName(dest));
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.MetadataExportFailed"], ex);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     // --- Studio Tools: Internal Dataset Trainer ---
     [RelayCommand]
     private async Task ExportInternalTrainingDatasetAsync()
@@ -2985,6 +3134,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(CanRedo));
         OnPropertyChanged(nameof(TimelineSegments));
+        OnPropertyChanged(nameof(SelectedSegmentInTimecode));
+        OnPropertyChanged(nameof(SelectedSegmentOutTimecode));
+        OnPropertyChanged(nameof(SelectedSegmentDurationText));
         RefreshFilenamePreviews();
         AutoSaveProjectSafe();
     }
