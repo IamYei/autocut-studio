@@ -237,7 +237,8 @@
     <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="BoxShadow" Value="0 1 3 0 #26000000" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSpecularBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
   </Style>
 
   <!-- Floating Top-Bar Segmented Stage Switcher Pill -->
@@ -266,7 +267,8 @@
     <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="BoxShadow" Value="0 1 3 0 #26000000" />
+    <Setter Property="BorderBrush" Value="{DynamicResource BorderSpecularBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
   </Style>
 
   <Style Selector="Button.KindDot">
@@ -315,7 +317,6 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="BoxShadow" Value="0 2 10 0 #383B82F6" />
     <Setter Property="RenderTransformOrigin" Value="50%,50%" />
     <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
