@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -129,7 +131,10 @@ def read_graphics(work: Path, frames: Path, jobs: list[tuple[int, tuple[int, int
             images.append(job)
     cached_reads = len(reads)
     try:
-        new_reads = ocr.read(images, allow_partial=True, timeout=90, prefer_cpu=True)
+        new_reads = ocr.read(
+            images, allow_partial=True, timeout=90,
+            prefer_cpu=(os.environ.get("AUTOCUT_OCR_CPU") == "1"),
+        )
     except (MediaError, OSError, subprocess.CalledProcessError) as exc:
         return reads, len(images), cached_reads, str(exc)
     if new_reads:
@@ -587,14 +592,21 @@ def analyze_inkigayo(
                 for number, lines in reads.items()])
     candidates = []
     emit(progress, "boundaries", "started", total_stages=len(cards), percent=81.0)
-    for number, (card, card_end) in enumerate(cards):
+    contrast = soundtrack - .45 * crowd
+
+    def _find_stage_start(arg: tuple[int, tuple[int, int]]):
+        number, (card, card_end) = arg
         near = (times >= card - 12) & (times <= card + 2)
-        # Find the latest rise in music after speech or applause.
-        contrast = soundtrack - .45 * crowd
         rises = np.flatnonzero(near & (contrast - np.r_[contrast[0], contrast[:-1]] > .29))
         onset = float(times[rises[-1]]) if len(rises) else card - 4
         window = [max(0.0, card - 9), card - .3]
         edge = content_boundary(source, index, *window, min(card - .6, onset - .7))
+        return number, card, card_end, onset, window, edge
+
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(cards)))) as pool:
+        start_results = list(pool.map(_find_stage_start, enumerate(cards)))
+
+    for number, card, card_end, onset, window, edge in start_results:
         title_job, artist_job = stage_jobs[number]
         if artist_job is not None:
             name = " ".join(line["text"] for line in reads.get(title_job, [])).strip()
@@ -678,7 +690,9 @@ def analyze_inkigayo(
     matcher = StudioMatcher(frames)
     intros, intro_warnings = detect_comeback_intros(source, index, work, frames, stages, ocr, matcher, progress)
     warnings.extend(intro_warnings)
-    for number, current in enumerate(stages):
+
+    def _find_stage_end(arg: tuple[int, dict]):
+        number, current = arg
         start = current["title_card"][0]
         following = intros.get(number + 1) or (stages[number + 1] if number + 1 < len(stages) else award)
         if following and following["suggested_start_frame"] is not None:
@@ -707,6 +721,12 @@ def analyze_inkigayo(
         if current["suggested_end_frame"] is None and following and limit - start < 235:
             current["suggested_end_frame"] = following["suggested_start_frame"]
             current["end_evidence"] = "adjacent_boundary"
+        return number, current, window, target
+
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(stages)))) as pool:
+        end_results = list(pool.map(_find_stage_end, enumerate(stages)))
+
+    for number, current, window, target in end_results:
         emit(progress, "boundaries", "running", clip_id=current["id"], edge="end",
              percent=round(82.0 + 14.0 * ((number + 1) / max(1, len(stages))), 1),
              search_seconds=window, audio_seconds=target, frame=current["suggested_end_frame"], stages_examined=number + 1,

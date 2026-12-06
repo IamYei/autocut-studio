@@ -7,11 +7,12 @@ import os
 import tempfile
 from fractions import Fraction
 from pathlib import Path
+from typing import Callable
 
 import av
 
 from .media import FrameIndex, MediaError, audio_encoder, audio_filters, bounded_input, ffmpeg
-from .media import publish_file, select_audio_tracks, source_identity, validate_export
+from .media import publish_file, resolve_hdr_and_bitrate, select_audio_tracks, source_identity
 
 
 PARAMETER_SETS = {32, 33, 34}
@@ -70,8 +71,9 @@ def smart_layout(index: FrameIndex, start: int, end: int) -> tuple[int, int]:
 
 
 def copy_body(media, index: FrameIndex, first: int, limit: int, mux=None) -> int:
-    if "matroska" not in media.format.name.split(","):
-        raise MediaError("HEVC smart rendering requires Matroska input.")
+    formats = set(media.format.name.split(","))
+    if not (formats & {"matroska", "mp4", "mov", "mpegts"}):
+        raise MediaError("HEVC smart rendering requires Matroska, MP4, MOV, or MPEG-TS input.")
     stream = media.streams[index.video["index"]]
     parameter_sets(stream.codec_context.extradata or b"")
     first_pts, limit_pts = index.timestamp(first), index.timestamp(limit)
@@ -120,11 +122,12 @@ def render_edge(source: Path, index: FrameIndex, start: int, end: int, path: Pat
         return
     first, stop = index.timestamp(start), index.timestamp(end)
     profile = "main10" if index.video["pix_fmt"] == "yuv420p10le" else "main"
+    hdr_flags, target_bitrate = resolve_hdr_and_bitrate(index.video)
     ffmpeg(
         "-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld",
         *bounded_input(source, index, start, end, preroll=2), "-map", f"0:{index.video['index']}", "-an",
         "-vf", f"settb={index.time_base},trim=start_pts={first}:end_pts={stop},setpts=PTS-{first}",
-        "-c:v", "hevc_videotoolbox", "-profile:v", profile, "-b:v", "20M", "-bf", "0",
+        "-c:v", "hevc_videotoolbox", "-profile:v", profile, "-b:v", target_bitrate, *hdr_flags, "-bf", "0",
         "-fps_mode:v", "passthrough", "-enc_time_base:v", "filter", str(path),
     )
     with av.open(str(path)) as clip:
@@ -155,6 +158,7 @@ def export_smart(
     source: Path, index: FrameIndex, start: int, end: int, destination: Path, *,
     audio_streams: list[int] | None = None, audio_codec: str = "flac",
     metadata: dict | None = None, chapters: list[dict] | None = None,
+    progress: Callable[[dict], None] | None = None,
 ) -> dict:
     from .media import validate_smart_export
 
@@ -167,6 +171,9 @@ def export_smart(
     tracks = [stream["index"] for stream in select_audio_tracks(index, audio_streams)]
     audio_options = audio_encoder(audio_codec)
     origin = index.timestamp(start)
+    frame_tick = (index.pts[1] - index.pts[0]) if len(index.pts) > 1 else max(
+        1, round(float(1 / Fraction(index.video.get("avg_frame_rate") or "60000/1001") / index.time_base))
+    )
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".autocut-export-", dir=destination.parent) as folder:
         temp = Path(folder)
@@ -180,7 +187,7 @@ def export_smart(
                 packet.pts = pts - origin
                 # Allow decode-order lead across the encoded and open-GOP portions.
                 frame = order - 12
-                packet.dts = (index.timestamp(start + frame) - origin) if frame >= 0 else frame * 17
+                packet.dts = (index.timestamp(start + frame) - origin) if frame >= 0 else frame * frame_tick
                 if packet.dts > packet.pts:
                     raise MediaError("HEVC reordering exceeds the supported decode lead.")
                 packet.time_base = index.time_base
@@ -209,10 +216,13 @@ def export_smart(
                 meta_inputs = ["-i", str(meta_path)]
                 meta_maps = ["-map_metadata", str(meta_idx), "-map_chapters", str(meta_idx)]
 
+        source_origin = float(index.video.get("source_origin") or 0.0)
+        total_dur_sec = max(0.01, index.seconds(end) - index.seconds(start))
         if audio_codec == "copy" and tracks:
-            start_sec = index.seconds(start)
-            dur_sec = max(0.01, index.seconds(end) - start_sec)
-            preroll = min(1.0, start_sec)
+            abs_start_sec = float(index.timestamp(start) * index.time_base)
+            rel_start_sec = max(0.0, abs_start_sec - source_origin)
+            dur_sec = max(0.01, index.seconds(end) - index.seconds(start))
+            preroll = min(1.0, rel_start_sec)
             audio_tmp = temp / "audio.mkv"
             audio_extract_maps: list[str] = []
             audio_out_maps: list[str] = []
@@ -221,7 +231,7 @@ def export_smart(
                 audio_out_maps.extend(("-map", f"1:a:{a_idx}"))
             # Extract trimmed audio with non-negative PTS first so muxing NEVER shifts the frame-accurate video PTS.
             ffmpeg(
-                "-ss", f"{start_sec - preroll:.6f}", "-i", str(source),
+                "-ss", f"{rel_start_sec - preroll:.6f}", "-i", str(source),
                 "-ss", f"{preroll:.6f}", "-t", f"{dur_sec:.6f}",
                 "-vn", *audio_extract_maps, "-c:a", "copy",
                 "-avoid_negative_ts", "make_non_negative", str(audio_tmp),
@@ -233,6 +243,7 @@ def export_smart(
                 "-map", "0:v:0", *audio_out_maps, "-c", "copy",
                 *meta_maps, *mux_flags, "-avoid_negative_ts", "disabled",
                 "-max_muxing_queue_size", "4096", str(result), strict=False,
+                progress=progress, total_seconds=total_dur_sec,
             )
         elif tracks:
             filters, maps = audio_filters(index, start, end, tracks)
@@ -242,6 +253,7 @@ def export_smart(
                 "-filter_complex", ";".join(filters),
                 "-map", "1:v:0", "-c:v", "copy", *maps, *audio_options,
                 *meta_maps, *mux_flags, "-avoid_negative_ts", "disabled", str(result),
+                progress=progress, total_seconds=total_dur_sec,
             )
         else:
             prepare_meta(1)
@@ -249,6 +261,7 @@ def export_smart(
                 "-i", str(video), *meta_inputs,
                 "-map", "0:v:0", "-c:v", "copy", "-an",
                 *meta_maps, *mux_flags, "-avoid_negative_ts", "disabled", str(result),
+                progress=progress, total_seconds=total_dur_sec,
             )
         details = validate_smart_export(result, index, start, end, len(tracks), audio_codec)
         if source_identity(source) != index.media:

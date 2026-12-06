@@ -1,0 +1,13 @@
+{
+  "id": "music-bank",
+  "label": "KBS2 Music Bank",
+  "aliases": ["music bank", "musicbank", "music-bank", "뮤직뱅크", "音乐银行"],
+  "supported_kinds": ["stage", "award", "encore", "mc", "vcr", "ad"],
+  "min_stage_seconds": 45.0,
+  "min_mc_seconds": 12.0,
+  "ocr_regions": {
+    "top_left": [0.025, 0.22, 0.115, 0.45],
+    "lower_third": [0.70, 0.94, 0.05, 0.75]
+  },
+  "watermark_corners": ["top_left", "top_right"]
+}

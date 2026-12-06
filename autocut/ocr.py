@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -72,11 +73,20 @@ class OCR:
         else:
             args = [self.command]
             if self.backend == "apple":
-                self.work.mkdir(parents=True, exist_ok=True)
-                binary = self.work / "vision-ocr"
-                if not binary.exists() or binary.stat().st_mtime_ns < SWIFT_SOURCE.stat().st_mtime_ns:
-                    subprocess.run(["swiftc", "-O", str(SWIFT_SOURCE), "-o", str(binary)], check=True)
-                args = [str(binary.resolve()), "--cpu"] if prefer_cpu else [str(binary.resolve())]
+                cache_root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "autocut" / "bin"
+                digest = _digest(SWIFT_SOURCE).hex()[:16]
+                try:
+                    cache_root.mkdir(parents=True, exist_ok=True)
+                    binary = cache_root / f"vision-ocr-{digest}"
+                except OSError:
+                    self.work.mkdir(parents=True, exist_ok=True)
+                    binary = self.work / "vision-ocr"
+                if not binary.exists():
+                    tmp_bin = binary.with_name(f"{binary.name}.{os.getpid()}.tmp")
+                    subprocess.run(["swiftc", "-O", str(SWIFT_SOURCE), "-o", str(tmp_bin)], check=True)
+                    os.replace(tmp_bin, binary)
+                cpu_mode = prefer_cpu or os.environ.get("AUTOCUT_OCR_CPU") == "1"
+                args = [str(binary.resolve()), "--cpu"] if cpu_mode else [str(binary.resolve())]
             try:
                 output = subprocess.run(
                     args, input="".join(json.dumps(job) + "\n" for job in jobs), text=True,
@@ -109,9 +119,20 @@ class PortableOCR:
             raise MediaError("Portable OCR requires an ONNX Runtime package.") from exc
         settings = ort.SessionOptions()
         settings.intra_op_num_threads = 4
+        available = set(ort.get_available_providers()) if hasattr(ort, "get_available_providers") else {"CPUExecutionProvider"}
+        if os.environ.get("AUTOCUT_OCR_CPU") == "1":
+            providers = ["CPUExecutionProvider"]
+        else:
+            # Prefer GPU providers with FP32 fidelity on Win/Linux; macOS defaults to Apple Vision ANE.
+            preferred = ["DmlExecutionProvider", "CUDAExecutionProvider", "CPUExecutionProvider"]
+            providers = [p for p in preferred if p in available] or ["CPUExecutionProvider"]
         try:
-            self.detection = ort.InferenceSession(str(detection), settings, providers=["CPUExecutionProvider"])
-            self.recognition = ort.InferenceSession(str(recognition), settings, providers=["CPUExecutionProvider"])
+            try:
+                self.detection = ort.InferenceSession(str(detection), settings, providers=providers)
+                self.recognition = ort.InferenceSession(str(recognition), settings, providers=providers)
+            except Exception:
+                self.detection = ort.InferenceSession(str(detection), settings, providers=["CPUExecutionProvider"])
+                self.recognition = ort.InferenceSession(str(recognition), settings, providers=["CPUExecutionProvider"])
             self.characters = [""] + self.recognition.get_modelmeta().custom_metadata_map["character"].splitlines()
             self.characters += [""]  # The exported model has one unused output class.
         except Exception as exc:

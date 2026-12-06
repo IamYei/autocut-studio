@@ -1,0 +1,13 @@
+{
+  "id": "inkigayo",
+  "label": "SBS Inkigayo",
+  "aliases": ["inkigayo", "인기가요", "人气歌谣"],
+  "supported_kinds": ["stage", "mc", "award", "encore", "vcr", "ad"],
+  "min_stage_seconds": 45.0,
+  "min_mc_seconds": 12.0,
+  "ocr_regions": {
+    "top_left": [0.025, 0.22, 0.115, 0.45],
+    "lower_third": [0.68, 0.92, 0.06, 0.72]
+  },
+  "watermark_corners": ["top_left", "top_right"]
+}

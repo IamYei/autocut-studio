@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -94,6 +95,41 @@ def resolve_audio_backend(backend: str) -> str:
     return backend
 
 
+def _swift_binary_path(source_file: Path, fallback_dir: Path, name: str) -> Path:
+    digest = hashlib.sha256(source_file.read_bytes()).hexdigest()[:16]
+    cache_root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "autocut" / "bin"
+    try:
+        cache_root.mkdir(parents=True, exist_ok=True)
+        return cache_root / f"{name}-{digest}"
+    except OSError:
+        fallback_dir.mkdir(parents=True, exist_ok=True)
+        return fallback_dir / name
+
+
+def _cache_rms_from_pcm16(pcm_bytes: bytes, sample_rate: int, source: Path, index: FrameIndex, workspace: Path) -> None:
+    if not index.audio or not pcm_bytes:
+        return
+    track = index.audio[0]
+    path = workspace / "audio-envelope.json"
+    expected = {"version": 1, "source": index.media, "video_start_pts": index.pts[0],
+                "video_time_base": str(index.time_base), "audio_stream": track["index"]}
+    if path.exists():
+        try:
+            if json.loads(path.read_text(encoding="utf-8-sig")).get("settings") == expected:
+                return
+        except (OSError, ValueError):
+            pass
+    samples = np.frombuffer(pcm_bytes[:(len(pcm_bytes) // 2) * 2], dtype="<i2")
+    if sample_rate == 16000:
+        samples = samples[::2]
+    usable = (samples.size // WINDOW_SAMPLES) * WINDOW_SAMPLES
+    if usable <= 0:
+        return
+    windows = samples[:usable].astype(np.float32).reshape(-1, WINDOW_SAMPLES)
+    rms = np.round(np.sqrt(np.mean(windows * windows, axis=1)), 2)
+    write_json(path, {"settings": expected, "rms": rms.tolist()})
+
+
 def classify_sound(source: Path, index: FrameIndex, workspace: Path, *, backend: str = "auto") -> np.ndarray:
     """Classify audio on the video clock before inspecting candidate graphics."""
     if not index.audio:
@@ -103,7 +139,7 @@ def classify_sound(source: Path, index: FrameIndex, workspace: Path, *, backend:
         return classify_portable_sound(source, index, workspace)
     code = Path(__file__).with_name("sound_analysis.swift")
     workspace.mkdir(parents=True, exist_ok=True)
-    binary = workspace / "sound-analysis"
+    binary = _swift_binary_path(code, workspace, "sound-analysis")
     cache = workspace / "sound-analysis.json"
     settings = {"source": index.media, "audio_stream": index.audio[0]["index"],
                 "origin": index.pts[0], "time_base": str(index.time_base),
@@ -112,14 +148,17 @@ def classify_sound(source: Path, index: FrameIndex, workspace: Path, *, backend:
         data = json.loads(cache.read_text(encoding="utf-8-sig"))
         if data.get("settings") == settings:
             return np.asarray(data["windows"], dtype=np.float64)
-    if not binary.exists() or binary.stat().st_mtime_ns < code.stat().st_mtime_ns:
-        subprocess.run(["swiftc", "-O", str(code), "-o", str(binary)], check=True)
+    if not binary.exists():
+        tmp_bin = binary.with_name(f"{binary.name}.{os.getpid()}.tmp")
+        subprocess.run(["swiftc", "-O", str(code), "-o", str(tmp_bin)], check=True)
+        os.replace(tmp_bin, binary)
     origin = float(index.pts[0] * index.time_base)
     with tempfile.TemporaryDirectory(prefix="autocut-audio-") as folder:
         wave = Path(folder) / "track.wav"
         ffmpeg("-copyts", "-i", str(source), "-map", f"0:{settings['audio_stream']}", "-vn",
                "-af", f"asetpts=PTS-({origin:.9f})/TB,aresample=16000:async=1:first_pts=0",
                "-ac", "1", "-c:a", "pcm_s16le", str(wave))
+        _cache_rms_from_pcm16(wave.read_bytes()[44:], 16000, source, index, workspace)
         output = subprocess.check_output([str(binary), str(wave)], text=True, encoding="utf-8")
     windows = []
     for line in output.splitlines():
@@ -158,6 +197,7 @@ def classify_portable_sound(source: Path, index: FrameIndex, workspace: Path) ->
     samples = np.frombuffer(pcm, dtype="<i2")
     if not samples.size:
         raise MediaError("Audio classification requires nonempty audio.")
+    _cache_rms_from_pcm16(pcm, RATE, source, index, workspace)
     centers, scores = classify(samples, model)
     windows = timeline_scores(centers, scores, min(index.duration, len(samples) / RATE))
     if not np.isfinite(windows).all() or source_identity(source) != index.media:

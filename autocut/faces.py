@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -18,27 +19,65 @@ from .face_library import FaceLibrary, FaceLibraryError
 from .media import FrameIndex, MediaError, read_frame_png
 
 
+YUNET_FILENAME = "face_detection_yunet_2023mar.onnx"
+SFACE_FILENAME = "face_recognition_sface_2021dec.onnx"
+SFACE_MATCH_THRESHOLD = 0.36
+
+
+def resolve_face_models(work_dir: Path | None = None) -> Path | None:
+    """Locate YuNet + SFace ONNX model directory across env, workspace, repo, or cache."""
+    candidates: list[Path] = []
+    env_dir = os.environ.get("AUTOCUT_FACE_MODELS")
+    if env_dir:
+        candidates.append(Path(env_dir).expanduser())
+    if work_dir is not None:
+        candidates.append(work_dir / "face-models")
+        candidates.append(work_dir.parent / "face-models")
+    repo_root = Path(__file__).resolve().parents[1]
+    candidates.extend([
+        repo_root / ".autocut-work" / "face-models",
+        repo_root / "programs" / "face-models",
+        Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "autocut" / "face-models",
+    ])
+    for folder in candidates:
+        if (folder / YUNET_FILENAME).is_file() and (folder / SFACE_FILENAME).is_file():
+            return folder
+    return None
+
+
+def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
+    na = float(np.linalg.norm(a))
+    nb = float(np.linalg.norm(b))
+    if na <= 1e-8 or nb <= 1e-8:
+        return 0.0
+    return float(np.dot(a, b) / (na * nb))
+
+
 class FaceModel:
     def __init__(self, models: Path) -> None:
-        detector = models / "face_detection_yunet_2023mar.onnx"
-        recognizer = models / "face_recognition_sface_2021dec.onnx"
+        detector = models / YUNET_FILENAME
+        recognizer = models / SFACE_FILENAME
         hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in (detector, recognizer)]
         self.id = "yunet-sface:" + ":".join(hashes)
-        self.detector = cv2.FaceDetectorYN_create(str(detector), "", (320, 320), 0.9, 0.3, 200)
+        self.detector = cv2.FaceDetectorYN_create(str(detector), "", (320, 320), 0.78, 0.3, 200)
         self.recognizer = cv2.FaceRecognizerSF_create(str(recognizer), "")
 
-    def detect(self, image: np.ndarray) -> list[np.ndarray]:
+    def detect(self, image: np.ndarray, *, min_size: int = 24) -> list[np.ndarray]:
         height, width = image.shape[:2]
         self.detector.setInputSize((width, height))
         _, faces = self.detector.detect(image)
         if faces is None:
             return []
-        eligible = [face for face in faces if min(face[2:4]) >= 40]
+        eligible = [face for face in faces if min(face[2:4]) >= min_size]
         return sorted(eligible, key=lambda face: (face[0], face[1]))
 
     def embed(self, image: np.ndarray, face: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         crop = self.recognizer.alignCrop(image, face)
-        return self.recognizer.feature(crop).ravel(), crop
+        vec = self.recognizer.feature(crop).ravel().astype(np.float32)
+        norm = float(np.linalg.norm(vec))
+        if norm > 1e-8:
+            vec /= norm
+        return vec, crop
 
 
 def indexed_image(source: Path, index: FrameIndex, frame: int) -> np.ndarray:

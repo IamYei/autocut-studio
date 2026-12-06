@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import re
+from difflib import SequenceMatcher
 from pathlib import Path
 from unicodedata import normalize
 from xml.etree import ElementTree as ET
@@ -253,8 +254,56 @@ def parse_setlist_csv(path: Path) -> list[dict]:
     return sorted(rows, key=lambda item: item["order"])
 
 
+def _match_aliases(text: str | None) -> list[str]:
+    if not text:
+        return []
+    parts = [text]
+    for group in re.findall(r"\(([^)]+)\)", text):
+        parts.append(group)
+    stripped = re.sub(r"\([^)]*\)", " ", text)
+    if stripped.strip():
+        parts.append(stripped)
+    seen: list[str] = []
+    for part in parts:
+        norm = normalize_match_text(part)
+        if norm and norm not in seen:
+            seen.append(norm)
+    return seen
+
+
+def _fold_ocr_lookalikes(token: str) -> str:
+    return (
+        token.replace("0", "o")
+        .replace("1", "i")
+        .replace("!", "i")
+        .replace("@", "a")
+        .replace("rn", "m")
+    )
+
+
+def _fuzzy_match_score(a_raw: str | None, b_raw: str | None) -> float:
+    aliases_a = _match_aliases(a_raw)
+    aliases_b = _match_aliases(b_raw)
+    if not aliases_a or not aliases_b:
+        return 0.0
+    best = 0.0
+    for a in aliases_a:
+        fa = _fold_ocr_lookalikes(a)
+        for b in aliases_b:
+            fb = _fold_ocr_lookalikes(b)
+            if a == b or fa == fb:
+                return 1.0
+            if a in b or b in a or fa in fb or fb in fa:
+                ratio = min(len(a), len(b)) / max(len(a), len(b))
+                best = max(best, max(0.86, ratio))
+            sim = SequenceMatcher(None, fa, fb).ratio()
+            if sim >= 0.72:
+                best = max(best, sim)
+    return best
+
+
 def reconcile_setlist(setlist: list[dict], segments: list[dict]) -> dict:
-    """Compare an imported setlist against detected/reviewed segments."""
+    """Compare an imported setlist against detected/reviewed segments with fuzzy/alias matching."""
     stage_like = [
         seg for seg in segments
         if seg.get("kind") in {"stage", "encore", "award", "special", "collab"}
@@ -265,20 +314,18 @@ def reconcile_setlist(setlist: list[dict], segments: list[dict]) -> dict:
     duplicates = []
 
     for entry in setlist:
-        target_artist = normalize_match_text(entry.get("artist"))
-        target_title = normalize_match_text(entry.get("title"))
         hits = []
         for seg in stage_like:
-            seg_artist = normalize_match_text(seg.get("artist"))
-            seg_title = normalize_match_text(seg.get("filename_label") or seg.get("title"))
-            score = 0.0
-            if target_title and seg_title and (target_title in seg_title or seg_title in target_title):
-                score += 0.6
-            if target_artist and seg_artist and (target_artist in seg_artist or seg_artist in target_artist):
-                score += 0.4
-            elif target_artist and seg_title and target_artist in seg_title:
-                score += 0.3
-            if score >= 0.4:
+            t_score = _fuzzy_match_score(
+                entry.get("title"), seg.get("filename_label") or seg.get("title"),
+            )
+            a_score = _fuzzy_match_score(entry.get("artist"), seg.get("artist"))
+            if not a_score and entry.get("artist"):
+                a_score = 0.75 * _fuzzy_match_score(
+                    entry.get("artist"), seg.get("filename_label") or seg.get("title"),
+                )
+            score = 0.6 * t_score + 0.4 * a_score
+            if score >= 0.42 or (t_score >= 0.85 and not entry.get("artist")) or (a_score >= 0.85 and not entry.get("title")):
                 hits.append((score, seg))
         hits.sort(key=lambda item: (-item[0], item[1].get("start_frame", 0)))
         if not hits:

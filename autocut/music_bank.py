@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 from itertools import groupby
 from pathlib import Path
@@ -13,6 +14,7 @@ import numpy as np
 from PIL import Image
 
 from .audio import quiet_db, read_envelope, transcribe_window
+from .boundary import dissolve_strength
 from .media import FrameIndex, MediaError, active_hardware_decoder_label, bounded_input, ffmpeg
 from .media import hardware_accel_input_args, source_identity, write_json
 from .ocr import OCR
@@ -297,28 +299,6 @@ def visible_names(halves: dict, start: int, stop: int, full_title: str) -> dict:
     return {"artist": artist, "filename_label": song}
 
 
-def dissolve_strength(frames: np.ndarray, span: int) -> np.ndarray:
-    """Measure consistent pixel displacement through four successive blend intervals."""
-    scores = np.zeros(len(frames), dtype=np.float32)
-    if len(frames) <= 4 * span:
-        return scores
-    count = len(frames) - 4 * span
-    pixels = frames.reshape(len(frames), -1).astype(np.float32)
-    steps = [
-        pixels[offset + span:offset + span + count] - pixels[offset:offset + count]
-        for offset in range(0, 4 * span, span)
-    ]
-    lengths = [np.linalg.norm(step, axis=1) for step in steps]
-    agreement = np.minimum.reduce([
-        np.einsum("ij,ij->i", first, second) / (a * b + 1e-6)
-        for first, second, a, b in zip(steps, steps[1:], lengths, lengths[1:])
-    ])
-    scores[2 * span:2 * span + count] = (
-        np.maximum(0, agreement) * np.minimum.reduce(lengths) / np.sqrt(pixels.shape[1])
-    )
-    return scores
-
-
 def hardware_scene_scan(index: FrameIndex) -> bool:
     return (
         os.sys.platform == "darwin" and index.video.get("height", 0) >= 1440
@@ -355,6 +335,16 @@ def source_frames(
             ])
         except subprocess.CalledProcessError:
             pass
+    if len(content) != expected_bytes:
+        hw_args = hardware_accel_input_args(index.video)
+        if hw_args:
+            try:
+                content = subprocess.check_output([
+                    *prefix, *hw_args, *bounded_input(source, index, start, end),
+                    *mapping, f"{trim},scale=96:54", *output,
+                ])
+            except subprocess.CalledProcessError:
+                content = b""
     if len(content) != expected_bytes:
         content = subprocess.check_output([
             *prefix, *bounded_input(source, index, start, end), *mapping, f"{trim},scale=96:54", *output,
@@ -700,7 +690,9 @@ def analyze_music_bank(
     studio = MusicBankStudioMatcher()
     candidates = []
     emit(progress, "boundaries", "started", total_stages=len(cards), percent=79.0)
-    for number, (start, stop) in enumerate(cards, 1):
+
+    def _gather_stage_edges(arg: tuple[int, tuple[int, int]]):
+        number, (start, stop) = arg
         texts = Counter(
             " ".join(line["text"] for line in reads.get(sec, []))
             for sec in range(start + 1, stop, 2) if reads.get(sec)
@@ -719,7 +711,6 @@ def analyze_music_bank(
         next_title = cards[number][0] if number < len(cards) else round(index.duration)
         persistent = persistent_title(title_graphics, stop, min(next_title, start + 720))
         last_title = persistent[-1] if persistent else None
-        chosen_start = choose_start(changes, start, candidates[-1] if candidates else None)
         end_search = [last_title + 2, min(next_title, index.duration, last_title + 27)] if last_title else None
         endings = ranked_changes(source, index, *end_search, count=16) if end_search else []
         for edge in endings:
@@ -728,6 +719,13 @@ def analyze_music_bank(
             edge["sustained_change"] = sustained_change(palettes, edge["seconds"])
             edge["studio_scene_score"] = studio_scene_score(palettes, edge["seconds"])
             edge["studio_match_score"] = studio.arrival_score(frames, edge["seconds"])
+        return number, start, stop, texts, title, search_first, search_last, changes, last_title, end_search, endings
+
+    with ThreadPoolExecutor(max_workers=min(4, max(1, len(cards)))) as pool:
+        gathered = list(pool.map(_gather_stage_edges, enumerate(cards, 1)))
+
+    for number, start, stop, texts, title, search_first, search_last, changes, last_title, end_search, endings in gathered:
+        chosen_start = choose_start(changes, start, candidates[-1] if candidates else None)
         chosen_end = choose_end(endings, last_title) if endings else None
         near_source_end = number == len(cards) and bool(
             end_search and index.duration - end_search[1] < 1

@@ -1,0 +1,13 @@
+{
+  "id": "music-core",
+  "label": "MBC Show! Music Core",
+  "aliases": ["music core", "musiccore", "음악중심", "쇼음악중심", "음중", "音乐中心"],
+  "supported_kinds": ["stage", "mc", "interview", "award", "encore", "vcr", "ad"],
+  "min_stage_seconds": 40.0,
+  "min_mc_seconds": 12.0,
+  "ocr_regions": {
+    "top_left": [0.025, 0.22, 0.125, 0.48],
+    "lower_third": [0.68, 0.92, 0.06, 0.72]
+  },
+  "watermark_corners": ["top_left", "top_right"]
+}

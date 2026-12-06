@@ -109,6 +109,11 @@ def parser() -> argparse.ArgumentParser:
             action.add_argument("--collage", action="store_true", help="Auto-generate thumbnail collage per exported clip")
             action.add_argument("--collage-grid", default="4x4")
             action.add_argument("--collage-theme", choices=tuple(COLLAGE_THEMES), default="studio-dark")
+    for name in ("export", "merge-export"):
+        actions.choices[name].add_argument("--progress-jsonl", type=Path, help="Write live events to a new JSON Lines file")
+    for name in ("cut", "export", "merge-export", "auto"):
+        actions.choices[name].add_argument("--verify-decode", action="store_true",
+                                           help="Force full pixel-by-pixel decode validation after export")
     for name in ("cut", "plan", "export", "merge-export", "auto"):
         action = actions.choices[name]
         action.add_argument("--audio-codec", choices=AUDIO_CODECS, default="flac")
@@ -189,10 +194,11 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
             json.loads(args.manifest.read_text(encoding="utf-8-sig")), args.clip, args.directory,
         )
     audio_streams = [] if args.no_audio else args.audio_stream
+    verify_decode = bool(getattr(args, "verify_decode", False))
     if args.action == "cut":
         return backend.cut(
             args.start_frame, args.end_frame, args.destination, codec=args.codec, audio_streams=audio_streams,
-            audio_codec=args.audio_codec,
+            audio_codec=args.audio_codec, verify_decode=verify_decode,
         )
     options = {
         "kinds": args.kind, "audio_streams": audio_streams, "audio_codec": args.audio_codec,
@@ -207,6 +213,7 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
             audio_backend=args.audio_backend, ocr_backend=args.ocr_backend, merge_references=args.merge_references,
             program_preset=args.program_preset, generate_collages=args.collage,
             collage_grid=args.collage_grid, collage_theme=args.collage_theme,
+            verify_decode=verify_decode,
         )
     manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
     if args.action == "plan":
@@ -218,13 +225,15 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
             manifest, args.directory, clip_ids=args.clip, kinds=args.kind, label=args.label,
             codec=args.codec, audio_streams=audio_streams, audio_codec=args.audio_codec,
             filename_template=options["filename_template"], release_tag=options["release_tag"],
-            date=options["date"], container=options["container"],
+            date=options["date"], container=options["container"], events=events,
             generate_collages=args.collage, collage_grid=args.collage_grid, collage_theme=args.collage_theme,
+            verify_decode=verify_decode,
         )
     return backend.export(
         manifest, args.directory, **options, clip_ids=args.clip, codec=args.codec, unit=args.unit,
-        progress=report_progress, generate_collages=args.collage,
+        progress=report_progress, events=events, generate_collages=args.collage,
         collage_grid=args.collage_grid, collage_theme=args.collage_theme,
+        verify_decode=verify_decode,
     )
 
 

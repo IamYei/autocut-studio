@@ -1,0 +1,13 @@
+{
+  "id": "the-show",
+  "label": "SBS M The Show",
+  "aliases": ["the show", "theshow", "더쇼"],
+  "supported_kinds": ["stage", "mc", "interview", "award", "encore", "vcr", "ad"],
+  "min_stage_seconds": 40.0,
+  "min_mc_seconds": 12.0,
+  "ocr_regions": {
+    "top_left": [0.025, 0.22, 0.115, 0.46],
+    "lower_third": [0.68, 0.92, 0.06, 0.74]
+  },
+  "watermark_corners": ["top_left", "top_right"]
+}

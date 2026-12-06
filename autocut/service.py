@@ -104,7 +104,6 @@ class LocalBackend:
         music_bank = program_preset == "music-bank" or (
             program_preset == "auto" and not inkigayo and (
                 "뮤직뱅크" in name or "music bank" in name or "musicbank" in name or "music-bank" in name
-                or self.index.video.get("codec_name") == "mpeg2video"
             )
         )
         use_universal = program_preset not in {"auto", "inkigayo", "music-bank"} or (
@@ -118,9 +117,14 @@ class LocalBackend:
             detector = "inkigayo" if inkigayo else "music-bank"
         if performance_references and not merge_references:
             detector = "audio-reference"
+        probe_video = self.probe["video"]
+        accel_label = active_hardware_decoder_label(probe_video)
+        emit(events, "analysis", "started", detector=detector, program_preset=program_preset,
+             duration_seconds=self.probe["duration"], frame_count=self.probe["frame_count"],
+             merge_references=merge_references, percent=5.0, accel=accel_label)
         self.ensure_index(progress=events)
         accel_label = active_hardware_decoder_label(self.index.video)
-        emit(events, "analysis", "started", detector=detector, program_preset=program_preset,
+        emit(events, "analysis", "running", detector=detector, program_preset=program_preset,
              duration_seconds=self.index.duration, frame_count=len(self.index.pts),
              merge_references=merge_references, percent=15.0, accel=accel_label)
         references = None
@@ -274,7 +278,8 @@ class LocalBackend:
                     "id": candidate["id"], "kind": candidate["kind"],
                     "title": candidate.get("title"), "state": "needs_review",
                     **{key: candidate[key] for key in ("artist", "filename_label", "start_note", "end_note",
-                                                       "source_ends_during_clip", "chapters",
+                                                       "source_ends_during_clip", "chapters", "evidence",
+                                                       "pad_before_seconds", "pad_after_seconds",
                                                        "related_stage_id", "performance_reference_id")
                        if key in candidate},
                     "end_search_near_source_end": candidate.get("end_search_near_source_end", False),
@@ -354,6 +359,8 @@ class LocalBackend:
         self, start: int, end: int, destination: Path, *, codec: str = "ffv1",
         audio_streams: list[int] | None = None, audio_codec: str = "flac",
         metadata: dict | None = None, chapters: list[dict] | None = None,
+        progress: Callable[[dict], None] | None = None,
+        verify_decode: bool = False,
     ) -> dict:
         if codec == "stream-copy":
             return export_stream_copy(
@@ -374,12 +381,14 @@ class LocalBackend:
                 return export_smart(
                     self.source, self.index, start, end, destination, audio_streams=audio_streams,
                     audio_codec=audio_codec, metadata=metadata, chapters=chapters,
+                    progress=progress,
                 )
             except MediaError as exc:
                 reason = str(exc)
                 if not any(tok in reason for tok in (
                     "no complete HEVC GOP", "requires progressive HEVC", "Matroska input",
-                    "missing parameter sets", "four-byte NAL lengths",
+                    "Matroska, MP4, MOV, or MPEG-TS", "missing parameter sets",
+                    "four-byte NAL lengths", "in-band parameter sets",
                 )):
                     raise
                 field_order = self.index.video.get("field_order", "unknown")
@@ -393,11 +402,12 @@ class LocalBackend:
                 return export_exact(
                     self.source, self.index, start, end, destination, codec=fallback,
                     audio_streams=audio_streams, audio_codec=audio_codec,
-                    metadata=metadata, chapters=chapters,
+                    metadata=metadata, chapters=chapters, progress=progress, verify_decode=verify_decode,
                 )
         return export_exact(
             self.source, self.index, start, end, destination, codec=codec, audio_streams=audio_streams,
             audio_codec=audio_codec, metadata=metadata, chapters=chapters,
+            progress=progress, verify_decode=verify_decode,
         )
 
     def waveform(self, *, bins: int = 1200) -> dict:
@@ -576,7 +586,12 @@ class LocalBackend:
             if destination.name.casefold() in names:
                 raise MediaError("Multiple segments would have the same output path.")
             names.add(destination.name.casefold())
-            start, end = segment["start_frame"], segment["end_frame"]
+            raw_start, raw_end = segment["start_frame"], segment["end_frame"]
+            pad_before = max(0.0, float(segment.get("pad_before_seconds") or 0.0))
+            pad_after = max(0.0, float(segment.get("pad_after_seconds") or 0.0))
+            start = max(0, self.index.frame_at(max(0.0, self.index.seconds(raw_start) - pad_before))) if pad_before > 0 else raw_start
+            end = min(len(self.index.pts), self.index.frame_at(min(self.index.duration, self.index.seconds(raw_end) + pad_after))) if pad_after > 0 else raw_end
+            end = min(len(self.index.pts), max(start + 1, end))
             spans = [("encode", start, end)]
             extra_job_fields: dict = {}
             video_codec = "hevc" if codec == "hevc-videotoolbox" else codec
@@ -603,7 +618,8 @@ class LocalBackend:
                          ("encode", body_stop, end)]
                 video_codec = "mpeg2video" if codec == "mpeg2-smart" else "hevc"
             jobs.append({
-                **segment, **extra_job_fields, "output": str(destination.resolve()), "codec": codec,
+                **segment, **self.index.span(start, end), **extra_job_fields,
+                "output": str(destination.resolve()), "codec": codec,
                 "video_codec": video_codec, "video_stream": self.index.video["index"],
                 "video_ranges": [
                     {"action": action, **self.index.span(first, stop)}
@@ -629,6 +645,7 @@ class LocalBackend:
         audio_backend: str = "auto", ocr_backend: str = "auto", merge_references: bool = False,
         program_preset: str = "auto", generate_collages: bool = False,
         collage_grid: str = "4x4", collage_theme: str = "studio-dark", container: str = "auto",
+        verify_decode: bool = False,
     ) -> dict:
         if unit not in ("segment", "chapter"):
             raise MediaError(f"Unsupported export unit: {unit}")
@@ -679,6 +696,7 @@ class LocalBackend:
         outputs = self._export_jobs(
             jobs, audio_codec=audio_codec, progress=progress, failures=failures, events=events,
             generate_collages=generate_collages, collage_grid=collage_grid, collage_theme=collage_theme,
+            verify_decode=verify_decode,
         )
         export_seconds = round(perf_counter() - started, 3)
         emit(events, "export", "finished", elapsed_seconds=export_seconds, outputs=len(outputs), failures=len(failures))
@@ -705,8 +723,9 @@ class LocalBackend:
         filename_template: str | None = None, release_tag: str | None = None,
         date: str | None = None,
         progress: Callable[[dict], None] | None = None,
+        events: Progress | None = None,
         generate_collages: bool = False, collage_grid: str = "4x4", collage_theme: str = "studio-dark",
-        container: str = "auto",
+        container: str = "auto", verify_decode: bool = False,
     ) -> dict:
         plan = self.plan(
             timeline, directory, kinds=kinds, clip_ids=clip_ids, codec=codec,
@@ -716,8 +735,9 @@ class LocalBackend:
         return {
             "schema": "autocut.exports.v1",
             "outputs": self._export_jobs(
-                plan["jobs"], audio_codec=audio_codec, progress=progress,
+                plan["jobs"], audio_codec=audio_codec, progress=progress, events=events,
                 generate_collages=generate_collages, collage_grid=collage_grid, collage_theme=collage_theme,
+                verify_decode=verify_decode, emit_ffmpeg_progress=True,
             ),
         }
 
@@ -725,8 +745,10 @@ class LocalBackend:
         self, jobs: list[dict], *, audio_codec: str, progress: Callable[[dict], None] | None,
         failures: list[dict] | None = None, events: Progress | None = None,
         generate_collages: bool = False, collage_grid: str = "4x4", collage_theme: str = "studio-dark",
+        verify_decode: bool = False, emit_ffmpeg_progress: bool = False,
     ) -> list[dict]:
         outputs = []
+        total_jobs = max(1, len(jobs))
         for number, segment in enumerate(jobs, 1):
             details = {key: segment[key] for key in ("kind", "output", "start_frame", "end_frame")}
             emit(events, "export_clip", "started", clip_id=segment["id"], job=number, **details)
@@ -736,12 +758,26 @@ class LocalBackend:
                 has_meta = any(
                     segment.get(k) for k in ("artist", "title", "award", "event", "notes", "roles", "custom_metadata")
                 )
+
+                def _emit_ffmpeg_progress(info: dict, _cid: str = segment["id"], _num: int = number) -> None:
+                    clip_pct = float(info.get("percent") or 0.0)
+                    overall_pct = round(100.0 * ((_num - 1) + clip_pct / 100.0) / total_jobs, 1)
+                    emit(
+                        events, "export_progress", "running",
+                        clip_id=_cid, job=_num, total_jobs=total_jobs,
+                        percent=overall_pct, clip_percent=clip_pct,
+                        speed=info.get("speed") or "", eta_seconds=info.get("eta_seconds"),
+                        frame=info.get("frame"),
+                    )
+
                 item = self.cut(
                     segment["start_frame"], segment["end_frame"], Path(segment["output"]), codec=segment["codec"],
                     audio_streams=[track["source_stream"] for track in segment["audio_tracks"]],
                     audio_codec=audio_codec,
                     metadata=segment if has_meta else None,
                     chapters=segment.get("chapters"),
+                    progress=_emit_ffmpeg_progress if (events is not None and emit_ffmpeg_progress) else None,
+                    verify_decode=verify_decode,
                 )
             except (MediaError, OSError, subprocess.CalledProcessError) as exc:
                 if failures is None:
@@ -787,7 +823,9 @@ class LocalBackend:
         audio_streams: list[int] | None = None, audio_codec: str = "copy",
         filename_template: str | None = None, release_tag: str | None = None,
         date: str | None = None, container: str = "auto",
+        events: Progress | None = None,
         generate_collages: bool = False, collage_grid: str = "4x4", collage_theme: str = "studio-dark",
+        verify_decode: bool = False,
     ) -> dict:
         """Cut multiple non-contiguous segments and concatenate them losslessly into one file with chapters."""
         validated = self._validated_timeline(timeline)
@@ -850,13 +888,54 @@ class LocalBackend:
             chapters: list[dict] = []
             cursor_sec = 0.0
             total_frames = 0
-            for idx, seg in enumerate(candidates, 1):
+            effective_codec = codec
+            resolved_spans: list[tuple[dict, int, int]] = []
+            for seg in candidates:
+                pad_b = max(0.0, float(seg.get("pad_before_seconds") or 0.0))
+                pad_a = max(0.0, float(seg.get("pad_after_seconds") or 0.0))
+                sf = max(0, self.index.frame_at(max(0.0, self.index.seconds(seg["start_frame"]) - pad_b))) if pad_b > 0 else seg["start_frame"]
+                ef = min(len(self.index.pts), self.index.frame_at(min(self.index.duration, self.index.seconds(seg["end_frame"]) + pad_a))) if pad_a > 0 else seg["end_frame"]
+                ef = min(len(self.index.pts), max(sf + 1, ef))
+                resolved_spans.append((seg, sf, ef))
+            if effective_codec == "hevc-smart":
+                from .hevc import preview_smart_range
+
+                for _, sf, ef in resolved_spans:
+                    try:
+                        preview_smart_range(self.source, self.index, sf, ef)
+                    except MediaError:
+                        field_order = self.index.video.get("field_order", "unknown")
+                        interlaced = field_order in {"tt", "bb", "tb", "bt"}
+                        vt_ok = (
+                            sys.platform == "darwin"
+                            and not interlaced
+                            and self.index.video.get("pix_fmt") in {"yuv420p", "yuv420p10le"}
+                        )
+                        effective_codec = "hevc-videotoolbox" if vt_ok else "h264"
+                        break
+
+            total_parts = max(1, len(resolved_spans))
+            for idx, (seg, sf, ef) in enumerate(resolved_spans, 1):
                 part_path = temp / f"part-{idx:03d}{part_ext}"
+
+                def _emit_part_progress(info: dict, _idx: int = idx, _cid: str = seg["id"]) -> None:
+                    p_pct = float(info.get("percent") or 0.0)
+                    overall = round(100.0 * ((_idx - 1) + p_pct / 100.0) / total_parts, 1)
+                    emit(
+                        events, "export_progress", "running",
+                        clip_id=_cid, job=_idx, total_jobs=total_parts,
+                        percent=overall, clip_percent=p_pct,
+                        speed=info.get("speed") or "", eta_seconds=info.get("eta_seconds"),
+                        frame=info.get("frame"),
+                    )
+
                 item_res = self.cut(
-                    seg["start_frame"], seg["end_frame"], part_path,
-                    codec=codec, audio_streams=audio_ids, audio_codec=audio_codec,
+                    sf, ef, part_path,
+                    codec=effective_codec, audio_streams=audio_ids, audio_codec=audio_codec,
+                    progress=_emit_part_progress if events is not None else None,
+                    verify_decode=verify_decode,
                 )
-                total_frames += int(item_res.get("decoded_frames") or (seg["end_frame"] - seg["start_frame"]))
+                total_frames += int(item_res.get("decoded_frames") or (ef - sf))
                 probed = ffprobe("-show_format", str(part_path))
                 part_dur = float(probed.get("format", {}).get("duration") or max(0.01, seg["end_seconds"] - seg["start_seconds"]))
                 ch_title = seg.get("title") or seg.get("artist") or seg["id"]
