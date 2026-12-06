@@ -179,8 +179,25 @@ def probe_hardware_encoders() -> frozenset[str]:
     return frozenset(found)
 
 
+@lru_cache(maxsize=16)
+def _can_use_encoder(encoder: str) -> bool:
+    """Verify hardware encoder actually initializes on this host (not merely compiled into ffmpeg)."""
+    try:
+        proc = subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-v", "error", "-nostdin",
+                "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.04",
+                "-frames:v", "1", "-pix_fmt", "yuv420p", "-c:v", encoder, "-f", "null", "-",
+            ],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def select_best_hardware_encoder(family: str) -> str | None:
-    """Return best platform hardware encoder for 'h264' or 'hevc', or None."""
+    """Return best platform hardware encoder verified working on this host for 'h264' or 'hevc', or None."""
     avail = probe_hardware_encoders()
     order = (
         ("hevc_videotoolbox", "hevc_nvenc", "hevc_qsv", "hevc_amf")
@@ -190,7 +207,7 @@ def select_best_hardware_encoder(family: str) -> str | None:
     if sys.platform != "darwin":
         order = tuple(c for c in order if not c.endswith("_videotoolbox"))
     for name in order:
-        if name in avail:
+        if name in avail and _can_use_encoder(name):
             return name
     return None
 
