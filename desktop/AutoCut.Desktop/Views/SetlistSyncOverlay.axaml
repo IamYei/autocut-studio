@@ -1,0 +1,72 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:AutoCut.Desktop.ViewModels"
+             xmlns:models="using:AutoCut.Core.Models"
+             mc:Ignorable="d"
+             x:Class="AutoCut.Desktop.Views.SetlistSyncOverlay"
+             x:DataType="vm:MainWindowViewModel">
+
+  <Border Classes="StudioCard" Width="740" MaxHeight="610" Padding="20"
+          VerticalAlignment="Center" HorizontalAlignment="Center">
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
+      <!-- Header -->
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <PathIcon Data="{StaticResource IconSetlist}" Width="16" Height="16" Foreground="{DynamicResource AccentEmeraldBrush}" />
+          <TextBlock Text="{Binding Loc[Setlist.Title]}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center"
+                  IsVisible="{Binding SetlistSummaryText, Converter={StaticResource StringNotEmpty}}">
+            <TextBlock Text="{Binding SetlistSummaryText}" FontSize="10.5" Foreground="{DynamicResource AccentEmeraldBrush}" />
+          </Border>
+        </StackPanel>
+        <Button Grid.Column="1" Classes="StudioTool" Click="OnLoadSetlistFileClick" Content="{Binding Loc[Setlist.ImportFile]}" />
+        <Button Grid.Column="2" Classes="IconBtn" Command="{Binding CloseSetlistCommand}" ToolTip.Tip="{Binding Loc[Common.Close]}">
+          <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
+        </Button>
+      </Grid>
+
+      <!-- Paste Setlist Input -->
+      <TextBlock Grid.Row="1" Text="{Binding Loc[Setlist.PasteHint]}" Classes="MutedCaption" />
+      <TextBox Grid.Row="2" Text="{Binding SetlistInputText}" Watermark="{Binding Loc[Setlist.InputWatermark]}"
+               AcceptsReturn="True" Height="125" TextWrapping="Wrap" />
+
+      <!-- Fuzzy Match Diff Preview -->
+      <Border Grid.Row="3" Background="{DynamicResource BgTrackBrush}" CornerRadius="8" Padding="10" MinHeight="180">
+        <ScrollViewer MaxHeight="260">
+          <ItemsControl ItemsSource="{Binding SetlistPreviewItems}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="models:SetlistMatchPreviewItem">
+                <Border Background="{DynamicResource BgSurfaceBrush}" CornerRadius="6" Padding="10,7" Margin="0,0,0,5">
+                  <Grid ColumnDefinitions="32,*,Auto,Auto" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0" Text="{Binding Order}" Classes="MonoTimecode" FontSize="11"
+                               Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="2">
+                      <TextBlock Text="{Binding DisplayTrack}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding CurrentSegmentTitle}" Classes="MutedCaption" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Border Grid.Column="2" CornerRadius="4" Padding="6,2" VerticalAlignment="Center"
+                            Background="{DynamicResource BgElevatedBrush}">
+                      <TextBlock Text="{Binding ScoreText}" Classes="MonoTimecode" FontSize="10.5" />
+                    </Border>
+                    <Border Grid.Column="3" Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center"
+                            Background="{DynamicResource AccentEmeraldBrush}" IsVisible="{Binding IsMatched}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+
+      <!-- Footer -->
+      <Grid Grid.Row="4" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <Button Grid.Column="1" Classes="StudioTool" Command="{Binding PreviewSetlistSyncCommand}"
+                IsEnabled="{Binding !IsSetlistBusy}" Content="{Binding Loc[Setlist.PreviewBtn]}" />
+        <Button Grid.Column="2" Classes="PrimaryCta" Command="{Binding ApplySetlistMatchesCommand}"
+                IsEnabled="{Binding !IsSetlistBusy}" Content="{Binding Loc[Setlist.ApplyBtn]}" />
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

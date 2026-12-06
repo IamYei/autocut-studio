@@ -360,6 +360,24 @@
           </Grid>
         </Border>
       </Border>
+
+      <!-- MODAL: X-RAY INSPECTOR -->
+      <Border x:Name="XRayBackdrop" IsVisible="{Binding ShowXRayOverlay}" Background="#A0000000" ZIndex="64"
+              PointerPressed="OnOverlayBackdropPointerPressed">
+        <views:XRayInspectorOverlay />
+      </Border>
+
+      <!-- MODAL: FACE LIBRARY STUDIO -->
+      <Border x:Name="FaceLibraryBackdrop" IsVisible="{Binding ShowFaceLibraryOverlay}" Background="#A0000000" ZIndex="65"
+              PointerPressed="OnOverlayBackdropPointerPressed">
+        <views:FaceLibraryOverlay />
+      </Border>
+
+      <!-- MODAL: SETLIST RECONCILIATION -->
+      <Border x:Name="SetlistBackdrop" IsVisible="{Binding ShowSetlistOverlay}" Background="#A0000000" ZIndex="66"
+              PointerPressed="OnOverlayBackdropPointerPressed">
+        <views:SetlistSyncOverlay />
+      </Border>
     </Grid>
 
     <!-- SLIM 26px PRO STUDIO STATUS FOOTER -->

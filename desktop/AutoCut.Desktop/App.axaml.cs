@@ -88,13 +88,34 @@ public partial class App : Application
                                 await Task.Delay(90);
                             }
 
-                            // 4. Verify Light Mode rendering + audio copy default across Cut & OutputSetup
-                            vm.ToggleThemeCommand.Execute(null);
-                            vm.CurrentStage = WorkspaceStage.Cut;
-                            await Task.Delay(90);
-                            vm.CurrentStage = WorkspaceStage.OutputSetup;
-                            await Task.Delay(90);
-                            vm.ToggleThemeCommand.Execute(null);
+                            // 4. Verify Light Mode & Dark Mode Pro Overlays (Settings, X-Ray, Face Library, Setlist)
+                            vm.SetlistInputText = "1, IVE, HEYA, stage";
+                            foreach (var isLightRun in new[] { false, true })
+                            {
+                                if (isLightRun)
+                                    vm.ToggleThemeCommand.Execute(null);
+
+                                vm.CurrentStage = WorkspaceStage.Cut;
+                                await Task.Delay(70);
+                                vm.ShowSettingsOverlay = true;
+                                await Task.Delay(70);
+                                vm.ShowSettingsOverlay = false;
+
+                                vm.OpenXRayCommand.Execute(null);
+                                await Task.Delay(70);
+                                vm.CloseXRayCommand.Execute(null);
+
+                                vm.ShowFaceLibraryOverlay = true;
+                                await Task.Delay(70);
+                                vm.CloseFaceLibraryCommand.Execute(null);
+
+                                vm.ShowSetlistOverlay = true;
+                                await Task.Delay(70);
+                                vm.CloseSetlistCommand.Execute(null);
+
+                                vm.CurrentStage = WorkspaceStage.OutputSetup;
+                                await Task.Delay(70);
+                            }
                             if (!string.Equals(vm.SelectedAudioCodec, "copy", StringComparison.OrdinalIgnoreCase))
                                 throw new InvalidOperationException($"Expected default audio codec 'copy', got '{vm.SelectedAudioCodec}'.");
 

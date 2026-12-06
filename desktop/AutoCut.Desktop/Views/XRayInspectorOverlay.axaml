@@ -1,0 +1,136 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:AutoCut.Desktop.ViewModels"
+             xmlns:controls="using:AutoCut.Desktop.Controls"
+             mc:Ignorable="d"
+             x:Class="AutoCut.Desktop.Views.XRayInspectorOverlay"
+             x:DataType="vm:MainWindowViewModel">
+
+  <Border Classes="StudioCard" Width="760" MaxHeight="620" Padding="20"
+          VerticalAlignment="Center" HorizontalAlignment="Center">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="12">
+      <!-- Header -->
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <PathIcon Data="{StaticResource IconXRay}" Width="16" Height="16" Foreground="{DynamicResource AccentVioletBrush}" />
+          <TextBlock Text="{Binding Loc[XRay.Title]}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+            <TextBlock Text="{Binding XRaySummaryText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" Classes="MonoTimecode" />
+          </Border>
+        </StackPanel>
+        <Button Grid.Column="1" Classes="StudioTool" Command="{Binding LoadXRayCommand}" Content="{Binding Loc[XRay.Refresh]}" />
+        <Button Grid.Column="2" Classes="IconBtn" Command="{Binding CloseXRayCommand}" ToolTip.Tip="{Binding Loc[Common.Close]}">
+          <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
+        </Button>
+      </Grid>
+
+      <!-- Multi-Modal Telemetry Strip -->
+      <StackPanel Grid.Row="1" Spacing="5">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="{Binding Loc[XRay.TelemetryHint]}" Classes="MutedCaption" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Border Width="8" Height="8" CornerRadius="2" Background="#10B981" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Loc[XRay.LegendMusic]}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Border Width="8" Height="8" CornerRadius="2" Background="#F59E0B" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Loc[XRay.LegendSpeech]}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Border Width="8" Height="8" CornerRadius="2" Background="#EF4444" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Loc[XRay.LegendWatermark]}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Border Width="8" Height="8" CornerRadius="2" Background="#6366F1" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Loc[XRay.LegendFaces]}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+        <controls:XRayEvidenceControl x:Name="EvidenceCanvas" Height="96"
+                                      Samples="{Binding XRaySamples}"
+                                      DurationSeconds="{Binding XRayDurationSeconds}"
+                                      SelectedStartSeconds="{Binding SelectedStartSeconds}"
+                                      SelectedEndSeconds="{Binding SelectedEndSeconds}"
+                                      CurrentSeconds="{Binding CurrentSeconds}" />
+      </StackPanel>
+
+      <!-- Segment Evidence Badges -->
+      <ItemsControl Grid.Row="2" ItemsSource="{Binding SelectedEvidenceBadges}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <WrapPanel Orientation="Horizontal" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="5" Padding="8,4" Margin="0,0,6,6">
+              <TextBlock Text="{Binding .}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" Classes="MonoTimecode" />
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <!-- Boundary Micro-Nudge Bar -->
+      <Border Grid.Row="3" Background="{DynamicResource BgTrackBrush}" CornerRadius="8" Padding="12,10">
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+          <StackPanel Grid.Column="0" Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="{Binding Loc[XRay.NudgeInLabel]}" Classes="MutedCaption" />
+              <TextBlock Grid.Column="1" Text="{Binding SelectedSegmentInTimecode}" FontSize="11" Classes="MonoTimecode" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Button Classes="StudioTool" Content="-30f" Tag="-30" Click="OnNudgeStartClick" />
+              <Button Classes="StudioTool" Content="-5f" Tag="-5" Click="OnNudgeStartClick" />
+              <Button Classes="StudioTool" Content="-1f" Tag="-1" Click="OnNudgeStartClick" />
+              <Button Classes="StudioTool" Content="+1f" Tag="1" Click="OnNudgeStartClick" />
+              <Button Classes="StudioTool" Content="+5f" Tag="5" Click="OnNudgeStartClick" />
+              <Button Classes="StudioTool" Content="+30f" Tag="30" Click="OnNudgeStartClick" />
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Spacing="6">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="{Binding Loc[XRay.NudgeOutLabel]}" Classes="MutedCaption" />
+              <TextBlock Grid.Column="1" Text="{Binding SelectedSegmentOutTimecode}" FontSize="11" Classes="MonoTimecode" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <Button Classes="StudioTool" Content="-30f" Tag="-30" Click="OnNudgeEndClick" />
+              <Button Classes="StudioTool" Content="-5f" Tag="-5" Click="OnNudgeEndClick" />
+              <Button Classes="StudioTool" Content="-1f" Tag="-1" Click="OnNudgeEndClick" />
+              <Button Classes="StudioTool" Content="+1f" Tag="1" Click="OnNudgeEndClick" />
+              <Button Classes="StudioTool" Content="+5f" Tag="5" Click="OnNudgeEndClick" />
+              <Button Classes="StudioTool" Content="+30f" Tag="30" Click="OnNudgeEndClick" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Boundary 2-Frame Proof Inspection -->
+      <Grid Grid.Row="4" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="8">
+        <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Loc[Cut.BoundaryCheck]}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Button Grid.Row="0" Grid.Column="1" Classes="PrimaryCta" Command="{Binding VerifyCutBoundaryFramesCommand}" Content="{Binding Loc[XRay.CheckBoundary]}" />
+        <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,*" ColumnSpacing="10"
+              IsVisible="{Binding CutLastKeptBitmap, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <Border Grid.Column="0" Height="130" CornerRadius="6" ClipToBounds="True" Background="#000000">
+            <Grid>
+              <Image Source="{Binding CutLastKeptBitmap}" Stretch="Uniform" />
+              <Border Background="#9910B981" CornerRadius="3" Padding="6,2" Margin="6" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <TextBlock Text="{Binding Loc[Cut.LastKeptBadge]}" FontSize="9.5" FontWeight="SemiBold" Foreground="White" />
+              </Border>
+            </Grid>
+          </Border>
+          <Border Grid.Column="1" Height="130" CornerRadius="6" ClipToBounds="True" Background="#000000">
+            <Grid>
+              <Image Source="{Binding CutFirstExcludedBitmap}" Stretch="Uniform" />
+              <Border Background="#99EF4444" CornerRadius="3" Padding="6,2" Margin="6" HorizontalAlignment="Left" VerticalAlignment="Top">
+                <TextBlock Text="{Binding Loc[Cut.FirstExcludedBadge]}" FontSize="9.5" FontWeight="SemiBold" Foreground="White" />
+              </Border>
+            </Grid>
+          </Border>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

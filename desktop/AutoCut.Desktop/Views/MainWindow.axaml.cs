@@ -296,6 +296,12 @@ public partial class MainWindow : Window
             Vm.ShowLicensesOverlay = false;
         else if (ReferenceEquals(backdrop, SettingsBackdrop))
             Vm.ShowSettingsOverlay = false;
+        else if (ReferenceEquals(backdrop, XRayBackdrop))
+            Vm.ShowXRayOverlay = false;
+        else if (ReferenceEquals(backdrop, FaceLibraryBackdrop))
+            Vm.ShowFaceLibraryOverlay = false;
+        else if (ReferenceEquals(backdrop, SetlistBackdrop))
+            Vm.ShowSetlistOverlay = false;
         e.Handled = true;
     }
 

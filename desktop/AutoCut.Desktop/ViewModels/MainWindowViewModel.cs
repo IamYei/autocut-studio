@@ -159,6 +159,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _lastCollagePath = "";
     [ObservableProperty] private string _autoSaveStatusText = "";
 
+    // Phase 4: Pro Studio X-Ray Inspector, Face Library & Setlist Sync
+    [ObservableProperty] private IReadOnlyList<XRaySamplePoint>? _xRaySamples;
+    [ObservableProperty] private double _xRayDurationSeconds = 1.0;
+    [ObservableProperty] private string _xRaySummaryText = "";
+    [ObservableProperty] private FacePerson? _selectedFacePerson;
+    [ObservableProperty] private string _newFacePersonName = "";
+    [ObservableProperty] private string _newFacePersonGroup = "";
+    [ObservableProperty] private string _faceModelsStatusText = "";
+    [ObservableProperty] private bool _isFaceBusy;
+    [ObservableProperty] private bool _hasFaceModels;
+    [ObservableProperty] private string _setlistInputText = "";
+    [ObservableProperty] private string _setlistSummaryText = "";
+    [ObservableProperty] private bool _isSetlistBusy;
+
+    public double SelectedStartSeconds => SelectedSegment?.StartSeconds ?? 0.0;
+    public double SelectedEndSeconds => SelectedSegment?.EndSeconds ?? 0.0;
+    public ObservableCollection<string> SelectedEvidenceBadges { get; } = new();
+    public ObservableCollection<FacePerson> FacePeople { get; } = new();
+    public ObservableCollection<FaceScanMatch> FaceScanMatches { get; } = new();
+    public ObservableCollection<SetlistMatchPreviewItem> SetlistPreviewItems { get; } = new();
+
     public bool SuppressAutoSave { get; set; }
     public bool HasAutoSaveSession => ProjectStorage.HasAutoSaveSession;
 
@@ -858,8 +879,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectedSegmentInTimecode));
         OnPropertyChanged(nameof(SelectedSegmentOutTimecode));
         OnPropertyChanged(nameof(SelectedSegmentDurationText));
+        OnPropertyChanged(nameof(SelectedStartSeconds));
+        OnPropertyChanged(nameof(SelectedEndSeconds));
         OnPropertyChanged(nameof(CanMergeWithNext));
         RaiseSelectedKindPropertiesChanged();
+        RefreshSelectedEvidenceBadges();
         CutLastKeptBitmap = null;
         CutFirstExcludedBitmap = null;
         if (ActiveSource is not null)
@@ -1008,9 +1032,27 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (!string.IsNullOrWhiteSpace(tab))
             InspectorTab = tab.Trim().ToLowerInvariant();
     }
-    [RelayCommand] private void OpenXRay() { if (SelectedSegment is not null) ShowXRayOverlay = true; }
-    [RelayCommand] private void ToggleFaceLibrary() => ShowFaceLibraryOverlay = !ShowFaceLibraryOverlay;
-    [RelayCommand] private void ToggleSetlist() => ShowSetlistOverlay = !ShowSetlistOverlay;
+    [RelayCommand]
+    private void OpenXRay()
+    {
+        if (SelectedSegment is null) return;
+        ShowXRayOverlay = true;
+        _ = LoadXRayAsync();
+    }
+    [RelayCommand] private void CloseXRay() => ShowXRayOverlay = false;
+
+    [RelayCommand]
+    private void ToggleFaceLibrary()
+    {
+        ShowFaceLibraryOverlay = !ShowFaceLibraryOverlay;
+        if (ShowFaceLibraryOverlay)
+            _ = RefreshFaceLibraryAsync();
+    }
+    [RelayCommand] private void CloseFaceLibrary() => ShowFaceLibraryOverlay = false;
+
+    [RelayCommand]
+    private void ToggleSetlist() => ShowSetlistOverlay = !ShowSetlistOverlay;
+    [RelayCommand] private void CloseSetlist() => ShowSetlistOverlay = false;
 
     /// <summary>
     /// Auto-detects show type, broadcast date, event name, prefix, naming preset,
@@ -3137,8 +3179,519 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectedSegmentInTimecode));
         OnPropertyChanged(nameof(SelectedSegmentOutTimecode));
         OnPropertyChanged(nameof(SelectedSegmentDurationText));
+        OnPropertyChanged(nameof(SelectedStartSeconds));
+        OnPropertyChanged(nameof(SelectedEndSeconds));
+        RefreshSelectedEvidenceBadges();
         RefreshFilenamePreviews();
         AutoSaveProjectSafe();
+    }
+
+    // =========================================================================
+    // Phase 4: Pro Studio X-Ray Inspector, Face Studio & Setlist Sync
+    // =========================================================================
+
+    private void RefreshSelectedEvidenceBadges()
+    {
+        SelectedEvidenceBadges.Clear();
+        if (SelectedSegment is null)
+            return;
+        SelectedEvidenceBadges.Add($"{SelectedSegment.Kind.ToUpperInvariant()} · {SelectedSegment.Id}");
+        SelectedEvidenceBadges.Add($"{SelectedSegment.StartSeconds:F2}s → {SelectedSegment.EndSeconds:F2}s ({SelectedSegment.EndFrame - SelectedSegment.StartFrame}f)");
+        if (!string.IsNullOrWhiteSpace(SelectedSegment.StartNote))
+            SelectedEvidenceBadges.Add($"IN: {SelectedSegment.StartNote}");
+        if (!string.IsNullOrWhiteSpace(SelectedSegment.EndNote))
+            SelectedEvidenceBadges.Add($"OUT: {SelectedSegment.EndNote}");
+    }
+
+    [RelayCommand]
+    private async Task LoadXRayAsync()
+    {
+        RefreshSelectedEvidenceBadges();
+        if (ActiveSource is null)
+        {
+            XRaySamples = Array.Empty<XRaySamplePoint>();
+            XRayDurationSeconds = 1.0;
+            XRaySummaryText = Loc["XRay.NoData"];
+            return;
+        }
+        XRayDurationSeconds = Math.Max(0.1, ActiveSource.DurationSeconds);
+        var xrayPath = string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir)
+            ? ""
+            : Path.Combine(ActiveSource.WorkspaceDir, "xray.json");
+        if (string.IsNullOrWhiteSpace(xrayPath) || !File.Exists(xrayPath))
+        {
+            XRaySamples = Array.Empty<XRaySamplePoint>();
+            XRaySummaryText = Loc["XRay.NoData"];
+            return;
+        }
+        try
+        {
+            var jsonText = await File.ReadAllTextAsync(xrayPath);
+            var parsed = await Task.Run(() =>
+            {
+                using var doc = JsonDocument.Parse(jsonText);
+                var root = doc.RootElement;
+                var dur = root.TryGetProperty("duration_seconds", out var dEl) ? dEl.GetDouble() : XRayDurationSeconds;
+                var list = new List<XRaySamplePoint>();
+                if (root.TryGetProperty("samples", out var sArr) && sArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var s in sArr.EnumerateArray())
+                    {
+                        var t = s.TryGetProperty("t", out var tEl) ? tEl.GetDouble() : 0.0;
+                        var m = s.TryGetProperty("music", out var mEl) ? mEl.GetDouble() : 0.0;
+                        var sp = s.TryGetProperty("speech", out var spEl) ? spEl.GetDouble() : 0.0;
+                        var sg = s.TryGetProperty("singing", out var sgEl) ? sgEl.GetDouble() : 0.0;
+                        var sc = s.TryGetProperty("scene", out var scEl) && scEl.ValueKind == JsonValueKind.String ? scEl.GetString() : null;
+                        double? wm = s.TryGetProperty("watermark", out var wmEl) && wmEl.ValueKind == JsonValueKind.Number ? wmEl.GetDouble() : null;
+                        var fc = s.TryGetProperty("face_count", out var fcEl) && fcEl.ValueKind == JsonValueKind.Number ? fcEl.GetInt32() : 0;
+                        var ocr = s.TryGetProperty("ocr", out var oEl) && oEl.ValueKind == JsonValueKind.String ? oEl.GetString() : null;
+                        list.Add(new XRaySamplePoint(t, m, sp, sg, sc, wm, fc, ocr));
+                    }
+                }
+                return (dur, list);
+            });
+            XRayDurationSeconds = Math.Max(0.1, parsed.dur);
+            XRaySamples = parsed.list;
+            XRaySummaryText = Loc.F("XRay.LoadedSummary", parsed.list.Count, ActiveSource.Segments.Count);
+        }
+        catch (Exception ex)
+        {
+            XRaySamples = Array.Empty<XRaySamplePoint>();
+            XRaySummaryText = ex.Message;
+        }
+    }
+
+    public void NudgeSelectedStartFrames(int deltaFrames)
+    {
+        if (ActiveSource is null || SelectedSegment is null || deltaFrames == 0) return;
+        var target = Math.Clamp(SelectedSegment.StartFrame + deltaFrames, 0, Math.Max(0, SelectedSegment.EndFrame - 1));
+        ApplyTimelineEdit(segs => TimelineOperations.SetSegmentInPoint(segs, SelectedSegment.Id, target, ActiveSource.FrameCount, ActiveSource.DurationSeconds));
+        JumpToFrame(target);
+    }
+
+    public void NudgeSelectedEndFrames(int deltaFrames)
+    {
+        if (ActiveSource is null || SelectedSegment is null || deltaFrames == 0) return;
+        var target = Math.Clamp(SelectedSegment.EndFrame + deltaFrames, Math.Min(ActiveSource.FrameCount, SelectedSegment.StartFrame + 1), ActiveSource.FrameCount);
+        ApplyTimelineEdit(segs => TimelineOperations.SetSegmentOutPoint(segs, SelectedSegment.Id, target, ActiveSource.FrameCount, ActiveSource.DurationSeconds));
+        JumpToFrame(Math.Max(0, target - 1));
+    }
+
+    public string? ResolveFaceModelsDir()
+    {
+        var candidates = new List<string>();
+        var env = Environment.GetEnvironmentVariable("AUTOCUT_FACE_MODELS");
+        if (!string.IsNullOrWhiteSpace(env))
+            candidates.Add(env);
+        if (!string.IsNullOrWhiteSpace(ActiveSource?.WorkspaceDir))
+        {
+            candidates.Add(Path.Combine(ActiveSource.WorkspaceDir, "face-models"));
+            var parent = Path.GetDirectoryName(ActiveSource.WorkspaceDir);
+            if (!string.IsNullOrWhiteSpace(parent))
+                candidates.Add(Path.Combine(parent, "face-models"));
+        }
+        var cur = Directory.GetCurrentDirectory();
+        candidates.Add(Path.Combine(cur, ".autocut-work", "face-models"));
+        candidates.Add(Path.Combine(cur, "programs", "face-models"));
+        candidates.Add(Path.Combine(AppContext.BaseDirectory, "programs", "face-models"));
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(home))
+            candidates.Add(Path.Combine(home, ".cache", "autocut", "face-models"));
+
+        foreach (var dir in candidates)
+        {
+            if (Directory.Exists(dir)
+                && File.Exists(Path.Combine(dir, "face_detection_yunet_2023mar.onnx"))
+                && File.Exists(Path.Combine(dir, "face_recognition_sface_2021dec.onnx")))
+            {
+                return dir;
+            }
+        }
+        return null;
+    }
+
+    private static string DefaultFaceLibraryDbPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AutoCutStudio", "faces.db");
+
+    [RelayCommand]
+    private async Task RefreshFaceLibraryAsync()
+    {
+        var modelsDir = ResolveFaceModelsDir();
+        HasFaceModels = modelsDir is not null;
+        if (modelsDir is null)
+        {
+            FaceModelsStatusText = Loc["Face.ModelsMissing"];
+            FacePeople.Clear();
+            return;
+        }
+        FaceModelsStatusText = Loc["Face.ModelsReady"];
+        Directory.CreateDirectory(Path.GetDirectoryName(DefaultFaceLibraryDbPath)!);
+        IsFaceBusy = true;
+        try
+        {
+            using var doc = await _sidecar.RunFaceCliAsync(["--library", DefaultFaceLibraryDbPath, "--models", modelsDir, "list"]);
+            PopulateFacePeopleFromCatalog(doc.RootElement);
+        }
+        catch (Exception ex)
+        {
+            FaceModelsStatusText = ex.Message;
+        }
+        finally
+        {
+            IsFaceBusy = false;
+        }
+    }
+
+    private void PopulateFacePeopleFromCatalog(JsonElement root)
+    {
+        FacePeople.Clear();
+        var sampleCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (root.TryGetProperty("samples", out var sArr) && sArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var s in sArr.EnumerateArray())
+            {
+                var pid = s.TryGetProperty("person_id", out var pidEl) ? pidEl.GetString() ?? "" : "";
+                if (!string.IsNullOrWhiteSpace(pid))
+                    sampleCounts[pid] = sampleCounts.GetValueOrDefault(pid) + 1;
+            }
+        }
+        if (root.TryGetProperty("people", out var pArr) && pArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var p in pArr.EnumerateArray())
+            {
+                var id = p.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+                var group = p.TryGetProperty("group", out var gEl) && gEl.ValueKind == JsonValueKind.String ? gEl.GetString() ?? "" : "";
+                var aliases = new List<string>();
+                if (p.TryGetProperty("names", out var nArr) && nArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var n in nArr.EnumerateArray())
+                    {
+                        var val = n.GetString();
+                        if (!string.IsNullOrWhiteSpace(val)) aliases.Add(val);
+                    }
+                }
+                FacePeople.Add(new FacePerson
+                {
+                    PersonId = id,
+                    DisplayName = aliases.FirstOrDefault() ?? id,
+                    GroupName = group,
+                    Aliases = aliases,
+                    SampleCount = sampleCounts.GetValueOrDefault(id),
+                });
+            }
+        }
+    }
+
+    [RelayCommand]
+    private async Task AddFacePersonAsync()
+    {
+        var name = NewFacePersonName.Trim();
+        if (string.IsNullOrWhiteSpace(name)) return;
+        var modelsDir = ResolveFaceModelsDir();
+        if (modelsDir is null) { FaceModelsStatusText = Loc["Face.ModelsMissing"]; return; }
+        Directory.CreateDirectory(Path.GetDirectoryName(DefaultFaceLibraryDbPath)!);
+        var pid = string.Concat(name.ToLowerInvariant().Where(c => char.IsLetterOrDigit(c) || c == '-')).Trim('-');
+        if (string.IsNullOrWhiteSpace(pid))
+            pid = $"person-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+        IsFaceBusy = true;
+        try
+        {
+            var args = new List<string> { "--library", DefaultFaceLibraryDbPath, "--models", modelsDir, "add-person", pid, name };
+            if (!string.IsNullOrWhiteSpace(NewFacePersonGroup))
+            {
+                args.Add("--group");
+                args.Add(NewFacePersonGroup.Trim());
+            }
+            using var _ = await _sidecar.RunFaceCliAsync(args);
+            NewFacePersonName = "";
+            await RefreshFaceLibraryAsync();
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Face.ActionFailed"], ex);
+        }
+        finally
+        {
+            IsFaceBusy = false;
+        }
+    }
+
+    public async Task RemoveFacePersonAsync(FacePerson? person)
+    {
+        if (person is null) return;
+        var modelsDir = ResolveFaceModelsDir();
+        if (modelsDir is null) return;
+        IsFaceBusy = true;
+        try
+        {
+            using var _ = await _sidecar.RunFaceCliAsync(["--library", DefaultFaceLibraryDbPath, "--models", modelsDir, "remove", "person", person.PersonId]);
+            await RefreshFaceLibraryAsync();
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Face.ActionFailed"], ex);
+        }
+        finally
+        {
+            IsFaceBusy = false;
+        }
+    }
+
+    public async Task EnrollPersonFromCurrentFrameAsync(FacePerson? person)
+    {
+        if (person is null || ActiveSource is null || !HasLocalVideoFile || string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
+        {
+            StatusBanner = Loc["Status.ImportVideoFirst"];
+            return;
+        }
+        var modelsDir = ResolveFaceModelsDir();
+        if (modelsDir is null) { FaceModelsStatusText = Loc["Face.ModelsMissing"]; return; }
+        Directory.CreateDirectory(Path.GetDirectoryName(DefaultFaceLibraryDbPath)!);
+        var sampleId = $"f{CurrentFrame}-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+        IsFaceBusy = true;
+        try
+        {
+            var args = new List<string>
+            {
+                "--library", DefaultFaceLibraryDbPath, "--models", modelsDir,
+                "enroll-frame", ActiveSource.FilePath, person.PersonId, sampleId,
+                "--work", ActiveSource.WorkspaceDir, "--frame", CurrentFrame.ToString(CultureInfo.InvariantCulture)
+            };
+            if (ActiveSource.VideoStreamIndex.HasValue)
+            {
+                args.Add("--video-stream");
+                args.Add(ActiveSource.VideoStreamIndex.Value.ToString(CultureInfo.InvariantCulture));
+            }
+            using var _ = await _sidecar.RunFaceCliAsync(args);
+            await RefreshFaceLibraryAsync();
+            StatusBanner = Loc.F("Face.EnrolledBanner", person.DisplayName, CurrentFrame);
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Face.ActionFailed"], ex);
+        }
+        finally
+        {
+            IsFaceBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ScanSelectedSegmentFacesAsync()
+    {
+        if (ActiveSource is null || SelectedSegment is null || !HasLocalVideoFile || string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
+        {
+            StatusBanner = Loc["Status.ImportVideoFirst"];
+            return;
+        }
+        var modelsDir = ResolveFaceModelsDir();
+        if (modelsDir is null) { FaceModelsStatusText = Loc["Face.ModelsMissing"]; return; }
+        Directory.CreateDirectory(Path.GetDirectoryName(DefaultFaceLibraryDbPath)!);
+        IsFaceBusy = true;
+        FaceScanMatches.Clear();
+        try
+        {
+            var args = new List<string>
+            {
+                "--library", DefaultFaceLibraryDbPath, "--models", modelsDir,
+                "scan", ActiveSource.FilePath, "--work", ActiveSource.WorkspaceDir,
+                "--start-frame", SelectedSegment.StartFrame.ToString(CultureInfo.InvariantCulture),
+                "--end-frame", SelectedSegment.EndFrame.ToString(CultureInfo.InvariantCulture),
+                "--samples", "8"
+            };
+            if (ActiveSource.VideoStreamIndex.HasValue)
+            {
+                args.Add("--video-stream");
+                args.Add(ActiveSource.VideoStreamIndex.Value.ToString(CultureInfo.InvariantCulture));
+            }
+            using var doc = await _sidecar.RunFaceCliAsync(args);
+            if (doc.RootElement.TryGetProperty("candidates", out var cArr) && cArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var c in cArr.EnumerateArray())
+                {
+                    var pid = c.TryGetProperty("person_id", out var pEl) ? pEl.GetString() ?? "" : "";
+                    var score = c.TryGetProperty("best_score", out var sEl) ? sEl.GetDouble() : 0.0;
+                    var hits = c.TryGetProperty("matched_frames", out var hEl) ? hEl.GetInt32() : 0;
+                    var firstFrame = SelectedSegment.StartFrame;
+                    if (c.TryGetProperty("evidence", out var evArr) && evArr.ValueKind == JsonValueKind.Array && evArr.GetArrayLength() > 0)
+                    {
+                        var firstEv = evArr[0];
+                        if (firstEv.TryGetProperty("frame", out var fEl)) firstFrame = fEl.GetInt32();
+                    }
+                    var dispName = pid;
+                    if (c.TryGetProperty("names", out var nArr) && nArr.ValueKind == JsonValueKind.Array && nArr.GetArrayLength() > 0)
+                        dispName = nArr[0].GetString() ?? pid;
+                    FaceScanMatches.Add(new FaceScanMatch
+                    {
+                        PersonId = pid,
+                        DisplayName = dispName,
+                        Score = score,
+                        MatchedFrames = hits,
+                        Frame = firstFrame,
+                        Confirmed = score >= 0.45,
+                    });
+                }
+            }
+            StatusBanner = Loc.F("Face.ScanDoneBanner", FaceScanMatches.Count);
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Face.ActionFailed"], ex);
+        }
+        finally
+        {
+            IsFaceBusy = false;
+        }
+    }
+
+    public void ApplyFaceMatchArtistToSelected(FaceScanMatch? match)
+    {
+        if (match is null || ActiveSource is null || SelectedSegment is null) return;
+        CurrentUndoRedo.Record(ActiveSource.Segments);
+        SelectedSegment.Artist = match.DisplayName;
+        SelectedSegment.SyncBackToModel();
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(TimelineSegments));
+        RefreshFilenamePreviews();
+        AutoSaveProjectSafe();
+        JumpToFrame(match.Frame);
+    }
+
+    [RelayCommand]
+    private async Task PreviewSetlistSyncAsync()
+    {
+        if (ActiveSource is null || !HasLocalVideoFile || string.IsNullOrWhiteSpace(ActiveSource.WorkspaceDir))
+        {
+            StatusBanner = Loc["Status.ImportVideoFirst"];
+            return;
+        }
+        var lines = SetlistInputText
+            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (lines.Length == 0)
+            return;
+
+        IsSetlistBusy = true;
+        SetlistPreviewItems.Clear();
+        try
+        {
+            var tempCsv = Path.Combine(ActiveSource.WorkspaceDir, "setlist-input.csv");
+            var hasHeader = lines[0].Contains("artist", StringComparison.OrdinalIgnoreCase)
+                         || lines[0].Contains("title", StringComparison.OrdinalIgnoreCase)
+                         || lines[0].Contains("艺人", StringComparison.OrdinalIgnoreCase);
+            var sb = new System.Text.StringBuilder();
+            if (!hasHeader)
+                sb.AppendLine("order,artist,title,kind");
+            var idx = 1;
+            foreach (var raw in lines)
+            {
+                if (hasHeader && idx == 1 && (raw.Contains("artist", StringComparison.OrdinalIgnoreCase) || raw.Contains("title", StringComparison.OrdinalIgnoreCase)))
+                {
+                    sb.AppendLine(raw);
+                    idx++;
+                    continue;
+                }
+                if (raw.Contains(','))
+                {
+                    sb.AppendLine(raw);
+                }
+                else
+                {
+                    var sep = raw.IndexOf(" - ", StringComparison.Ordinal);
+                    if (sep > 0)
+                    {
+                        var art = raw[..sep].Trim().Replace("\"", "\"\"");
+                        var tit = raw[(sep + 3)..].Trim().Replace("\"", "\"\"");
+                        sb.AppendLine($"{idx},\"{art}\",\"{tit}\",stage");
+                    }
+                    else
+                    {
+                        var tit = raw.Replace("\"", "\"\"");
+                        sb.AppendLine($"{idx},,\"{tit}\",stage");
+                    }
+                }
+                idx++;
+            }
+            await File.WriteAllTextAsync(tempCsv, sb.ToString(), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+            var reviewedPath = await _sidecar.ReviewAndSaveAsync(
+                ActiveSource.FilePath, ActiveSource.WorkspaceDir, ActiveSource.Segments,
+                ActiveSource.BroadcastPrefix, ActiveSource.VideoStreamIndex);
+            using var doc = await _sidecar.ReconcileSetlistAsync(
+                ActiveSource.FilePath, ActiveSource.WorkspaceDir, reviewedPath, tempCsv);
+            var root = doc.RootElement;
+            var segMap = ActiveSource.Segments.ToDictionary(s => s.Id, s => s.DisplayTitle, StringComparer.Ordinal);
+            if (root.TryGetProperty("matched", out var mArr) && mArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var m in mArr.EnumerateArray())
+                {
+                    var segId = m.TryGetProperty("segment_id", out var sidEl) ? sidEl.GetString() ?? "" : "";
+                    SetlistPreviewItems.Add(new SetlistMatchPreviewItem
+                    {
+                        Order = m.TryGetProperty("setlist_order", out var oEl) ? oEl.GetInt32() : 0,
+                        Artist = m.TryGetProperty("artist", out var aEl) ? aEl.GetString() ?? "" : "",
+                        Title = m.TryGetProperty("title", out var tEl) ? tEl.GetString() ?? "" : "",
+                        SegmentId = segId,
+                        CurrentSegmentTitle = segMap.GetValueOrDefault(segId, segId),
+                        Score = m.TryGetProperty("score", out var scEl) ? scEl.GetDouble() : 0.0,
+                        IsMatched = true,
+                    });
+                }
+            }
+            if (root.TryGetProperty("missing", out var misArr) && misArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var ms in misArr.EnumerateArray())
+                {
+                    SetlistPreviewItems.Add(new SetlistMatchPreviewItem
+                    {
+                        Order = ms.TryGetProperty("order", out var oEl) ? oEl.GetInt32() : 0,
+                        Artist = ms.TryGetProperty("artist", out var aEl) ? aEl.GetString() ?? "" : "",
+                        Title = ms.TryGetProperty("title", out var tEl) ? tEl.GetString() ?? "" : "",
+                        IsMatched = false,
+                    });
+                }
+            }
+            var mc = root.TryGetProperty("matched_count", out var mcEl) ? mcEl.GetInt32() : 0;
+            var tot = root.TryGetProperty("total_setlist", out var totEl) ? totEl.GetInt32() : SetlistPreviewItems.Count;
+            SetlistSummaryText = Loc.F("Setlist.PreviewSummary", mc, tot);
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Setlist.SyncFailed"], ex);
+        }
+        finally
+        {
+            IsSetlistBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private void ApplySetlistMatches()
+    {
+        if (ActiveSource is null) return;
+        var matched = SetlistPreviewItems.Where(x => x.IsMatched && !string.IsNullOrWhiteSpace(x.SegmentId)).ToList();
+        if (matched.Count == 0) return;
+
+        CurrentUndoRedo.Record(ActiveSource.Segments);
+        var byId = AllSegments.ToDictionary(s => s.Id, StringComparer.Ordinal);
+        foreach (var item in matched)
+        {
+            if (byId.TryGetValue(item.SegmentId, out var row))
+            {
+                if (!string.IsNullOrWhiteSpace(item.Artist))
+                    row.Artist = item.Artist;
+                if (!string.IsNullOrWhiteSpace(item.Title))
+                    row.Title = item.Title;
+                row.SyncBackToModel();
+            }
+        }
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(TimelineSegments));
+        RefreshFilenamePreviews();
+        AutoSaveProjectSafe();
+        ShowSetlistOverlay = false;
+        StatusBanner = Loc.F("Setlist.AppliedBanner", matched.Count);
     }
 
     private void RebuildSegmentViewModels()

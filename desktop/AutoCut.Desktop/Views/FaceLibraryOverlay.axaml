@@ -1,0 +1,97 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:AutoCut.Desktop.ViewModels"
+             xmlns:models="using:AutoCut.Core.Models"
+             xmlns:loc="using:AutoCut.Desktop.Localization"
+             mc:Ignorable="d"
+             x:Class="AutoCut.Desktop.Views.FaceLibraryOverlay"
+             x:DataType="vm:MainWindowViewModel">
+
+  <Border Classes="StudioCard" Width="760" MaxHeight="600" Padding="20"
+          VerticalAlignment="Center" HorizontalAlignment="Center">
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="12">
+      <!-- Header -->
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <PathIcon Data="{StaticResource IconFace}" Width="16" Height="16" Foreground="{DynamicResource AccentPrimaryBrush}" />
+          <TextBlock Text="{Binding Loc[Face.Title]}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+            <TextBlock Text="{Binding FaceModelsStatusText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+          </Border>
+        </StackPanel>
+        <Button Grid.Column="1" Classes="StudioTool" Command="{Binding RefreshFaceLibraryCommand}"
+                IsEnabled="{Binding !IsFaceBusy}" Content="{Binding Loc[Face.Refresh]}" />
+        <Button Grid.Column="2" Classes="IconBtn" Command="{Binding CloseFaceLibraryCommand}" ToolTip.Tip="{Binding Loc[Common.Close]}">
+          <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
+        </Button>
+      </Grid>
+
+      <!-- Add Idol / Person Row -->
+      <Border Grid.Row="1" Background="{DynamicResource BgTrackBrush}" CornerRadius="8" Padding="10">
+        <Grid ColumnDefinitions="*,180,Auto" ColumnSpacing="8">
+          <TextBox Grid.Column="0" Text="{Binding NewFacePersonName}" Watermark="{Binding Loc[Face.NameHint]}" />
+          <TextBox Grid.Column="1" Text="{Binding NewFacePersonGroup}" Watermark="{Binding Loc[Face.GroupHint]}" />
+          <Button Grid.Column="2" Classes="PrimaryCta" Command="{Binding AddFacePersonCommand}"
+                  IsEnabled="{Binding !IsFaceBusy}" Content="{Binding Loc[Face.AddPerson]}" />
+        </Grid>
+      </Border>
+
+      <!-- Enrolled Gallery vs Scan Selected Segment -->
+      <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="14">
+        <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="8">
+          <TextBlock Grid.Row="0" Text="{Binding Loc[Face.EnrolledList]}" FontSize="12" FontWeight="SemiBold" />
+          <ScrollViewer Grid.Row="1" MaxHeight="380">
+            <ItemsControl ItemsSource="{Binding FacePeople}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:FacePerson">
+                  <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding GroupBadge}" Classes="MutedCaption" />
+                      </StackPanel>
+                      <Button Grid.Column="1" Classes="StudioTool" Click="OnEnrollCurrentFrameClick"
+                              Content="{Binding [Face.EnrollFrame], Source={x:Static loc:LocalizationService.Instance}}" />
+                      <Button Grid.Column="2" Classes="IconBtn" Click="OnRemovePersonClick"
+                              ToolTip.Tip="{Binding [Face.RemovePerson], Source={x:Static loc:LocalizationService.Instance}}">
+                        <PathIcon Data="{StaticResource IconTrash}" Width="13" Height="13" Foreground="{DynamicResource AccentDangerBrush}" />
+                      </Button>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+
+        <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="8">
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <TextBlock Text="{Binding Loc[Face.ScanMatches]}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="PrimaryCta" Command="{Binding ScanSelectedSegmentFacesCommand}"
+                    IsEnabled="{Binding !IsFaceBusy}" Content="{Binding Loc[Face.ScanSelected]}" />
+          </Grid>
+          <ScrollViewer Grid.Row="1" MaxHeight="380">
+            <ItemsControl ItemsSource="{Binding FaceScanMatches}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="models:FaceScanMatch">
+                  <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="12.5" />
+                        <TextBlock Text="{Binding ScoreBadge}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource AccentEmeraldBrush}" />
+                      </StackPanel>
+                      <Button Grid.Column="1" Classes="StudioTool" Click="OnApplyFaceArtistClick"
+                              Content="{Binding [Face.ApplyArtist], Source={x:Static loc:LocalizationService.Instance}}" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

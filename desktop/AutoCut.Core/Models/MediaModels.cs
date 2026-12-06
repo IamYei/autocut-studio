@@ -810,8 +810,10 @@ public sealed class FacePerson
 {
     public string PersonId { get; set; } = "";
     public string DisplayName { get; set; } = "";
+    public string GroupName { get; set; } = "";
     public List<string> Aliases { get; set; } = new();
     public int SampleCount { get; set; }
+    public string GroupBadge => string.IsNullOrWhiteSpace(GroupName) ? $"{SampleCount} samples" : $"{GroupName} · {SampleCount}";
 }
 
 public sealed class FaceScanMatch
@@ -820,5 +822,30 @@ public sealed class FaceScanMatch
     public string DisplayName { get; set; } = "";
     public double Score { get; set; }
     public int Frame { get; set; }
+    public int MatchedFrames { get; set; }
     public bool Confirmed { get; set; }
+    public string ScoreBadge => $"{Score:P0} · #{MatchedFrames}";
+}
+
+public sealed record XRaySamplePoint(
+    double TimeSeconds,
+    double Music,
+    double Speech,
+    double Singing,
+    string? Scene,
+    double? Watermark,
+    int FaceCount,
+    string? Ocr);
+
+public sealed class SetlistMatchPreviewItem
+{
+    public int Order { get; set; }
+    public string Artist { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string SegmentId { get; set; } = "";
+    public string CurrentSegmentTitle { get; set; } = "";
+    public double Score { get; set; }
+    public bool IsMatched { get; set; }
+    public string DisplayTrack => string.IsNullOrWhiteSpace(Artist) ? Title : $"{Artist} - {Title}";
+    public string ScoreText => IsMatched ? $"{Score:P0}" : "—";
 }
