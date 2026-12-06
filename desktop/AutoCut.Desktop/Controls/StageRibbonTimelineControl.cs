@@ -78,7 +78,7 @@ public sealed class StageRibbonTimelineControl : Control
 
     private bool _cacheInitialized;
     private ThemeVariant? _cachedTheme;
-    private StreamGeometry? _cachedPlayheadGeometry;
+    private PolylineGeometry? _cachedPlayheadGeometry;
     private double _cachedPlayheadX = double.NaN;
 
     private enum DragMode { None, Scrub, TrimStart, TrimEnd }
