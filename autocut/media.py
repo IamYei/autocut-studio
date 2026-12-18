@@ -24,7 +24,7 @@ AUDIO_CODECS = ("copy", "aac", "flac")
 
 
 def hardware_accel_input_args(video: dict | None = None) -> list[str]:
-    """Return platform-native hardware decode flags for FFmpeg (VideoToolbox / D3D11VA / VA-API)."""
+    """Return platform-native hardware decode flags for FFmpeg (VideoToolbox / D3D11VA / CUDA / VA-API)."""
     codec = str((video or {}).get("codec_name") or "").lower()
     if codec and codec not in {"h264", "hevc", "mpeg2video", "vp9", "av1", "prores", "mpeg4"}:
         return []
@@ -38,15 +38,20 @@ def hardware_accel_input_args(video: dict | None = None) -> list[str]:
 
 
 def active_hardware_decoder_label(video: dict | None = None) -> str:
+    encoders = list_verified_hardware_encoders()
+    if sys.platform == "darwin":
+        args = hardware_accel_input_args(video)
+        return "VideoToolbox (Metal)" if len(args) >= 2 else "CPU"
+    if any(e.endswith("_nvenc") for e in encoders):
+        return "NVIDIA NVENC / D3D11VA" if os.name == "nt" else "NVIDIA NVENC / CUDA"
+    if any(e.endswith("_qsv") for e in encoders):
+        return "Intel QSV / D3D11VA" if os.name == "nt" else "Intel QSV / VA-API"
+    if any(e.endswith("_amf") for e in encoders):
+        return "AMD AMF / D3D11VA"
+    if os.name == "nt":
+        return "D3D11VA (GPU)"
     args = hardware_accel_input_args(video)
-    if len(args) >= 2:
-        name = args[1]
-        if name == "videotoolbox":
-            return "VideoToolbox (Metal)"
-        if name == "d3d11va":
-            return "D3D11VA (GPU)"
-        return "VA-API / Auto"
-    return "CPU"
+    return "VA-API / Auto" if len(args) >= 2 else "CPU"
 
 
 def publish_file(source: Path, destination: Path) -> None:
@@ -196,6 +201,18 @@ def _can_use_encoder(encoder: str) -> bool:
         return False
 
 
+def list_verified_hardware_encoders() -> list[str]:
+    """Return all hardware encoders that actually initialize on this machine."""
+    avail = probe_hardware_encoders()
+    if sys.platform == "darwin":
+        candidates = ("hevc_videotoolbox", "h264_videotoolbox")
+    elif os.name == "nt":
+        candidates = ("hevc_nvenc", "h264_nvenc", "hevc_qsv", "h264_qsv", "hevc_amf", "h264_amf")
+    else:
+        candidates = ("hevc_nvenc", "h264_nvenc", "hevc_qsv", "h264_qsv", "hevc_vaapi", "h264_vaapi")
+    return [name for name in candidates if name in avail and _can_use_encoder(name)]
+
+
 def select_best_hardware_encoder(family: str) -> str | None:
     """Return best platform hardware encoder verified working on this host for 'h264' or 'hevc', or None."""
     avail = probe_hardware_encoders()
@@ -210,6 +227,60 @@ def select_best_hardware_encoder(family: str) -> str | None:
         if name in avail and _can_use_encoder(name):
             return name
     return None
+
+
+def build_hardware_encoder_args(
+    encoder: str,
+    video: dict,
+    *,
+    no_bframes: bool = False,
+) -> tuple[list[str], list[str]]:
+    """Build (input_options, encode_args) for NVIDIA NVENC, Intel QSV, AMD AMF, or VideoToolbox."""
+    hdr_flags, target_bitrate = resolve_hdr_and_bitrate(video)
+    pix_fmt = str(video.get("pix_fmt") or "yuv420p").lower()
+    is_10bit = pix_fmt in {"yuv420p10le", "p010le", "yuv420p10be"}
+    field_order = str(video.get("field_order") or "unknown").lower()
+    interlaced = field_order in {"tt", "bb", "tb", "bt"}
+    in_opts: list[str] = []
+    encode: list[str]
+
+    if encoder == "hevc_videotoolbox":
+        if not interlaced and pix_fmt in {"yuv420p", "yuv420p10le"}:
+            in_opts = ["-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld"]
+        profile = "main10" if is_10bit else "main"
+        encode = ["-c:v", "hevc_videotoolbox", "-profile:v", profile, "-b:v", target_bitrate, "-prio_speed", "1", *hdr_flags]
+    elif encoder == "h264_videotoolbox":
+        encode = ["-c:v", "h264_videotoolbox", "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", target_bitrate, "-prio_speed", "1", *hdr_flags]
+    elif encoder == "hevc_nvenc":
+        if is_10bit:
+            enc_fmt = ["-profile:v", "main10", "-pix_fmt", "p010le"]
+        else:
+            enc_fmt = ["-profile:v", "main", "-pix_fmt", "yuv420p"]
+        encode = [
+            "-c:v", "hevc_nvenc", "-preset", "p4", "-tune", "hq", "-rc", "vbr", "-cq", "18",
+            "-b:v", target_bitrate, *enc_fmt, *hdr_flags,
+        ]
+    elif encoder == "h264_nvenc":
+        encode = [
+            "-c:v", "h264_nvenc", "-preset", "p4", "-tune", "hq", "-rc", "vbr", "-cq", "18",
+            "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", target_bitrate, *hdr_flags,
+        ]
+    elif encoder == "hevc_qsv":
+        enc_fmt = ["-profile:v", "main10", "-pix_fmt", "p010le"] if is_10bit else ["-profile:v", "main", "-pix_fmt", "nv12"]
+        encode = ["-c:v", "hevc_qsv", "-preset", "medium", "-global_quality", "20", "-b:v", target_bitrate, *enc_fmt, *hdr_flags]
+    elif encoder == "h264_qsv":
+        encode = ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", "20", "-profile:v", "high", "-pix_fmt", "nv12", "-b:v", target_bitrate, *hdr_flags]
+    elif encoder == "hevc_amf":
+        enc_fmt = ["-profile:v", "main10", "-pix_fmt", "p010le"] if is_10bit else ["-profile:v", "main", "-pix_fmt", "nv12"]
+        encode = ["-c:v", "hevc_amf", "-quality", "balanced", "-rc", "vbr_peak", "-b:v", target_bitrate, *enc_fmt, *hdr_flags]
+    elif encoder == "h264_amf":
+        encode = ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "vbr_peak", "-profile:v", "high", "-pix_fmt", "nv12", "-b:v", target_bitrate, *hdr_flags]
+    else:
+        encode = ["-c:v", encoder, "-b:v", target_bitrate, *hdr_flags]
+
+    if no_bframes and "-bf" not in encode:
+        encode.extend(("-bf", "0"))
+    return in_opts, encode
 
 
 def resolve_hdr_and_bitrate(video: dict) -> tuple[list[str], str]:
@@ -1147,28 +1218,53 @@ def export_exact(
     interlaced = field_order in {"tt", "bb", "tb", "bt"}
     hdr_flags, target_bitrate = resolve_hdr_and_bitrate(index.video)
     input_options = []
+    used_hw_encoder: str | None = None
+    explicit_gpu_map = {
+        "hevc-nvenc": "hevc_nvenc",
+        "h264-nvenc": "h264_nvenc",
+        "hevc-qsv": "hevc_qsv",
+        "h264-qsv": "h264_qsv",
+        "hevc-amf": "hevc_amf",
+        "h264-amf": "h264_amf",
+    }
     if codec == "ffv1":
         encode = ["-c:v", "ffv1", "-level", "3", "-slicecrc", "1"]
     elif codec == "h264":
         hw_h264 = None if interlaced else select_best_hardware_encoder("h264")
-        if hw_h264 in {"h264_nvenc", "h264_qsv", "h264_amf"}:
-            encode = ["-c:v", hw_h264, "-b:v", target_bitrate, *hdr_flags]
+        if hw_h264 is not None:
+            input_options, encode = build_hardware_encoder_args(hw_h264, index.video)
+            used_hw_encoder = hw_h264
         else:
             encode = ["-c:v", "libx264", "-crf", "16", "-preset", "fast", *hdr_flags]
             if interlaced:
                 encode.extend(("-x264-params", "tff=1" if field_order[-1] == "t" else "bff=1"))
-    elif codec == "hevc-videotoolbox":
+    elif codec == "h264-hw":
+        hw_h264 = None if interlaced else select_best_hardware_encoder("h264")
+        if hw_h264 is not None:
+            input_options, encode = build_hardware_encoder_args(hw_h264, index.video)
+            used_hw_encoder = hw_h264
+        else:
+            encode = ["-c:v", "libx264", "-crf", "16", "-preset", "fast", *hdr_flags]
+            if interlaced:
+                encode.extend(("-x264-params", "tff=1" if field_order[-1] == "t" else "bff=1"))
+    elif codec in {"hevc-videotoolbox", "hevc-hw"}:
         hw_hevc = select_best_hardware_encoder("hevc")
         if sys.platform == "darwin":
             if interlaced or index.video.get("pix_fmt") not in {"yuv420p", "yuv420p10le"}:
                 raise MediaError("VideoToolbox HEVC export requires macOS and progressive 8-bit or 10-bit 4:2:0 video.")
-            input_options = ["-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld"]
-            profile = "main10" if index.video["pix_fmt"] == "yuv420p10le" else "main"
-            encode = ["-c:v", "hevc_videotoolbox", "-profile:v", profile, "-b:v", target_bitrate, "-prio_speed", "1", *hdr_flags]
+            input_options, encode = build_hardware_encoder_args("hevc_videotoolbox", index.video)
+            used_hw_encoder = "hevc_videotoolbox"
         elif hw_hevc:
-            encode = ["-c:v", hw_hevc, "-b:v", target_bitrate, *hdr_flags]
+            input_options, encode = build_hardware_encoder_args(hw_hevc, index.video)
+            used_hw_encoder = hw_hevc
         else:
-            raise MediaError("Hardware HEVC encoder requires macOS VideoToolbox or supported GPU encoder.")
+            raise MediaError("Hardware HEVC encoder requires macOS VideoToolbox or Windows/Linux GPU encoder (NVENC / QSV / AMF).")
+    elif codec in explicit_gpu_map:
+        target_enc = explicit_gpu_map[codec]
+        if target_enc not in probe_hardware_encoders() or not _can_use_encoder(target_enc):
+            raise MediaError(f"Requested GPU encoder '{target_enc}' is unavailable on this machine.")
+        input_options, encode = build_hardware_encoder_args(target_enc, index.video)
+        used_hw_encoder = target_enc
     else:
         raise MediaError(f"Unsupported output codec: {codec}")
     if interlaced:
@@ -1220,7 +1316,7 @@ def export_exact(
         )
         details = validate_export(
             temporary, index, start, end, len(audio_streams), effective_audio_codec,
-            hardware=(codec == "hevc-videotoolbox" and sys.platform == "darwin"),
+            hardware=(used_hw_encoder == "hevc_videotoolbox" and sys.platform == "darwin"),
             decode=verify_decode,
         )
         if source_identity(source) != index.media:

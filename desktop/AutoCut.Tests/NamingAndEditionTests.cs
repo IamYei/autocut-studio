@@ -78,6 +78,25 @@ public sealed class NamingAndEditionTests
         Assert.Equal("mkv", NamingEngine.ResolveContainerExtension("clip.mp4", "auto", "ffv1"));
         Assert.Equal("mkv", NamingEngine.ResolveContainerExtension("clip.mp4", "auto", "hevc-smart"));
         Assert.Equal("mp4", NamingEngine.ResolveContainerExtension("clip.mp4", "auto", "stream-copy"));
+        Assert.Equal("mp4", NamingEngine.ResolveContainerExtension("clip.mp4", "auto", "hevc-nvenc"));
+        Assert.Equal("mp4", NamingEngine.ResolveContainerExtension("clip.mp4", "auto", "h264-nvenc"));
+
+        foreach (var (codecId, expectedLabel) in new[]
+                 {
+                     ("hevc-nvenc", "HEVC"),
+                     ("h264-nvenc", "H264"),
+                     ("hevc-hw", "HEVC"),
+                     ("hevc-qsv", "HEVC"),
+                     ("hevc-amf", "HEVC")
+                 })
+        {
+            var (gpuName, gpuErr) = NamingEngine.Render(
+                mp4Src, s1, codecId, "aac",
+                "{broadcast_prefix} {title}.{codec}",
+                containerSetting: "auto");
+            Assert.Null(gpuErr);
+            Assert.Contains($".{expectedLabel}.", gpuName, StringComparison.Ordinal);
+        }
 
         var batch = NamingEngine.PreviewBatch(
             tsSrc, [s1, s2], "mpeg2-smart", "aac",

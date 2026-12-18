@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from time import perf_counter
 
-from .media import AUDIO_CODECS, MediaError, prepare_toolchain
+from .media import AUDIO_CODECS, MediaError, active_hardware_decoder_label, list_verified_hardware_encoders, prepare_toolchain
 from .naming import MNET_TEMPLATE, SUPPORTED_CONTAINERS
 from .progress import Progress, emit
 from .service import CODECS, PROGRAM_PRESET_NAMES, LocalBackend
@@ -133,7 +133,11 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
         return {
             "schema": "autocut.presets.v1",
             "program_presets": list(PROGRAM_PRESET_NAMES),
+            "ui_program_presets": ["auto", "generic"],
+            "all_program_presets": list(PROGRAM_PRESET_NAMES),
             "codecs": list(CODECS),
+            "hardware_encoders": list_verified_hardware_encoders(),
+            "gpu_label": active_hardware_decoder_label(),
             "containers": list(SUPPORTED_CONTAINERS),
             "audio_codecs": list(AUDIO_CODECS),
             "collage_themes": list(COLLAGE_THEMES),

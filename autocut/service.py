@@ -12,18 +12,42 @@ from time import perf_counter
 from typing import Callable
 from unicodedata import normalize
 
-from .media import FrameIndex, MediaError, active_hardware_decoder_label, audio_encoder, export_exact
-from .media import export_stream_copy, extract_filmstrip, extract_filmstrip_fast, extract_waveform_fast
-from .media import ffmpeg, ffprobe, fingerprint, load_index, preview_stream_copy_range, publish_file
-from .media import quick_probe, read_frame_png, read_frame_png_fast, select_audio_tracks, source_identity
-from .media import write_json
+from .media import (
+    FrameIndex,
+    MediaError,
+    active_hardware_decoder_label,
+    audio_encoder,
+    export_exact,
+    export_stream_copy,
+    extract_filmstrip,
+    extract_filmstrip_fast,
+    extract_waveform_fast,
+    ffmpeg,
+    ffprobe,
+    fingerprint,
+    list_verified_hardware_encoders,
+    load_index,
+    preview_stream_copy_range,
+    publish_file,
+    quick_probe,
+    read_frame_png,
+    read_frame_png_fast,
+    select_audio_tracks,
+    select_best_hardware_encoder,
+    source_identity,
+    write_json,
+)
 from .metadata_export import build_ffmetadata, export_cmx3600_edl, export_mkv_chapters_xml, export_timeline_csv
 from .metadata_export import parse_setlist_csv, reconcile_setlist
 from .naming import MNET_TEMPLATE, SUPPORTED_CONTAINERS, broadcast_prefix as infer_broadcast_prefix
 from .naming import parse_source_metadata, render_filename
 from .progress import Progress, emit
 
-CODECS = ("ffv1", "h264", "hevc-videotoolbox", "mpeg2-smart", "hevc-smart", "stream-copy")
+CODECS = (
+    "ffv1", "h264", "h264-hw", "h264-nvenc", "h264-qsv", "h264-amf",
+    "hevc-videotoolbox", "hevc-hw", "hevc-nvenc", "hevc-qsv", "hevc-amf",
+    "mpeg2-smart", "hevc-smart", "stream-copy",
+)
 PROGRAM_PRESET_NAMES = (
     "auto", "inkigayo", "music-bank", "weekly-music",
     "gayo-festival", "award-show", "concert-festival", "generic",
@@ -97,26 +121,10 @@ class LocalBackend:
         if program_preset not in PROGRAM_PRESET_NAMES:
             raise MediaError(f"Unsupported program preset: {program_preset}")
         started = perf_counter()
-        name = normalize("NFC", self.source.stem).casefold()
-        inkigayo = program_preset == "inkigayo" or (
-            program_preset == "auto" and ("인기가요" in name or "inkigayo" in name)
-        )
-        music_bank = program_preset == "music-bank" or (
-            program_preset == "auto" and not inkigayo and (
-                "뮤직뱅크" in name or "music bank" in name or "musicbank" in name or "music-bank" in name
-            )
-        )
-        use_universal = program_preset not in {"auto", "inkigayo", "music-bank"} or (
-            program_preset == "auto" and not inkigayo and not music_bank
-        )
-        if use_universal:
-            universal_preset = "weekly-music" if program_preset == "auto" else program_preset
-            detector = f"universal:{universal_preset}"
-        else:
-            universal_preset = program_preset
-            detector = "inkigayo" if inkigayo else "music-bank"
-        if performance_references and not merge_references:
-            detector = "audio-reference"
+        # Unified show-agnostic analysis: all presets share universal multi-modal detection
+        # instead of forking per TV program layout.
+        universal_preset = "generic" if program_preset == "generic" else "auto"
+        detector = "audio-reference" if (performance_references and not merge_references) else f"universal:{universal_preset}"
         probe_video = self.probe["video"]
         accel_label = active_hardware_decoder_label(probe_video)
         emit(events, "analysis", "started", detector=detector, program_preset=program_preset,
@@ -137,14 +145,11 @@ class LocalBackend:
             from .universal import analyze_universal
 
             ocr = OCR(self.workspace, ocr_backend, ocr_command)
-            if use_universal:
-                result = analyze_universal(
-                    self.source, self.index, self.workspace,
-                    preset=universal_preset, ocr=ocr, vision_backend=vision_backend,
-                    audio_backend=audio_backend, progress=events,
-                )
-            else:
-                result = self._analyze_broadcast(inkigayo, ocr, speech_model, vision_backend, audio_backend, events)
+            result = analyze_universal(
+                self.source, self.index, self.workspace,
+                preset=universal_preset, ocr=ocr, vision_backend=vision_backend,
+                audio_backend=audio_backend, progress=events,
+            )
             result["ocr_backend"] = ocr.backend
             result["program_preset"] = program_preset
             if references is not None:
@@ -389,26 +394,41 @@ class LocalBackend:
                     "no complete HEVC GOP", "requires progressive HEVC", "Matroska input",
                     "Matroska, MP4, MOV, or MPEG-TS", "missing parameter sets",
                     "four-byte NAL lengths", "in-band parameter sets",
+                    "hardware HEVC encoder",
                 )):
                     raise
                 field_order = self.index.video.get("field_order", "unknown")
                 interlaced = field_order in {"tt", "bb", "tb", "bt"}
-                vt_ok = (
-                    sys.platform == "darwin"
-                    and not interlaced
-                    and self.index.video.get("pix_fmt") in {"yuv420p", "yuv420p10le"}
-                )
-                fallback = "hevc-videotoolbox" if vt_ok else "h264"
+                hevc_hw = None if interlaced else select_best_hardware_encoder("hevc")
+                h264_hw = None if interlaced else select_best_hardware_encoder("h264")
+                fallback = "hevc-hw" if hevc_hw else ("h264-hw" if h264_hw else "h264")
                 return export_exact(
                     self.source, self.index, start, end, destination, codec=fallback,
                     audio_streams=audio_streams, audio_codec=audio_codec,
                     metadata=metadata, chapters=chapters, progress=progress, verify_decode=verify_decode,
                 )
-        return export_exact(
-            self.source, self.index, start, end, destination, codec=codec, audio_streams=audio_streams,
-            audio_codec=audio_codec, metadata=metadata, chapters=chapters,
-            progress=progress, verify_decode=verify_decode,
-        )
+        try:
+            return export_exact(
+                self.source, self.index, start, end, destination, codec=codec, audio_streams=audio_streams,
+                audio_codec=audio_codec, metadata=metadata, chapters=chapters,
+                progress=progress, verify_decode=verify_decode,
+            )
+        except MediaError as exc:
+            reason = str(exc)
+            if "Requested GPU encoder" not in reason and "Hardware HEVC encoder requires" not in reason:
+                raise
+            field_order = self.index.video.get("field_order", "unknown")
+            interlaced = field_order in {"tt", "bb", "tb", "bt"}
+            target_family = "hevc" if "hevc" in codec else "h264"
+            best_hw = None if interlaced else select_best_hardware_encoder(target_family)
+            fallback = f"{target_family}-hw" if best_hw else "h264"
+            res = export_exact(
+                self.source, self.index, start, end, destination, codec=fallback,
+                audio_streams=audio_streams, audio_codec=audio_codec,
+                metadata=metadata, chapters=chapters, progress=progress, verify_decode=verify_decode,
+            )
+            res.setdefault("warnings", []).append(f"{reason}; fell back to {fallback}")
+            return res
 
     def waveform(self, *, bins: int = 1200) -> dict:
         if not self.has_cached_index:
@@ -594,7 +614,7 @@ class LocalBackend:
             end = min(len(self.index.pts), max(start + 1, end))
             spans = [("encode", start, end)]
             extra_job_fields: dict = {}
-            video_codec = "hevc" if codec == "hevc-videotoolbox" else codec
+            video_codec = "hevc" if codec.startswith("hevc") else ("h264" if codec.startswith("h264") else codec)
             if codec == "stream-copy":
                 aligned = preview_stream_copy_range(self.index, start, end)
                 spans = [("copy", aligned["actual_start_frame"], aligned["actual_end_frame"])]
@@ -906,12 +926,9 @@ class LocalBackend:
                     except MediaError:
                         field_order = self.index.video.get("field_order", "unknown")
                         interlaced = field_order in {"tt", "bb", "tb", "bt"}
-                        vt_ok = (
-                            sys.platform == "darwin"
-                            and not interlaced
-                            and self.index.video.get("pix_fmt") in {"yuv420p", "yuv420p10le"}
-                        )
-                        effective_codec = "hevc-videotoolbox" if vt_ok else "h264"
+                        hevc_hw = None if interlaced else select_best_hardware_encoder("hevc")
+                        h264_hw = None if interlaced else select_best_hardware_encoder("h264")
+                        effective_codec = "hevc-hw" if hevc_hw else ("h264-hw" if h264_hw else "h264")
                         break
 
             total_parts = max(1, len(resolved_spans))

@@ -42,7 +42,15 @@ public static partial class NamingEngine
         ["mpeg2-smart"] = "MPEG2",
         ["ffv1"] = "FFV1",
         ["h264"] = "H264",
+        ["h264-hw"] = "H264",
+        ["h264-nvenc"] = "H264",
+        ["h264-qsv"] = "H264",
+        ["h264-amf"] = "H264",
         ["hevc-videotoolbox"] = "HEVC",
+        ["hevc-hw"] = "HEVC",
+        ["hevc-nvenc"] = "HEVC",
+        ["hevc-qsv"] = "HEVC",
+        ["hevc-amf"] = "HEVC",
         ["hevc-smart"] = "HEVC",
         ["stream-copy"] = "COPY"
     };

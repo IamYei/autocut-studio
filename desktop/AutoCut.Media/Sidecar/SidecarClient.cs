@@ -186,12 +186,22 @@ public sealed class SidecarClient
             "        __import__(p)\n" +
             "    except Exception:\n" +
             "        missing.append('opencv-python-headless' if p == 'cv2' else ('Pillow' if p == 'PIL' else p))\n" +
+            "gpu_label = ''\n" +
+            "hw_encoders = []\n" +
+            "try:\n" +
+            "    from autocut.media import active_hardware_decoder_label, list_verified_hardware_encoders\n" +
+            "    gpu_label = active_hardware_decoder_label() or ''\n" +
+            "    hw_encoders = list_verified_hardware_encoders() or []\n" +
+            "except Exception:\n" +
+            "    pass\n" +
             "print(json.dumps({\n" +
             "    'python': sys.version.split()[0],\n" +
             "    'executable': sys.executable,\n" +
             "    'ffmpeg': bool(shutil.which('ffmpeg')),\n" +
             "    'ffprobe': bool(shutil.which('ffprobe')),\n" +
-            "    'missing': missing\n" +
+            "    'missing': missing,\n" +
+            "    'gpu_label': gpu_label,\n" +
+            "    'hw_encoders': hw_encoders\n" +
             "}))\n";
 
         try
@@ -224,19 +234,37 @@ public sealed class SidecarClient
                 }
             }
 
+            var gpuLabel = root.TryGetProperty("gpu_label", out var gl) ? gl.GetString() ?? "" : "";
+            var hwEncoders = new List<string>();
+            if (root.TryGetProperty("hw_encoders", out var hwArr) && hwArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in hwArr.EnumerateArray())
+                {
+                    var name = el.GetString();
+                    if (!string.IsNullOrWhiteSpace(name))
+                        hwEncoders.Add(name);
+                }
+            }
+
             var issues = new List<string>();
             if (!sidecarFound) issues.Add("autocut/ sidecar missing");
             if (!ffmpegOk || !ffprobeOk) issues.Add("FFmpeg/FFprobe not found on PATH");
             if (missing.Count > 0) issues.Add($"Optional AI/Collage packages missing: {string.Join(", ", missing)}");
 
+            var gpuSuffix = hwEncoders.Count > 0
+                ? $" · GPU: {(string.IsNullOrWhiteSpace(gpuLabel) ? string.Join(", ", hwEncoders) : gpuLabel)}"
+                : (string.IsNullOrWhiteSpace(gpuLabel) ? "" : $" · GPU: {gpuLabel}");
+
             var summary = issues.Count == 0
-                ? $"Environment Ready · Python {pyVer} · FFmpeg OK · AI ONNX Ready"
-                : string.Join(" · ", issues);
+                ? $"Environment Ready · Python {pyVer} · FFmpeg OK · AI ONNX Ready{gpuSuffix}"
+                : $"{string.Join(" · ", issues)}{gpuSuffix}";
 
             var details =
                 $"Python: {pyVer} ({pyExe})\n" +
                 $"Sidecar Root: {_options.RepositoryRoot} (found={sidecarFound})\n" +
                 $"FFmpeg on PATH: {ffmpegOk} | FFprobe on PATH: {ffprobeOk}\n" +
+                $"Hardware GPU: {(string.IsNullOrWhiteSpace(gpuLabel) ? "CPU Fallback" : gpuLabel)}\n" +
+                $"Verified GPU Encoders: {(hwEncoders.Count == 0 ? "None (CPU fallback)" : string.Join(", ", hwEncoders))}\n" +
                 $"Missing AI/Collage Packages: {(missing.Count == 0 ? "None" : string.Join(", ", missing))}";
 
             return new EnvironmentCheckResult(true, pyVer, ffmpegOk, ffprobeOk, sidecarFound, missing, summary, details);

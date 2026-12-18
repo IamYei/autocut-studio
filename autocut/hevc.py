@@ -12,7 +12,8 @@ from typing import Callable
 import av
 
 from .media import FrameIndex, MediaError, audio_encoder, audio_filters, bounded_input, ffmpeg
-from .media import publish_file, resolve_hdr_and_bitrate, select_audio_tracks, source_identity
+from .media import build_hardware_encoder_args, publish_file, select_audio_tracks
+from .media import select_best_hardware_encoder, source_identity
 
 
 PARAMETER_SETS = {32, 33, 34}
@@ -58,11 +59,14 @@ def parameter_sets(extra: bytes) -> bytes:
 
 def smart_layout(index: FrameIndex, start: int, end: int) -> tuple[int, int]:
     index.span(start, end)
-    if (os.sys.platform != "darwin" or index.video["codec_name"] != "hevc"
+    if (index.video["codec_name"] != "hevc"
             or index.video.get("pix_fmt") not in {"yuv420p", "yuv420p10le"}
             or index.video.get("field_order") not in {"progressive", "unknown", None}
-            or index.time_base != Fraction(1, 1000)):
-        raise MediaError("HEVC smart rendering requires progressive HEVC on macOS with a 1 ms source clock.")
+            or index.time_base != Fraction(1, 1000)
+            or select_best_hardware_encoder("hevc") is None):
+        raise MediaError(
+            "HEVC smart rendering requires progressive HEVC with a 1 ms clock and a hardware HEVC encoder (VideoToolbox / NVENC / QSV / AMF)."
+        )
     first = bisect.bisect_left(index.keyframes, start)
     last = bisect.bisect_left(index.keyframes, end) - 1
     if first >= last:
@@ -121,15 +125,28 @@ def render_edge(source: Path, index: FrameIndex, start: int, end: int, path: Pat
     if start == end:
         return
     first, stop = index.timestamp(start), index.timestamp(end)
-    profile = "main10" if index.video["pix_fmt"] == "yuv420p10le" else "main"
-    hdr_flags, target_bitrate = resolve_hdr_and_bitrate(index.video)
-    ffmpeg(
-        "-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld",
-        *bounded_input(source, index, start, end, preroll=2), "-map", f"0:{index.video['index']}", "-an",
-        "-vf", f"settb={index.time_base},trim=start_pts={first}:end_pts={stop},setpts=PTS-{first}",
-        "-c:v", "hevc_videotoolbox", "-profile:v", profile, "-b:v", target_bitrate, *hdr_flags, "-bf", "0",
-        "-fps_mode:v", "passthrough", "-enc_time_base:v", "filter", str(path),
-    )
+    enc = select_best_hardware_encoder("hevc")
+    if enc is None:
+        raise MediaError("HEVC smart rendering requires a working hardware HEVC encoder.")
+    in_opts, enc_args = build_hardware_encoder_args(enc, index.video, no_bframes=True)
+    trim_expr = f"settb={index.time_base},trim=start_pts={first}:end_pts={stop},setpts=PTS-{first}"
+    try:
+        ffmpeg(
+            *in_opts, *bounded_input(source, index, start, end, preroll=2),
+            "-map", f"0:{index.video['index']}", "-an",
+            "-vf", trim_expr, *enc_args,
+            "-fps_mode:v", "passthrough", "-enc_time_base:v", "filter", str(path),
+        )
+    except MediaError:
+        if not in_opts:
+            raise
+        path.unlink(missing_ok=True)
+        ffmpeg(
+            *bounded_input(source, index, start, end, preroll=2),
+            "-map", f"0:{index.video['index']}", "-an",
+            "-vf", trim_expr, *enc_args,
+            "-fps_mode:v", "passthrough", "-enc_time_base:v", "filter", str(path),
+        )
     with av.open(str(path)) as clip:
         stream = clip.streams.video[0]
         if stream.time_base != index.time_base:

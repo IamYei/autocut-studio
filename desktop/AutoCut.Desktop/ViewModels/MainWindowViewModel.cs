@@ -138,7 +138,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     // Output Setup & Naming Studio state
     [ObservableProperty] private string _outputDirectory = "";
-    [ObservableProperty] private string _selectedVideoCodec = OperatingSystem.IsMacOS() ? "hevc-smart" : "h264";
+    [ObservableProperty] private string _selectedVideoCodec = OperatingSystem.IsMacOS() ? "hevc-smart" : "hevc-hw";
     [ObservableProperty] private string _selectedAudioCodec = "copy";
     [ObservableProperty] private string _outputContainer = "auto";
     [ObservableProperty] private string _exportUnit = "segment";
@@ -200,14 +200,37 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         ["song", "intro", "interlude", "nomination", "reveal", "speech", "outro"];
     private static readonly string[] DefaultParticipantRoleTypes =
         ["performer", "winner", "presenter", "mc", "cameo", "mentioned"];
-    private static readonly string[] DefaultVideoCodecs =
-        ["stream-copy", "hevc-smart", "mpeg2-smart", "hevc-videotoolbox", "h264", "ffv1"];
+    private static string DefaultFallbackVideoCodec => OperatingSystem.IsMacOS() ? "hevc-smart" : "hevc-hw";
+
+    private static readonly string[] MacVideoCodecs =
+        ["stream-copy", "hevc-smart", "mpeg2-smart", "hevc-hw", "h264-hw", "h264", "ffv1"];
+
+    private static readonly string[] GpuVideoCodecs =
+        ["stream-copy", "hevc-smart", "mpeg2-smart", "hevc-hw", "h264-hw", "hevc-nvenc", "h264-nvenc", "hevc-qsv", "h264-qsv", "hevc-amf", "h264-amf", "h264", "ffv1"];
+
+    private static string[] DefaultVideoCodecs => OperatingSystem.IsMacOS() ? MacVideoCodecs : GpuVideoCodecs;
+
     private static readonly string[] DefaultCollageThemes =
         ["studio-dark", "studio-light", "cinema"];
     private static readonly string[] DefaultExportUnits =
         ["segment", "chapter"];
     private static readonly string[] DefaultProgramPresets =
-        ["auto", "inkigayo", "music-bank", "weekly-music", "gayo-festival", "award-show", "concert-festival", "generic"];
+        ["auto", "generic"];
+
+    public static string NormalizeProgramPreset(string? value)
+        => string.Equals(value?.Trim(), "generic", StringComparison.OrdinalIgnoreCase) ? "generic" : "auto";
+
+    public static string NormalizeVideoCodec(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return DefaultFallbackVideoCodec;
+        var clean = value.Trim();
+        if (string.Equals(clean, "hevc-videotoolbox", StringComparison.OrdinalIgnoreCase))
+            return "hevc-hw";
+        return DefaultVideoCodecs.Contains(clean, StringComparer.OrdinalIgnoreCase)
+            ? clean
+            : DefaultFallbackVideoCodec;
+    }
 
     public IReadOnlyList<LanguageOption> Languages => LocalizationService.SupportedLanguages;
     public IReadOnlyList<LicenseEntry> Licenses => LicenseCatalog.All;
@@ -446,11 +469,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "AutoCut Exports");
 
             if (!string.IsNullOrWhiteSpace(settings.DefaultProgramPreset))
-                _selectedProgramPreset = settings.DefaultProgramPreset;
+                _selectedProgramPreset = NormalizeProgramPreset(settings.DefaultProgramPreset);
             if (!string.IsNullOrWhiteSpace(settings.DefaultContainer))
                 _outputContainer = settings.DefaultContainer;
             if (!string.IsNullOrWhiteSpace(settings.DefaultVideoCodec))
-                _selectedVideoCodec = settings.DefaultVideoCodec;
+                _selectedVideoCodec = NormalizeVideoCodec(settings.DefaultVideoCodec);
             if (!string.IsNullOrWhiteSpace(settings.DefaultAudioCodec))
                 _selectedAudioCodec = settings.DefaultAudioCodec;
             _isMetadataDrawerOpen = settings.IsMetadataDrawerOpen;
@@ -1101,7 +1124,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 SelectedNamingPreset = matchedPreset;
         }
 
-        // Default to fast frame-accurate smart render (HEVC VideoToolbox on macOS, MPEG-2 smart, or H.264 exact)
+        // Default to cross-platform frame-accurate smart render / hardware encoder
         if (forceUpdate && !string.IsNullOrWhiteSpace(src.FilePath))
         {
             var isInterlaced = src.IsInterlaced;
@@ -1109,15 +1132,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             {
                 SelectedVideoCodec = "mpeg2-smart";
             }
-            else if (src.VideoCodecName.Equals("hevc", StringComparison.OrdinalIgnoreCase) && OperatingSystem.IsMacOS() && !isInterlaced)
+            else if (src.VideoCodecName.Equals("hevc", StringComparison.OrdinalIgnoreCase) && !isInterlaced)
             {
                 SelectedVideoCodec = Path.GetExtension(src.FilePath).Equals(".mkv", StringComparison.OrdinalIgnoreCase)
                     ? "hevc-smart"
-                    : "hevc-videotoolbox";
+                    : "hevc-hw";
             }
-            else if (OperatingSystem.IsMacOS() && !isInterlaced)
+            else if (!isInterlaced)
             {
-                SelectedVideoCodec = "hevc-videotoolbox";
+                SelectedVideoCodec = "hevc-hw";
             }
             else
             {
@@ -1363,7 +1386,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         try
         {
-            var preset = string.IsNullOrWhiteSpace(SelectedProgramPreset) ? "auto" : SelectedProgramPreset;
+            var preset = NormalizeProgramPreset(SelectedProgramPreset);
             using var det = await _sidecar.AnalyzeAsync(
                 ActiveSource.FilePath,
                 ActiveSource.WorkspaceDir,
@@ -1773,9 +1796,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             SelectedVideoCodec = ActiveSource?.VideoCodecName?.Equals("mpeg2video", StringComparison.OrdinalIgnoreCase) == true
                 ? "mpeg2-smart"
-                : (ActiveSource?.VideoCodecName?.Equals("hevc", StringComparison.OrdinalIgnoreCase) == true && OperatingSystem.IsMacOS()
+                : (ActiveSource?.VideoCodecName?.Equals("hevc", StringComparison.OrdinalIgnoreCase) == true
                     ? "hevc-smart"
-                    : "h264");
+                    : "hevc-hw");
         }
     }
     [RelayCommand] private void SetContainer(string ext) => OutputContainer = ext;
@@ -3079,12 +3102,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         EventName = loaded.EventName;
         BroadcastDate = loaded.BroadcastDate;
         if (!string.IsNullOrWhiteSpace(loaded.ProgramPreset))
-            SelectedProgramPreset = loaded.ProgramPreset;
+            SelectedProgramPreset = NormalizeProgramPreset(loaded.ProgramPreset);
         OutputDirectory = loaded.OutputDirectory;
         OutputContainer = string.IsNullOrWhiteSpace(loaded.OutputContainer) ? "auto" : loaded.OutputContainer;
         FilenameTemplate = loaded.FilenameTemplate;
         ReleaseTag = loaded.ReleaseTag;
-        SelectedVideoCodec = loaded.VideoCodec;
+        SelectedVideoCodec = NormalizeVideoCodec(loaded.VideoCodec);
         SelectedAudioCodec = loaded.AudioCodec;
         AutoGenerateCollage = loaded.Collage.AutoGenerateAfterExport;
         CollageGrid = loaded.Collage.Grid;
