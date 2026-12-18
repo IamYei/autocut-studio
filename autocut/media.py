@@ -26,9 +26,12 @@ AUDIO_CODECS = ("copy", "aac", "flac")
 def hardware_accel_input_args(video: dict | None = None) -> list[str]:
     """Return platform-native hardware decode flags for FFmpeg (VideoToolbox / D3D11VA / CUDA / VA-API)."""
     codec = str((video or {}).get("codec_name") or "").lower()
+    field_order = str((video or {}).get("field_order") or "").lower()
     if codec and codec not in {"h264", "hevc", "mpeg2video", "vp9", "av1", "prores", "mpeg4"}:
         return []
     if sys.platform == "darwin":
+        if field_order in {"tt", "bb", "tb", "bt"}:
+            return []
         if codec in {"", "h264", "hevc", "mpeg2video", "prores", "vp9", "av1"}:
             return ["-hwaccel", "videotoolbox"]
         return []

@@ -458,6 +458,132 @@ class EngineV2Tests(unittest.TestCase):
         self.assertTrue(res["warnings"])
         self.assertEqual(res["mode"], "exact-h264")
 
+    def test_bgm_speech_exclusion_and_rap_verse_continuity(self) -> None:
+        from autocut.universal import _audio_windows_from_scores
+
+        # Build a realistic broadcast timeline (2.25s steps):
+        # 0..180s: rap-heavy stage (music=0.65, speech=0.58, sing=0.33, plus an 11s rap break at 40..51s)
+        # 185..250s: MC / Award talk with 0.55 BGM (music=0.55, speech=0.74, sing=0.12)
+        # 255..300s: Encore singing (music=0.60, speech=0.14, sing=0.58)
+        rows = []
+        t = 1.5
+        while t <= 305.0:
+            if t <= 180.0:
+                if 40.0 <= t <= 50.5:
+                    rows.append([t, 0.72, 0.62, 0.21, 0.0])  # heavy rap break inside song
+                elif 24.0 <= t <= 62.0:
+                    rows.append([t, 0.65, 0.58, 0.34, 0.0])  # rap verse with vocal melody
+                else:
+                    rows.append([t, 0.64, 0.12, 0.58, 0.0])  # chorus / verse
+            elif 185.0 <= t <= 250.0:
+                rows.append([t, 0.55, 0.74, 0.12, 0.15])     # MC / Award with BGM
+            elif 255.0 <= t <= 300.0:
+                rows.append([t, 0.60, 0.14, 0.58, 0.05])     # Encore stage
+            else:
+                rows.append([t, 0.15, 0.10, 0.05, 0.10])
+            t += 2.25
+        scores = np.array(rows, dtype=np.float64)
+        music_spans, speech_spans, _ = _audio_windows_from_scores(
+            scores, min_stage_seconds=35.0, min_mc_seconds=10.0, split_long=False,
+        )
+        # Rap stage stays ONE continuous span (0..180s), BGM-MC (185..250s) is EXCLUDED from music_spans,
+        # and trailing Encore (255..300s) is a separate music span!
+        self.assertEqual(len(music_spans), 2)
+        self.assertLessEqual(music_spans[0][0], 3.0)
+        self.assertGreaterEqual(music_spans[0][1], 178.0)
+        self.assertGreaterEqual(music_spans[1][0], 252.0)
+        self.assertTrue(any(s <= 192.0 and e >= 245.0 for s, e in speech_spans))
+
+    def test_credit_anchored_intro_titles_fuzzy_dedupe_and_noise_filters(self) -> None:
+        from autocut.universal import (
+            _dedupe_artist_from_title,
+            _extract_credit_anchored_title,
+            _is_broadcast_noise,
+        )
+
+        # Two-line credit-anchored intro (skips composer continuation lines!)
+        lines_2 = [
+            {"text": "작사 Rizin (ARTiffect)  작곡 329 (ARTiffect)", "x": 0.45, "y": 0.08, "confidence": 0.95},
+            {"text": "UM SEJUNG(153/Joombas), Kang Eunjeong", "x": 0.45, "y": 0.12, "confidence": 0.92},
+            {"text": "RESCENE(리센느)", "x": 0.45, "y": 0.17, "confidence": 0.96},
+            {"text": "Deja Vu", "x": 0.45, "y": 0.21, "confidence": 0.98},
+        ]
+        art, tit = _extract_credit_anchored_title(lines_2, known_artist="RESCENE(리센느)")
+        self.assertEqual(art, "RESCENE(리센느)")
+        self.assertEqual(tit, "Deja Vu")
+
+        # Single-line concatenated intro title + artist (M Countdown / Inkigayo compact layout)
+        lines_1 = [
+            {"text": "작사 조윤경 작곡 Ludwig Lindell", "x": 0.40, "y": 0.10, "confidence": 0.95},
+            {"text": "TILT 레드벨벳-아이린&슬기", "x": 0.40, "y": 0.16, "confidence": 0.97},
+        ]
+        art1, tit1 = _extract_credit_anchored_title(lines_1, known_artist="레드벨벳-아이린&슬기")
+        self.assertEqual(art1, "레드벨벳-아이린&슬기")
+        self.assertEqual(tit1, "TILT")
+
+        # Fuzzy OCR duplicate suppression (KOIKEYZ vs KO1KEYZ)
+        self.assertEqual(_dedupe_artist_from_title("KOIKEYZ", "KO1KEYZ"), ("KOIKEYZ", None))
+        self.assertEqual(_dedupe_artist_from_title("RESCENE(리센느)", "Deja Vu RESCENE"), ("RESCENE(리센느)", "Deja Vu"))
+
+        # Universal broadcast ticker/badge/OCR-typo noise rejection
+        for junk in ["실시간 업 투표 진행 중", "HOLIEBUT", "UHDSBS", "SPECIAL STAGE", "최초 공개", "[리브]"]:
+            self.assertTrue(_is_broadcast_noise(junk), f"Expected noise to be rejected: {junk!r}")
+
+    def test_award_position_guard_encore_audio_snap_and_interlaced_hwaccel(self) -> None:
+        from autocut.media import hardware_accel_input_args
+        from autocut.universal import _classify_inter_stage_gaps
+
+        # Interlaced 1080i streams must bypass VideoToolbox hwaccel on macOS to prevent init failures
+        with mock.patch("sys.platform", "darwin"):
+            self.assertEqual(hardware_accel_input_args({"codec_name": "h264", "field_order": "tt"}), [])
+            self.assertEqual(hardware_accel_input_args({"codec_name": "hevc", "field_order": "progressive"}), ["-hwaccel", "videotoolbox"])
+
+        # Mid-show "1위 후보" preview between stage-01 and stage-02 must NOT steal award-01,
+        # while the real end-of-show award + encore snaps cleanly to singing onset even if watermark drops!
+        idx = FrameIndex(
+            media={"path": "show.mkv"},
+            video={"index": 0, "time_base": "1/1000", "source_origin": 0.0},
+            audio=[],
+            pts=[i * 40 for i in range(15000)],
+            keyframes=[],
+            end_pts=600000,
+        )
+        stages = [
+            {"id": "stage-01", "kind": "stage", "artist": "AAA", "title": "Song1",
+             "suggested_start_frame": idx.frame_at(10.0), "suggested_end_frame": idx.frame_at(190.0)},
+            {"id": "stage-02", "kind": "stage", "artist": "BBB", "title": "Song2",
+             "suggested_start_frame": idx.frame_at(260.0), "suggested_end_frame": idx.frame_at(450.0)},
+        ]
+        rows = []
+        for t in range(0, 600):
+            if 10 <= t < 190 or 260 <= t < 450:
+                rows.append([float(t), 0.72, 0.08, 0.65, 0.05])
+            elif 195 <= t < 255 or 455 <= t < 547:
+                rows.append([float(t), 0.50, 0.72, 0.12, 0.25])  # BGM-backed MC / Award
+            elif 547 <= t < 598:
+                rows.append([float(t), 0.62, 0.14, 0.60, 0.05])  # Encore starts right at t=547s
+            else:
+                rows.append([float(t), 0.15, 0.10, 0.05, 0.05])
+        scores = np.array(rows, dtype=np.float64)
+        kf_map = {s: self.source for s in range(0, 600, 5)}
+        raw_ocr = {
+            220: [{"text": "1위 후보 실시간 앱 투표 진행 중"}],  # mid-show preview!
+            490: [{"text": "1위 수상 축하합니다"}],               # real end-of-show award!
+        }
+        # Watermark drops during ending credits / encore (545..598)
+        wm_scores = {s: (0.10 if s >= 545 else 0.90) for s in range(0, 600, 5)}
+        gaps = _classify_inter_stage_gaps(
+            self.source, idx, stages, scores, kf_map, {}, {}, {}, {}, [], [(480.0, 540.0)],
+            preset="weekly-music", watermark_scores=wm_scores, raw_ocr_by_sec=raw_ocr,
+        )
+        awards = [g for g in gaps if g["kind"] == "award"]
+        encores = [g for g in gaps if g["kind"] == "encore"]
+        self.assertEqual(len(awards), 1)
+        self.assertGreaterEqual(awards[0]["start_seconds"], 448.0)
+        self.assertEqual(len(encores), 1)
+        # Encore boundary snapped precisely to singing onset around 547s (not coarse 8s bin!)
+        self.assertLessEqual(abs(encores[0]["start_seconds"] - 547.0), 2.5)
+
 
 if __name__ == "__main__":
     unittest.main()
