@@ -1956,6 +1956,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void JumpToFilmstripFrame(int frame) => JumpToFrame(frame);
 
+    public void SeekSeconds(double seconds)
+    {
+        if (ActiveSource is null || ActiveSource.FrameCount <= 0)
+            return;
+        var dur = Math.Max(0.001, ActiveSource.DurationSeconds);
+        var ratio = Math.Clamp(seconds / dur, 0.0, 1.0);
+        var frame = (int)Math.Round(ratio * Math.Max(0, ActiveSource.FrameCount - 1));
+        JumpToFrame(frame);
+    }
+
     public void JumpToFrame(int frame)
     {
         if (ActiveSource is null)
@@ -3899,10 +3909,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 "--work", ActiveSource.WorkspaceDir,
                 "--frame", CurrentFrame.ToString(CultureInfo.InvariantCulture)
             };
-            if (ActiveSource.VideoStreamIndex.HasValue)
+            if (ActiveSource.VideoStreamIndex >= 0)
             {
                 args.Add("--video-stream");
-                args.Add(ActiveSource.VideoStreamIndex.Value.ToString(CultureInfo.InvariantCulture));
+                args.Add(ActiveSource.VideoStreamIndex.ToString(CultureInfo.InvariantCulture));
             }
             using var doc = await _sidecar.RunFaceCliAsync(args);
             var rawFaces = new List<(int Num, double Conf, string? Thumb)>();
@@ -3988,10 +3998,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             {
                 args.Add("--auto-largest");
             }
-            if (ActiveSource.VideoStreamIndex.HasValue)
+            if (ActiveSource.VideoStreamIndex >= 0)
             {
                 args.Add("--video-stream");
-                args.Add(ActiveSource.VideoStreamIndex.Value.ToString(CultureInfo.InvariantCulture));
+                args.Add(ActiveSource.VideoStreamIndex.ToString(CultureInfo.InvariantCulture));
             }
             using var _ = await _sidecar.RunFaceCliAsync(args);
             await RefreshFaceLibraryAsync();
@@ -4057,10 +4067,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 "--end-frame", SelectedSegment.EndFrame.ToString(CultureInfo.InvariantCulture),
                 "--max-samples", "6"
             };
-            if (ActiveSource.VideoStreamIndex.HasValue)
+            if (ActiveSource.VideoStreamIndex >= 0)
             {
                 args.Add("--video-stream");
-                args.Add(ActiveSource.VideoStreamIndex.Value.ToString(CultureInfo.InvariantCulture));
+                args.Add(ActiveSource.VideoStreamIndex.ToString(CultureInfo.InvariantCulture));
             }
             using var doc = await _sidecar.RunFaceCliAsync(args);
             var added = doc.RootElement.TryGetProperty("enrolled_count", out var eEl)
@@ -4103,10 +4113,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 "--end-frame", SelectedSegment.EndFrame.ToString(CultureInfo.InvariantCulture),
                 "--samples", "8"
             };
-            if (ActiveSource.VideoStreamIndex.HasValue)
+            if (ActiveSource.VideoStreamIndex >= 0)
             {
                 args.Add("--video-stream");
-                args.Add(ActiveSource.VideoStreamIndex.Value.ToString(CultureInfo.InvariantCulture));
+                args.Add(ActiveSource.VideoStreamIndex.ToString(CultureInfo.InvariantCulture));
             }
             using var doc = await _sidecar.RunFaceCliAsync(args);
             if (doc.RootElement.TryGetProperty("candidates", out var cArr) && cArr.ValueKind == JsonValueKind.Array)
@@ -4176,10 +4186,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 "scan-all", ActiveSource.FilePath, "--work", ActiveSource.WorkspaceDir,
                 "--manifest", reviewedPath, "--samples", "6"
             };
-            if (ActiveSource.VideoStreamIndex.HasValue)
+            if (ActiveSource.VideoStreamIndex >= 0)
             {
                 args.Add("--video-stream");
-                args.Add(ActiveSource.VideoStreamIndex.Value.ToString(CultureInfo.InvariantCulture));
+                args.Add(ActiveSource.VideoStreamIndex.ToString(CultureInfo.InvariantCulture));
             }
             using var doc = await _sidecar.RunFaceCliAsync(args);
             var segTitleMap = ActiveSource.Segments.ToDictionary(s => s.Id, s => s.DisplayTitle, StringComparer.Ordinal);
