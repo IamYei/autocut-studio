@@ -427,6 +427,7 @@ public sealed class SidecarClient
         bool mergeReferences = false,
         Action<ProgressEvent>? onProgress = null,
         int? videoStream = null,
+        string? faceLibraryPath = null,
         CancellationToken ct = default)
     {
         Directory.CreateDirectory(workDir);
@@ -446,6 +447,8 @@ public sealed class SidecarClient
             args.AddRange(["--performance-references", performanceReferences]);
         if (mergeReferences)
             args.Add("--merge-references");
+        if (!string.IsNullOrWhiteSpace(faceLibraryPath) && File.Exists(faceLibraryPath))
+            args.AddRange(["--face-library", faceLibraryPath]);
 
         var res = await RunAutocutAsync(args, progressPath, onProgress, ct);
         return ParseJsonOrThrow(res);
@@ -772,8 +775,9 @@ public sealed class SidecarClient
     public async Task<JsonDocument> ExportMetadataSidecarAsync(
         string sourcePath, string workDir, string reviewedManifestPath, string destinationPath, string format, CancellationToken ct = default)
     {
+        var normalized = string.Equals(format, "xml", StringComparison.OrdinalIgnoreCase) ? "chapters-xml" : format;
         var args = BuildGlobalArgs(workDir, null);
-        args.AddRange(["export-metadata", sourcePath, reviewedManifestPath, destinationPath, "--format", format]);
+        args.AddRange(["export-metadata", sourcePath, reviewedManifestPath, destinationPath, "--format", normalized]);
         var res = await RunAutocutAsync(args, null, null, ct);
         return ParseJsonOrThrow(res);
     }

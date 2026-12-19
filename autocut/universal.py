@@ -3065,6 +3065,7 @@ def analyze_universal(
     vision_backend: str = "auto",
     audio_backend: str = "auto",
     progress: Progress | None = None,
+    face_library: Path | None = None,
 ) -> dict:
     """Analyze any K-pop broadcast, festival, award show, or generic recording with X-Ray cliffs & OCR."""
     if preset not in PROGRAM_PRESETS:
@@ -3201,6 +3202,39 @@ def analyze_universal(
         xray_stages, kf_map, kf_secs, kf_feats, scores, speech_spans, index.duration,
         source=source, index=index,
     )
+
+    # 4b. Enrich stages with local FaceLibrary identities (zero extra video decoding!)
+    from .faces import match_embeddings_to_library
+
+    for idx_st, st in enumerate(xray_stages):
+        gal = stage_galleries.get(idx_st, [])
+        if not gal:
+            continue
+        lib_matches = match_embeddings_to_library(gal, library_path=face_library)
+        strong_matches = [m for m in lib_matches if m["hits"] >= 2 or m["best_score"] >= 0.42]
+        if not strong_matches:
+            continue
+        st["face_library_matches"] = [
+            {
+                "person_id": m["person_id"],
+                "name": m["names"][0] if m.get("names") else m["person_id"],
+                "group": m.get("group"),
+                "hits": m["hits"],
+                "score": round(float(m["best_score"]), 3),
+            }
+            for m in strong_matches[:4]
+        ]
+        st["roles"] = [
+            {
+                "name": m["names"][0] if m.get("names") else m["person_id"],
+                "role": "performer",
+            }
+            for m in strong_matches[:6]
+        ]
+        if not st.get("artist"):
+            top = strong_matches[0]
+            st["artist"] = top.get("group") or (top["names"][0] if top.get("names") else top["person_id"])
+
     emit(
         progress, "xray", "finished", percent=80.0, accel=accel_label,
         partial_candidates=[{
@@ -3267,6 +3301,7 @@ def analyze_universal(
             "start_seconds": round(index.seconds(start_f), 3),
             "end_seconds": round(index.seconds(end_f), 3),
             "source_ends_during_clip": source_ends,
+            **({"roles": st["roles"]} if st.get("roles") else {}),
             "evidence": {
                 "anchor_type": st.get("anchor_type"),
                 "card_span": [round(st["card_first"], 1), round(st["card_last"], 1)],
@@ -3274,6 +3309,7 @@ def analyze_universal(
                 "end_evidence": end_ev,
                 "xray_curve": st.get("xray_curve", []),
                 "ocr_lines": st.get("ocr_lines", [])[:8],
+                **({"face_library_matches": st["face_library_matches"]} if st.get("face_library_matches") else {}),
             },
         })
         pct = 81.0 + 16.0 * (idx / total_stages)
@@ -3298,6 +3334,46 @@ def analyze_universal(
         watermark_scores=watermark_scores, supported_kinds=cfg.get("supported_kinds"),
         raw_ocr_by_sec=raw_ocr_by_sec,
     )
+    # Enrich award / encore / interview / mc gaps using cached SFace embeddings against local FaceLibrary
+    for gc in gap_candidates:
+        g_kind = gc.get("kind")
+        if g_kind not in {"award", "encore", "interview", "mc"}:
+            continue
+        gs = float(gc.get("start_seconds", 0.0))
+        ge = float(gc.get("end_seconds", 0.0))
+        gap_vecs = [
+            vec
+            for sec, vecs in face_cache.items()
+            if gs <= sec <= ge
+            for vec in vecs
+        ]
+        if not gap_vecs:
+            continue
+        g_matches = match_embeddings_to_library(gap_vecs, library_path=face_library)
+        strong_g = [m for m in g_matches if m["hits"] >= 2 or m["best_score"] >= 0.40]
+        if not strong_g:
+            continue
+        role_label = "winner" if g_kind == "award" else ("mc" if g_kind == "mc" else "performer")
+        gc["roles"] = [
+            {"name": m["names"][0] if m.get("names") else m["person_id"], "role": role_label}
+            for m in strong_g[:6]
+        ]
+        ev = gc.setdefault("evidence", {})
+        ev["face_library_matches"] = [
+            {
+                "person_id": m["person_id"],
+                "name": m["names"][0] if m.get("names") else m["person_id"],
+                "group": m.get("group"),
+                "hits": m["hits"],
+                "score": round(float(m["best_score"]), 3),
+            }
+            for m in strong_g[:4]
+        ]
+        if not gc.get("artist") and g_kind in {"award", "encore", "interview"}:
+            top = strong_g[0]
+            gc["artist"] = top.get("group") or (top["names"][0] if top.get("names") else top["person_id"])
+            if g_kind == "interview" and str(gc.get("title", "")).startswith("Interview"):
+                gc["title"] = f"Interview · {gc['artist']}"
     candidates.extend(gap_candidates)
 
     # Enforce strict monotonic non-overlapping frame ranges and snap <4.0s non-stage slivers

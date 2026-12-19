@@ -813,6 +813,7 @@ public sealed class FacePerson
     public string GroupName { get; set; } = "";
     public List<string> Aliases { get; set; } = new();
     public int SampleCount { get; set; }
+    public string? ThumbnailBase64 { get; set; }
     public string GroupBadge => string.IsNullOrWhiteSpace(GroupName) ? $"{SampleCount} samples" : $"{GroupName} · {SampleCount}";
 }
 
@@ -820,10 +821,31 @@ public sealed class FaceScanMatch
 {
     public string PersonId { get; set; } = "";
     public string DisplayName { get; set; } = "";
+    public string GroupName { get; set; } = "";
     public double Score { get; set; }
     public int Frame { get; set; }
     public int MatchedFrames { get; set; }
     public bool Confirmed { get; set; }
+    public string SuggestedArtist => !string.IsNullOrWhiteSpace(GroupName) ? GroupName : DisplayName;
+    public string ScoreBadge => string.IsNullOrWhiteSpace(GroupName)
+        ? $"{Score:P0} · #{MatchedFrames}"
+        : $"{GroupName} · {Score:P0} · #{MatchedFrames}";
+}
+
+public sealed class BatchFaceScanItem
+{
+    public string SegmentId { get; set; } = "";
+    public string SegmentTitle { get; set; } = "";
+    public string Kind { get; set; } = "stage";
+    public string SuggestedArtist { get; set; } = "";
+    public string PersonName { get; set; } = "";
+    public string GroupName { get; set; } = "";
+    public double Score { get; set; }
+    public int MatchedFrames { get; set; }
+    public int Frame { get; set; }
+    public string MatchSummary => string.IsNullOrWhiteSpace(GroupName)
+        ? PersonName
+        : $"{GroupName} ({PersonName})";
     public string ScoreBadge => $"{Score:P0} · #{MatchedFrames}";
 }
 
@@ -846,6 +868,11 @@ public sealed class SetlistMatchPreviewItem
     public string CurrentSegmentTitle { get; set; } = "";
     public double Score { get; set; }
     public bool IsMatched { get; set; }
+    public string MatchMethod { get; set; } = "fuzzy";
     public string DisplayTrack => string.IsNullOrWhiteSpace(Artist) ? Title : $"{Artist} - {Title}";
-    public string ScoreText => IsMatched ? $"{Score:P0}" : "—";
+    public string ScoreText => IsMatched
+        ? (string.Equals(MatchMethod, "order_interpolated", StringComparison.OrdinalIgnoreCase)
+            ? $"≈ {Score:P0}"
+            : $"{Score:P0}")
+        : "—";
 }

@@ -114,7 +114,7 @@ class LocalBackend:
         self, *, ocr_command: str | None = None, speech_model: Path | None = None,
         vision_backend: str = "auto", events: Progress | None = None, performance_references: Path | None = None,
         audio_backend: str = "auto", ocr_backend: str = "auto", merge_references: bool = False,
-        program_preset: str = "auto",
+        program_preset: str = "auto", face_library: Path | None = None,
     ) -> dict:
         if merge_references and performance_references is None:
             raise MediaError("Combining reference and programme recognition requires a reference manifest.")
@@ -148,7 +148,7 @@ class LocalBackend:
             result = analyze_universal(
                 self.source, self.index, self.workspace,
                 preset=universal_preset, ocr=ocr, vision_backend=vision_backend,
-                audio_backend=audio_backend, progress=events,
+                audio_backend=audio_backend, progress=events, face_library=face_library,
             )
             result["ocr_backend"] = ocr.backend
             result["program_preset"] = program_preset
@@ -283,7 +283,7 @@ class LocalBackend:
                     "id": candidate["id"], "kind": candidate["kind"],
                     "title": candidate.get("title"), "state": "needs_review",
                     **{key: candidate[key] for key in ("artist", "filename_label", "start_note", "end_note",
-                                                       "source_ends_during_clip", "chapters", "evidence",
+                                                       "source_ends_during_clip", "chapters", "evidence", "roles",
                                                        "pad_before_seconds", "pad_after_seconds",
                                                        "related_stage_id", "performance_reference_id")
                        if key in candidate},
@@ -502,11 +502,12 @@ class LocalBackend:
     def export_metadata(self, timeline: dict, destination: Path, *, fmt: str = "csv") -> dict:
         validated = self._validated_timeline(timeline)
         segments = validated["segments"]
-        if fmt == "csv":
+        normalized_fmt = "chapters-xml" if fmt == "xml" else fmt
+        if normalized_fmt == "csv":
             path = export_timeline_csv(segments, destination)
-        elif fmt == "chapters-xml":
+        elif normalized_fmt == "chapters-xml":
             path = export_mkv_chapters_xml(segments, destination)
-        elif fmt == "edl":
+        elif normalized_fmt == "edl":
             rate = self.index.video.get("avg_frame_rate", "30/1")
             try:
                 num, den = (int(x) for x in str(rate).split("/"))
@@ -516,7 +517,7 @@ class LocalBackend:
             path = export_cmx3600_edl(segments, destination, title=self.source.stem, fps=fps)
         else:
             raise MediaError(f"Unsupported metadata export format: {fmt}")
-        return {"schema": "autocut.metadata-export.v1", "format": fmt, "output": str(path.resolve())}
+        return {"schema": "autocut.metadata-export.v1", "format": normalized_fmt, "output": str(path.resolve())}
 
     def reconcile_setlist(self, timeline: dict, setlist_csv: Path) -> dict:
         validated = self._validated_timeline(timeline)
@@ -665,7 +666,7 @@ class LocalBackend:
         audio_backend: str = "auto", ocr_backend: str = "auto", merge_references: bool = False,
         program_preset: str = "auto", generate_collages: bool = False,
         collage_grid: str = "4x4", collage_theme: str = "studio-dark", container: str = "auto",
-        verify_decode: bool = False,
+        verify_decode: bool = False, face_library: Path | None = None,
     ) -> dict:
         if unit not in ("segment", "chapter"):
             raise MediaError(f"Unsupported export unit: {unit}")
@@ -673,7 +674,7 @@ class LocalBackend:
             ocr_command=ocr_command, speech_model=speech_model, vision_backend=vision_backend, events=events,
             performance_references=performance_references,
             audio_backend=audio_backend, ocr_backend=ocr_backend, merge_references=merge_references,
-            program_preset=program_preset,
+            program_preset=program_preset, face_library=face_library,
         )
         requested_ids = set(clip_ids or [])
         candidates = detections["candidates"]

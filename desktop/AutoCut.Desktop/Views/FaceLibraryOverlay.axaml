@@ -9,87 +9,223 @@
              x:Class="AutoCut.Desktop.Views.FaceLibraryOverlay"
              x:DataType="vm:MainWindowViewModel">
 
-  <Border Classes="ModalCard" Width="760" MaxHeight="600"
+  <Border Classes="ModalCard" Width="880" MaxHeight="660"
           VerticalAlignment="Center" HorizontalAlignment="Center">
     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="12">
       <!-- Header -->
-      <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="8">
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <PathIcon Data="{StaticResource IconFace}" Width="16" Height="16" Foreground="{DynamicResource AccentPrimaryBrush}" />
           <TextBlock Text="{Binding Loc[Face.Title]}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="4" Padding="6,2" VerticalAlignment="Center">
+          <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="5" Padding="7,2" VerticalAlignment="Center"
+                  BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
             <TextBlock Text="{Binding FaceModelsStatusText}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
           </Border>
         </StackPanel>
-        <Button Grid.Column="1" Classes="StudioTool" Command="{Binding RefreshFaceLibraryCommand}"
+        <Button Grid.Column="1" Classes="PrimaryCta" Command="{Binding DownloadFaceModelsCommand}"
+                IsVisible="{Binding NeedsFaceModelsDownload}"
+                IsEnabled="{Binding !IsFaceBusy}" Content="{Binding Loc[Face.DownloadModels]}" />
+        <Button Grid.Column="2" Classes="PrimaryCta" Command="{Binding ScanAllSegmentsFacesCommand}"
+                IsVisible="{Binding HasFaceModels}"
+                IsEnabled="{Binding !IsFaceBusy}" Content="{Binding Loc[Face.ScanAll]}" />
+        <Button Grid.Column="3" Classes="StudioTool" Command="{Binding RefreshFaceLibraryCommand}"
                 IsEnabled="{Binding !IsFaceBusy}" Content="{Binding Loc[Face.Refresh]}" />
-        <Button Grid.Column="2" Classes="IconBtn" Command="{Binding CloseFaceLibraryCommand}" ToolTip.Tip="{Binding Loc[Common.Close]}">
+        <Button Grid.Column="4" Classes="IconBtn" Command="{Binding CloseFaceLibraryCommand}" ToolTip.Tip="{Binding Loc[Common.Close]}">
           <PathIcon Data="{StaticResource IconClose}" Width="14" Height="14" />
         </Button>
       </Grid>
 
-      <!-- Add Idol / Person Row -->
-      <Border Grid.Row="1" Background="{DynamicResource BgTrackBrush}" CornerRadius="8" Padding="10">
-        <Grid ColumnDefinitions="*,180,Auto" ColumnSpacing="8">
-          <TextBox Grid.Column="0" Text="{Binding NewFacePersonName}" Watermark="{Binding Loc[Face.NameHint]}" />
-          <TextBox Grid.Column="1" Text="{Binding NewFacePersonGroup}" Watermark="{Binding Loc[Face.GroupHint]}" />
-          <Button Grid.Column="2" Classes="PrimaryCta" Command="{Binding AddFacePersonCommand}"
-                  IsEnabled="{Binding !IsFaceBusy}" Content="{Binding Loc[Face.AddPerson]}" />
-        </Grid>
+      <!-- Add Idol + Live Frame Multi-Face Picker -->
+      <Border Grid.Row="1" Background="{DynamicResource BgTrackBrush}" CornerRadius="10" Padding="10"
+              BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,170,Auto,Auto" ColumnSpacing="8">
+            <TextBox Grid.Column="0" Text="{Binding NewFacePersonName}" Watermark="{Binding Loc[Face.NameHint]}" />
+            <TextBox Grid.Column="1" Text="{Binding NewFacePersonGroup}" Watermark="{Binding Loc[Face.GroupHint]}" />
+            <Button Grid.Column="2" Classes="PrimaryCta" Command="{Binding AddFacePersonCommand}"
+                    IsEnabled="{Binding !IsFaceBusy}" Content="{Binding Loc[Face.AddPerson]}" />
+            <Button Grid.Column="3" Classes="StudioTool" Command="{Binding DetectCurrentFrameFacesCommand}"
+                    IsEnabled="{Binding !IsFaceBusy}" Content="{Binding Loc[Face.DetectFrame]}" />
+          </Grid>
+
+          <!-- Detected Faces Strip (click any detected crop to enroll into selected or newly typed idol) -->
+          <StackPanel Spacing="6" IsVisible="{Binding HasDetectedFrameFaces}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Text="{Binding FaceTargetLabel}" FontSize="11.5"
+                         Foreground="{DynamicResource AccentPrimaryBrush}" FontWeight="Medium" VerticalAlignment="Center" />
+              <TextBlock Grid.Column="1" Text="{Binding FaceDetectionHintText}" Classes="MutedCaption" VerticalAlignment="Center" />
+            </Grid>
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+              <ItemsControl ItemsSource="{Binding DetectedFrameFaces}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="8" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DetectedFaceTileViewModel">
+                    <Button Classes="StudioTool" Padding="5" Click="OnEnrollDetectedFaceClick">
+                      <StackPanel Spacing="4" Width="64" HorizontalAlignment="Center">
+                        <Border Width="54" Height="54" CornerRadius="8" ClipToBounds="True"
+                                Background="{DynamicResource BgCanvasBrush}" HorizontalAlignment="Center">
+                          <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
+                        </Border>
+                        <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+                          <TextBlock Text="{Binding LabelText}" FontSize="10.5" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding ConfidenceText}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </StackPanel>
       </Border>
 
-      <!-- Enrolled Gallery vs Scan Selected Segment -->
-      <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="14">
+      <!-- Enrolled Gallery vs Single/Batch Recognition Results -->
+      <Grid Grid.Row="2" ColumnDefinitions="1.2*,*" ColumnSpacing="14">
+        <!-- Left: Enrolled People Gallery with Real Portraits -->
         <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="8">
-          <TextBlock Grid.Row="0" Text="{Binding Loc[Face.EnrolledList]}" FontSize="12" FontWeight="SemiBold" />
-          <ScrollViewer Grid.Row="1" MaxHeight="380">
-            <ItemsControl ItemsSource="{Binding FacePeople}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="models:FacePerson">
-                  <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
-                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
-                      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{Binding GroupBadge}" Classes="MutedCaption" />
-                      </StackPanel>
-                      <Button Grid.Column="1" Classes="StudioTool" Click="OnEnrollCurrentFrameClick"
-                              Content="{Binding [Face.EnrollFrame], Source={x:Static loc:LocalizationService.Instance}}" />
-                      <Button Grid.Column="2" Classes="IconBtn" Click="OnRemovePersonClick"
-                              ToolTip.Tip="{Binding [Face.RemovePerson], Source={x:Static loc:LocalizationService.Instance}}">
-                        <PathIcon Data="{StaticResource IconTrash}" Width="13" Height="13" Foreground="{DynamicResource AccentDangerBrush}" />
-                      </Button>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
+          <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Text="{Binding Loc[Face.EnrolledList]}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding FacePeople.Count}" Classes="MonoTimecode" FontSize="11"
+                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+          </Grid>
+
+          <Border Grid.Row="1" Background="{DynamicResource BgTrackBrush}" CornerRadius="10" Padding="6"
+                  BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+            <Grid>
+              <TextBlock Text="{Binding Loc[Face.EmptyGalleryHint]}" Classes="MutedCaption"
+                         TextWrapping="Wrap" Margin="16" VerticalAlignment="Center" HorizontalAlignment="Center"
+                         TextAlignment="Center" IsVisible="{Binding !HasFacePeople}" />
+
+              <ListBox ItemsSource="{Binding FacePeople}"
+                       SelectedItem="{Binding SelectedFacePerson}"
+                       Background="Transparent"
+                       BorderThickness="0"
+                       MaxHeight="370"
+                       IsVisible="{Binding HasFacePeople}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:FacePersonRowViewModel">
+                    <Border Background="{DynamicResource BgSurfaceBrush}" CornerRadius="8" Padding="8,7" Margin="2,3"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                      <Grid ColumnDefinitions="42,*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
+                        <!-- Circular Portrait Thumbnail -->
+                        <Border Grid.Column="0" Width="40" Height="40" CornerRadius="20" ClipToBounds="True"
+                                Background="{DynamicResource BgElevatedBrush}"
+                                BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1">
+                          <Grid>
+                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" IsVisible="{Binding HasThumbnail}" />
+                            <TextBlock Text="{Binding InitialLetter}" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       IsVisible="{Binding NoThumbnail}" />
+                          </Grid>
+                        </Border>
+
+                        <!-- Name & Group/Samples -->
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center" Margin="2,0">
+                          <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding GroupBadge}" Classes="MutedCaption" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+
+                        <!-- Quick Actions: Frame, Stage (6 angles), Photo, Remove -->
+                        <Button Grid.Column="2" Classes="StudioTool" Padding="7,4" FontSize="11" Click="OnEnrollCurrentFrameClick"
+                                Content="{Binding [Face.EnrollFrame], Source={x:Static loc:LocalizationService.Instance}}" />
+                        <Button Grid.Column="3" Classes="StudioTool" Padding="7,4" FontSize="11" Click="OnEnrollStageClick"
+                                ToolTip.Tip="{Binding [Face.EnrollStageTip], Source={x:Static loc:LocalizationService.Instance}}"
+                                Content="{Binding [Face.EnrollStage], Source={x:Static loc:LocalizationService.Instance}}" />
+                        <Button Grid.Column="4" Classes="StudioTool" Padding="7,4" FontSize="11" Click="OnEnrollPhotoClick"
+                                ToolTip.Tip="{Binding [Face.EnrollPhotoTip], Source={x:Static loc:LocalizationService.Instance}}"
+                                Content="{Binding [Face.EnrollPhoto], Source={x:Static loc:LocalizationService.Instance}}" />
+                        <Button Grid.Column="5" Classes="IconBtn" Click="OnRemovePersonClick"
+                                ToolTip.Tip="{Binding [Face.RemovePerson], Source={x:Static loc:LocalizationService.Instance}}">
+                          <PathIcon Data="{StaticResource IconTrash}" Width="13" Height="13" Foreground="{DynamicResource AccentDangerBrush}" />
+                        </Button>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
+          </Border>
         </Grid>
 
+        <!-- Right: Single Segment vs Full-Broadcast Batch Matches -->
         <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="8">
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-            <TextBlock Text="{Binding Loc[Face.ScanMatches]}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
-            <Button Grid.Column="1" Classes="PrimaryCta" Command="{Binding ScanSelectedSegmentFacesCommand}"
+          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <Border Grid.Column="0" Classes="SegmentedTrack">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Classes="SegmentPill" Classes.Active="{Binding IsFaceSingleTab}"
+                        Command="{Binding SetFaceResultsTabCommand}" CommandParameter="single"
+                        Content="{Binding Loc[Face.TabSingle]}" />
+                <Button Classes="SegmentPill" Classes.Active="{Binding IsFaceBatchTab}"
+                        Command="{Binding SetFaceResultsTabCommand}" CommandParameter="batch"
+                        Content="{Binding Loc[Face.TabBatch]}" />
+              </StackPanel>
+            </Border>
+            <Button Grid.Column="2" Classes="PrimaryCta"
+                    IsVisible="{Binding IsFaceSingleTab}"
+                    Command="{Binding ScanSelectedSegmentFacesCommand}"
                     IsEnabled="{Binding !IsFaceBusy}" Content="{Binding Loc[Face.ScanSelected]}" />
+            <Button Grid.Column="2" Classes="PrimaryCta"
+                    IsVisible="{Binding IsFaceBatchTab}"
+                    Command="{Binding ApplyAllBatchFaceMatchesCommand}"
+                    IsEnabled="{Binding HasBatchFaceScanItems}" Content="{Binding Loc[Face.ApplyAllBatch]}" />
           </Grid>
-          <ScrollViewer Grid.Row="1" MaxHeight="380">
-            <ItemsControl ItemsSource="{Binding FaceScanMatches}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="models:FaceScanMatch">
-                  <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10,8" Margin="0,0,0,6">
-                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="12.5" />
-                        <TextBlock Text="{Binding ScoreBadge}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource AccentEmeraldBrush}" />
-                      </StackPanel>
-                      <Button Grid.Column="1" Classes="StudioTool" Click="OnApplyFaceArtistClick"
-                              Content="{Binding [Face.ApplyArtist], Source={x:Static loc:LocalizationService.Instance}}" />
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </ScrollViewer>
+
+          <!-- Single Segment Matches -->
+          <Border Grid.Row="1" Background="{DynamicResource BgTrackBrush}" CornerRadius="10" Padding="8"
+                  BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                  IsVisible="{Binding IsFaceSingleTab}">
+            <ScrollViewer MaxHeight="360">
+              <ItemsControl ItemsSource="{Binding FaceScanMatches}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:FaceScanMatch">
+                    <Border Background="{DynamicResource BgSurfaceBrush}" CornerRadius="8" Padding="10,8" Margin="0,0,0,6"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding ScoreBadge}" Classes="MonoTimecode" FontSize="11" Foreground="{DynamicResource AccentEmeraldBrush}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="StudioTool" Click="OnApplyFaceArtistClick"
+                                Content="{Binding [Face.ApplyArtist], Source={x:Static loc:LocalizationService.Instance}}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Border>
+
+          <!-- Full-Broadcast Batch Matches -->
+          <Border Grid.Row="1" Background="{DynamicResource BgTrackBrush}" CornerRadius="10" Padding="8"
+                  BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                  IsVisible="{Binding IsFaceBatchTab}">
+            <ScrollViewer MaxHeight="360">
+              <ItemsControl ItemsSource="{Binding BatchFaceScanItems}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:BatchFaceScanItem">
+                    <Border Background="{DynamicResource BgSurfaceBrush}" CornerRadius="8" Padding="10,8" Margin="0,0,0,6"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding SegmentTitle}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding MatchSummary}" FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding ScoreBadge}" Classes="MonoTimecode" FontSize="10.5" Foreground="{DynamicResource AccentEmeraldBrush}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="StudioTool" Click="OnApplyBatchFaceMatchClick"
+                                Content="{Binding [Face.ApplyOne], Source={x:Static loc:LocalizationService.Instance}}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Border>
         </Grid>
       </Grid>
     </Grid>

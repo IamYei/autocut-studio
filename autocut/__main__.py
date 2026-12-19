@@ -46,6 +46,7 @@ def parser() -> argparse.ArgumentParser:
         action.add_argument("--progress-jsonl", type=Path, help="Write live events to a new JSON Lines file")
         action.add_argument("--performance-references", type=Path, help="Align known performances from a local JSON manifest")
         action.add_argument("--merge-references", action="store_true", help="Run programme recognition alongside audio references")
+        action.add_argument("--face-library", type=Path, help="Optional local FaceLibrary SQLite database for automatic artist/member matching")
     actions.choices["draft"].add_argument("--manual", action="store_true", help="Start with an unclassified source")
     actions.choices["review"].add_argument("segments", type=Path, help="JSON array of confirmed ranges")
     actions.choices["review"].add_argument("--broadcast-prefix", help="Broadcast date, channel and show for filenames")
@@ -73,7 +74,7 @@ def parser() -> argparse.ArgumentParser:
     exp_meta = actions.choices["export-metadata"]
     exp_meta.add_argument("manifest", type=Path)
     exp_meta.add_argument("destination", type=Path)
-    exp_meta.add_argument("--format", choices=("csv", "chapters-xml", "edl"), default="csv")
+    exp_meta.add_argument("--format", choices=("csv", "chapters-xml", "xml", "edl"), default="csv")
     reconcile = actions.choices["reconcile-setlist"]
     reconcile.add_argument("manifest", type=Path)
     reconcile.add_argument("setlist", type=Path)
@@ -186,7 +187,7 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
                                vision_backend=args.vision_backend, events=events,
                                performance_references=args.performance_references, audio_backend=args.audio_backend,
                                ocr_backend=args.ocr_backend, merge_references=args.merge_references,
-                               program_preset=args.program_preset)
+                               program_preset=args.program_preset, face_library=args.face_library)
     if args.action == "draft":
         return backend.draft(manual=args.manual)
     if args.action == "review":
@@ -217,7 +218,7 @@ def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
             audio_backend=args.audio_backend, ocr_backend=args.ocr_backend, merge_references=args.merge_references,
             program_preset=args.program_preset, generate_collages=args.collage,
             collage_grid=args.collage_grid, collage_theme=args.collage_theme,
-            verify_decode=verify_decode,
+            verify_decode=verify_decode, face_library=args.face_library,
         )
     manifest = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
     if args.action == "plan":

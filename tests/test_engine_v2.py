@@ -584,6 +584,84 @@ class EngineV2Tests(unittest.TestCase):
         # Encore boundary snapped precisely to singing onset around 547s (not coarse 8s bin!)
         self.assertLessEqual(abs(encores[0]["start_seconds"] - 547.0), 2.5)
 
+    def test_face_library_thumbnails_group_and_embedding_matcher(self) -> None:
+        import base64
+        from autocut.face_library import FaceLibrary
+        from autocut.faces import match_embeddings_to_library
+
+        db = self.root / "test-faces.db"
+        model_id = "yunet-sface:test-model-v1"
+        lib = FaceLibrary(db, model_id=model_id)
+        lib.add_person("karina", ["Karina", "카리나"], group="aespa")
+        lib.add_person("wonyoung", ["Wonyoung", "장원영"], group="IVE")
+
+        v_karina = np.zeros(128, dtype=np.float32)
+        v_karina[0] = 0.9
+        v_karina[1] = 0.43589
+        v_karina /= np.linalg.norm(v_karina)
+
+        v_won = np.zeros(128, dtype=np.float32)
+        v_won[5] = 1.0
+
+        fake_png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+        lib.add_embedding("karina", v_karina, sample_id="s1", face_png=fake_png)
+        lib.add_embedding("wonyoung", v_won, sample_id="s2", face_png=fake_png)
+
+        catalog = lib.catalog()
+        by_id = {p["id"]: p for p in catalog["people"]}
+        self.assertEqual(by_id["karina"]["sample_count"], 1)
+        self.assertEqual(by_id["karina"]["group"], "aespa")
+        self.assertEqual(base64.b64decode(by_id["karina"]["thumbnail_b64"]), fake_png)
+
+        # Match slightly perturbed Karina embeddings using zero-decode matcher
+        q1 = v_karina.copy()
+        q1[2] = 0.1
+        q1 /= np.linalg.norm(q1)
+        matched = match_embeddings_to_library([q1, v_karina], library_path=db, model_id=model_id)
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0]["person_id"], "karina")
+        self.assertEqual(matched[0]["group"], "aespa")
+        self.assertEqual(matched[0]["hits"], 2)
+        self.assertGreaterEqual(matched[0]["best_score"], 0.95)
+
+    def test_smart_setlist_parser_and_order_interpolation(self) -> None:
+        from autocut.metadata_export import parse_setlist_csv, reconcile_setlist
+
+        raw = "\n".join([
+            "1. 해나(HAENA) - 시, 분, 초",
+            "02) 전유진 – 아디오스",
+            "[3] RESCENE | Deja Vu (Encore)",
+        ])
+        setlist_file = self.root / "smart-setlist.txt"
+        setlist_file.write_text(raw, encoding="utf-8")
+        rows = parse_setlist_csv(setlist_file)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual((rows[0]["order"], rows[0]["artist"], rows[0]["title"]), (1, "해나(HAENA)", "시, 분, 초"))
+        self.assertEqual((rows[1]["order"], rows[1]["artist"], rows[1]["title"]), (2, "전유진", "아디오스"))
+        self.assertEqual((rows[2]["order"], rows[2]["artist"], rows[2]["title"], rows[2]["kind"]), (3, "RESCENE", "Deja Vu", "encore"))
+
+        # Middle stage has blank OCR -> 2-pass alignment must interpolate it cleanly by monotonic order!
+        segs = [
+            {"id": "stage-01", "kind": "stage", "artist": "해나", "title": "시, 분, 초", "start_frame": 0, "end_frame": 100},
+            {"id": "stage-02", "kind": "stage", "artist": "", "title": "Stage 02", "start_frame": 100, "end_frame": 200},
+            {"id": "encore-01", "kind": "encore", "artist": "RESCENE", "title": "Deja Vu", "start_frame": 200, "end_frame": 300},
+        ]
+        rec = reconcile_setlist(rows, segs)
+        self.assertEqual(rec["matched_count"], 3)
+        by_seg = {m["segment_id"]: m for m in rec["matched"]}
+        self.assertEqual(by_seg["stage-02"]["artist"], "전유진")
+        self.assertEqual(by_seg["stage-02"]["title"], "아디오스")
+        self.assertEqual(by_seg["stage-02"]["match_method"], "order_interpolated")
+
+    def test_xml_metadata_format_alias(self) -> None:
+        from autocut.__main__ import parser
+
+        parsed = parser().parse_args([
+            "--work", str(self.root), "export-metadata", str(self.source),
+            str(self.root / "m.json"), str(self.root / "out.xml"), "--format", "xml",
+        ])
+        self.assertEqual(parsed.format, "xml")
+
 
 if __name__ == "__main__":
     unittest.main()

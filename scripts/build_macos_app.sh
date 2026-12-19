@@ -47,6 +47,10 @@ cp -R "$PUBLISH_DIR/"* "$APP_DIR/Contents/MacOS/"
 chmod +x "$APP_DIR/Contents/MacOS/$EXEC_NAME"
 rsync -a --exclude '__pycache__' --exclude '*.pyc' "$ROOT_DIR/autocut" "$APP_DIR/Contents/Resources/"
 rsync -a --exclude '__pycache__' --exclude '*.pyc' "$ROOT_DIR/programs" "$APP_DIR/Contents/Resources/"
+if [ -d "$ROOT_DIR/.autocut-work/face-models" ]; then
+  mkdir -p "$APP_DIR/Contents/Resources/programs/face-models"
+  cp -f "$ROOT_DIR/.autocut-work/face-models/"*.onnx "$APP_DIR/Contents/Resources/programs/face-models/" 2>/dev/null || true
+fi
 cp "$ROOT_DIR/requirements.txt" "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_LICENSES.md" "$APP_DIR/Contents/Resources/"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST

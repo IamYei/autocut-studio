@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import sqlite3
 from contextlib import closing, contextmanager
@@ -75,6 +76,20 @@ class FaceLibrary:
                     "SELECT id, person_id, source, frame, confirmed FROM samples ORDER BY id"
                 )
             ]
+            thumb_rows = db.execute(
+                "SELECT person_id, face_png FROM samples WHERE face_png IS NOT NULL ORDER BY rowid DESC"
+            ).fetchall()
+        thumbs: dict[str, str] = {}
+        for pid, blob in thumb_rows:
+            if pid not in thumbs and blob:
+                thumbs[pid] = base64.b64encode(bytes(blob)).decode("ascii")
+        counts: dict[str, int] = {}
+        for s in samples:
+            counts[s["person_id"]] = counts.get(s["person_id"], 0) + 1
+        for p in people:
+            p["sample_count"] = counts.get(p["id"], 0)
+            if p["id"] in thumbs:
+                p["thumbnail_b64"] = thumbs[p["id"]]
         return {"model_id": self.model_id, "revision": revision, "people": people, "samples": samples}
 
     def add_person(
@@ -146,22 +161,25 @@ class FaceLibrary:
         queries = list(embeddings)
         with self._connection() as db:
             revision = int(db.execute("SELECT value FROM metadata WHERE key = 'revision'").fetchone()[0])
-            rows = db.execute("""SELECT people.id, people.names, samples.id, samples.vector
+            rows = db.execute("""SELECT people.id, people.names, people.group_name, samples.id, samples.vector
                 FROM samples JOIN people ON people.id = samples.person_id
                 WHERE samples.confirmed = 1 ORDER BY people.id, samples.id""").fetchall()
         if not rows:
             return revision, [[] for _ in queries]
-        vectors = np.stack([np.frombuffer(row[3], dtype="<f4") for row in rows])
+        vectors = np.stack([np.frombuffer(row[4], dtype="<f4") for row in rows])
         matches = []
         for item in queries:
             query = _unit(item)
             if query.size != vectors.shape[1]:
                 raise FaceLibraryError("Face embedding dimensions do not match the library.")
             best = {}
-            for (person_id, names, sample_id, _), score in zip(rows, vectors @ query):
+            for (person_id, names, group_name, sample_id, _), score in zip(rows, vectors @ query):
                 if person_id not in best or score > best[person_id]["score"]:
-                    best[person_id] = {"person_id": person_id, "names": json.loads(names),
-                                       "sample_id": sample_id, "score": float(np.clip(score, -1, 1))}
+                    best[person_id] = {
+                        "person_id": person_id, "names": json.loads(names),
+                        "group": group_name, "sample_id": sample_id,
+                        "score": float(np.clip(score, -1, 1)),
+                    }
             ranked = sorted(best.values(), key=lambda match: (-match["score"], match["person_id"]))
             lead = ranked[0]["score"] - ranked[1]["score"] if len(ranked) > 1 else 2
             for index, match in enumerate(ranked[:5]):
