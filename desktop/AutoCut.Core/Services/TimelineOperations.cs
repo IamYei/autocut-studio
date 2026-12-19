@@ -207,6 +207,78 @@ public static class TimelineOperations
         return copy;
     }
 
+    public static List<SegmentItem> MergeWithPrevious(
+        IReadOnlyList<SegmentItem> segments,
+        string segmentId)
+    {
+        var copy = segments.Select(s => s.DeepClone()).OrderBy(s => s.StartFrame).ToList();
+        var idx = copy.FindIndex(s => s.Id == segmentId);
+        if (idx <= 0)
+            return copy;
+
+        var left = copy[idx - 1];
+        var right = copy[idx];
+        var preferRightMeta = string.Equals(left.Kind, "unclassified", StringComparison.OrdinalIgnoreCase)
+                              && !string.Equals(right.Kind, "unclassified", StringComparison.OrdinalIgnoreCase);
+
+        if (preferRightMeta)
+        {
+            right.StartFrame = left.StartFrame;
+            right.StartSeconds = left.StartSeconds;
+            foreach (var ch in left.Chapters)
+            {
+                ch.ParentId = right.Id;
+                right.Chapters.Add(ch);
+            }
+            right.Chapters.Sort((a, b) => a.StartFrame.CompareTo(b.StartFrame));
+            copy.RemoveAt(idx - 1);
+            return copy;
+        }
+
+        return MergeWithNext(copy, left.Id);
+    }
+
+    /// <summary>
+    /// Removes an unwanted segment by dissolving it into an adjacent segment while keeping
+    /// continuous [0, frameCount) coverage intact. Prefers merging into an unclassified neighbor.
+    /// </summary>
+    public static (List<SegmentItem> Segments, string RemainingId) DissolveSegment(
+        IReadOnlyList<SegmentItem> segments,
+        string segmentId)
+    {
+        var copy = segments.Select(s => s.DeepClone()).OrderBy(s => s.StartFrame).ToList();
+        if (copy.Count <= 1)
+            return (copy, copy.FirstOrDefault()?.Id ?? "");
+
+        var idx = copy.FindIndex(s => s.Id == segmentId);
+        if (idx < 0)
+            return (copy, copy.FirstOrDefault()?.Id ?? "");
+
+        var hasPrev = idx > 0;
+        var hasNext = idx + 1 < copy.Count;
+        var prevUnclassified = hasPrev && string.Equals(copy[idx - 1].Kind, "unclassified", StringComparison.OrdinalIgnoreCase);
+        var nextUnclassified = hasNext && string.Equals(copy[idx + 1].Kind, "unclassified", StringComparison.OrdinalIgnoreCase);
+
+        if (prevUnclassified || (hasPrev && !nextUnclassified))
+        {
+            var targetId = copy[idx - 1].Id;
+            return (MergeWithNext(copy, targetId), targetId);
+        }
+
+        var next = copy[idx + 1];
+        var removed = copy[idx];
+        next.StartFrame = removed.StartFrame;
+        next.StartSeconds = removed.StartSeconds;
+        foreach (var ch in removed.Chapters)
+        {
+            ch.ParentId = next.Id;
+            next.Chapters.Add(ch);
+        }
+        next.Chapters.Sort((a, b) => a.StartFrame.CompareTo(b.StartFrame));
+        copy.RemoveAt(idx);
+        return (copy, next.Id);
+    }
+
     /// <summary>
     /// Moves a shared boundary between two adjacent segments while keeping chapters inside bounds.
     /// </summary>
@@ -246,8 +318,33 @@ public static class TimelineOperations
     {
         var copy = segments.Select(s => s.DeepClone()).OrderBy(s => s.StartFrame).ToList();
         var idx = copy.FindIndex(s => s.Id == segmentId);
-        if (idx <= 0)
+        if (idx < 0)
             return copy;
+
+        var target = copy[idx];
+        if (idx == 0)
+        {
+            // Trim head of the first/single segment by carving an unclassified lead-in [0, frame)
+            if (frame <= 0 || frame >= target.EndFrame)
+                return copy;
+            var sec = FrameToSeconds(frame, frameCount, durationSeconds);
+            var leadIn = new SegmentItem
+            {
+                Id = GenerateUniqueId(copy, "unclassified"),
+                Kind = "unclassified",
+                State = "needs_review",
+                StartFrame = 0,
+                EndFrame = frame,
+                StartSeconds = 0,
+                EndSeconds = sec
+            };
+            target.StartFrame = frame;
+            target.StartSeconds = sec;
+            ClampChapters(target, frameCount, durationSeconds);
+            copy.Insert(0, leadIn);
+            return copy;
+        }
+
         return MoveSharedBoundary(copy, copy[idx - 1].Id, frame, frameCount, durationSeconds);
     }
 
@@ -260,8 +357,33 @@ public static class TimelineOperations
     {
         var copy = segments.Select(s => s.DeepClone()).OrderBy(s => s.StartFrame).ToList();
         var idx = copy.FindIndex(s => s.Id == segmentId);
-        if (idx < 0 || idx + 1 >= copy.Count)
+        if (idx < 0)
             return copy;
+
+        var target = copy[idx];
+        if (idx + 1 >= copy.Count)
+        {
+            // Trim tail of the last/single segment by carving an unclassified outro [frame, frameCount)
+            if (frame <= target.StartFrame || frame >= target.EndFrame)
+                return copy;
+            var sec = FrameToSeconds(frame, frameCount, durationSeconds);
+            var tail = new SegmentItem
+            {
+                Id = GenerateUniqueId(copy, "unclassified"),
+                Kind = "unclassified",
+                State = "needs_review",
+                StartFrame = frame,
+                EndFrame = target.EndFrame,
+                StartSeconds = sec,
+                EndSeconds = target.EndSeconds
+            };
+            target.EndFrame = frame;
+            target.EndSeconds = sec;
+            ClampChapters(target, frameCount, durationSeconds);
+            copy.Add(tail);
+            return copy;
+        }
+
         return MoveSharedBoundary(copy, segmentId, frame, frameCount, durationSeconds);
     }
 

@@ -276,8 +276,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     public bool IsFilterVcr => string.Equals(SegmentFilterKind, "vcr", StringComparison.OrdinalIgnoreCase);
     public bool IsFilterAd => string.Equals(SegmentFilterKind, "ad", StringComparison.OrdinalIgnoreCase);
     public bool IsFilterUnclassified => string.Equals(SegmentFilterKind, "unclassified", StringComparison.OrdinalIgnoreCase);
+    public Thickness TopBarBrandMargin => OperatingSystem.IsMacOS() ? new Thickness(72, 0, 0, 0) : new Thickness(0);
+    public bool CanMergeWithPrevious =>
+        SelectedSegment is not null && AllSegments.IndexOf(SelectedSegment) is > 0;
     public bool CanMergeWithNext =>
         SelectedSegment is not null && AllSegments.IndexOf(SelectedSegment) is >= 0 and var i && i + 1 < AllSegments.Count;
+    public bool IsSelectedKept => SelectedSegment?.IsSelectedForExport == true;
+    public string SelectedSegmentTitleSummary => SelectedSegment is null
+        ? ""
+        : $"{SelectedSegment.DisplayTitle} · {SelectedSegment.DurationText}";
+    public bool ShowDockedQueueStrip => HasQueueItems && IsExportClipsTab;
     public bool IsInspectorTabProps => string.Equals(InspectorTab, "props", StringComparison.OrdinalIgnoreCase);
     public bool IsInspectorTabChapters => string.Equals(InspectorTab, "chapters", StringComparison.OrdinalIgnoreCase);
     public bool IsInspectorTabRoles => string.Equals(InspectorTab, "roles", StringComparison.OrdinalIgnoreCase);
@@ -668,7 +676,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             RefreshFilenamePreviews();
     }
 
-    partial void OnIsExportQueueTabChanged(bool value) => OnPropertyChanged(nameof(IsExportClipsTab));
+    partial void OnIsExportQueueTabChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsExportClipsTab));
+        OnPropertyChanged(nameof(ShowDockedQueueStrip));
+    }
 
     partial void OnSelectedLanguageChanged(LanguageOption value)
     {
@@ -904,7 +916,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(SelectedSegmentDurationText));
         OnPropertyChanged(nameof(SelectedStartSeconds));
         OnPropertyChanged(nameof(SelectedEndSeconds));
+        OnPropertyChanged(nameof(CanMergeWithPrevious));
         OnPropertyChanged(nameof(CanMergeWithNext));
+        OnPropertyChanged(nameof(IsSelectedKept));
+        OnPropertyChanged(nameof(SelectedSegmentTitleSummary));
         RaiseSelectedKindPropertiesChanged();
         RefreshSelectedEvidenceBadges();
         CutLastKeptBitmap = null;
@@ -1044,6 +1059,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [RelayCommand]
     private void ToggleTheme() => IsDarkTheme = !IsDarkTheme;
+
+    [RelayCommand]
+    private void SetTheme(string? theme)
+    {
+        if (string.Equals(theme, "dark", StringComparison.OrdinalIgnoreCase))
+            IsDarkTheme = true;
+        else if (string.Equals(theme, "light", StringComparison.OrdinalIgnoreCase))
+            IsDarkTheme = false;
+    }
 
     [RelayCommand] private void ToggleShortcuts() => ShowShortcutsOverlay = !ShowShortcutsOverlay;
     [RelayCommand] private void ToggleLicenses() => ShowLicensesOverlay = !ShowLicensesOverlay;
@@ -1973,14 +1997,38 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void SetInPoint()
     {
         if (ActiveSource is null || SelectedSegment is null) return;
-        ApplyTimelineEdit(segs => TimelineOperations.SetSegmentInPoint(segs, SelectedSegment.Id, CurrentFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds));
+        var targetId = SelectedSegment.Id;
+        var promoteToStage = string.Equals(SelectedSegment.Kind, "unclassified", StringComparison.OrdinalIgnoreCase);
+        ApplyTimelineEdit(segs =>
+        {
+            var updated = TimelineOperations.SetSegmentInPoint(segs, targetId, CurrentFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
+            if (promoteToStage)
+            {
+                var item = updated.FirstOrDefault(s => s.Id == targetId);
+                if (item is not null && item.StartFrame == CurrentFrame)
+                    item.Kind = "stage";
+            }
+            return updated;
+        }, keepSelectedId: targetId, autoSelectKeptId: promoteToStage ? targetId : null);
     }
 
     [RelayCommand]
     private void SetOutPoint()
     {
         if (ActiveSource is null || SelectedSegment is null) return;
-        ApplyTimelineEdit(segs => TimelineOperations.SetSegmentOutPoint(segs, SelectedSegment.Id, CurrentFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds));
+        var targetId = SelectedSegment.Id;
+        var promoteToStage = string.Equals(SelectedSegment.Kind, "unclassified", StringComparison.OrdinalIgnoreCase);
+        ApplyTimelineEdit(segs =>
+        {
+            var updated = TimelineOperations.SetSegmentOutPoint(segs, targetId, CurrentFrame, ActiveSource.FrameCount, ActiveSource.DurationSeconds);
+            if (promoteToStage)
+            {
+                var item = updated.FirstOrDefault(s => s.Id == targetId);
+                if (item is not null && item.EndFrame == CurrentFrame)
+                    item.Kind = "stage";
+            }
+            return updated;
+        }, keepSelectedId: targetId, autoSelectKeptId: promoteToStage ? targetId : null);
     }
 
     [RelayCommand]
@@ -1991,28 +2039,144 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void MergeWithPrevious()
+    {
+        if (ActiveSource is null || SelectedSegment is null) return;
+        var targetId = SelectedSegment.Id;
+        ApplyTimelineEdit(segs => TimelineOperations.MergeWithPrevious(segs, targetId));
+    }
+
+    [RelayCommand]
     private void MergeWithNext()
     {
         if (ActiveSource is null || SelectedSegment is null) return;
-        ApplyTimelineEdit(segs => TimelineOperations.MergeWithNext(segs, SelectedSegment.Id));
+        var targetId = SelectedSegment.Id;
+        ApplyTimelineEdit(segs => TimelineOperations.MergeWithNext(segs, targetId), keepSelectedId: targetId);
+    }
+
+    [RelayCommand]
+    private void PlaySelectedSegment()
+    {
+        if (SelectedSegment is not null)
+            PlaySegment(SelectedSegment);
+    }
+
+    [RelayCommand]
+    private void ToggleKeepSelected()
+    {
+        if (ActiveSource is null || SelectedSegment is null) return;
+        SelectedSegment.IsSelectedForExport = !SelectedSegment.IsSelectedForExport;
+        SelectedSegment.SyncBackToModel();
+        SyncSelectionCounts();
+        RefreshFilenamePreviews();
+        OnPropertyChanged(nameof(IsSelectedKept));
+        OnPropertyChanged(nameof(TimelineSegments));
+        AutoSaveProjectSafe();
     }
 
     [RelayCommand]
     private void MarkSelectedAsSkip()
     {
         if (ActiveSource is null || SelectedSegment is null) return;
-        CurrentUndoRedo.Record(ActiveSource.Segments);
-        SelectedSegment.Kind = "ad";
-        SelectedSegment.IsSelectedForExport = false;
-        SelectedSegment.SyncBackToModel();
-        RaiseSelectedKindPropertiesChanged();
-        SyncSelectionCounts();
-        RefreshFilenamePreviews();
-        OnPropertyChanged(nameof(CanUndo));
-        OnPropertyChanged(nameof(CanRedo));
-        OnPropertyChanged(nameof(TimelineSegments));
-        AutoSaveProjectSafe();
+        // 1st action on a kept clip: cleanly exclude from export WITHOUT mislabeling it as an "ad"
+        if (SelectedSegment.IsSelectedForExport && !string.Equals(SelectedSegment.Kind, "unclassified", StringComparison.OrdinalIgnoreCase))
+        {
+            CurrentUndoRedo.Record(ActiveSource.Segments);
+            SelectedSegment.IsSelectedForExport = false;
+            SelectedSegment.SyncBackToModel();
+            SyncSelectionCounts();
+            RefreshFilenamePreviews();
+            OnPropertyChanged(nameof(CanUndo));
+            OnPropertyChanged(nameof(CanRedo));
+            OnPropertyChanged(nameof(IsSelectedKept));
+            OnPropertyChanged(nameof(TimelineSegments));
+            AutoSaveProjectSafe();
+            StatusBanner = Loc.F("Status.ExcludedSegment", SelectedSegment.DisplayTitle);
+            return;
+        }
+
+        // 2nd action (already excluded / unclassified) when >1 segment exists: dissolve the cut cleanly into its neighbor
+        if (AllSegments.Count > 1)
+        {
+            var removedTitle = SelectedSegment.DisplayTitle;
+            var removeId = SelectedSegment.Id;
+            var remainId = "";
+            ApplyTimelineEdit(segs =>
+            {
+                var (next, rem) = TimelineOperations.DissolveSegment(segs, removeId);
+                remainId = rem;
+                return next;
+            });
+            if (!string.IsNullOrEmpty(remainId))
+            {
+                var remRow = AllSegments.FirstOrDefault(s => s.Id == remainId);
+                if (remRow is not null)
+                {
+                    _suppressJumpOnSegmentSelect = true;
+                    try { SelectedSegment = remRow; }
+                    finally { _suppressJumpOnSegmentSelect = false; }
+                }
+            }
+            StatusBanner = Loc.F("Status.DissolvedSegment", removedTitle);
+            return;
+        }
+
         StatusBanner = Loc.F("Status.MarkedAsSkip", SelectedSegment.DisplayTitle);
+    }
+
+    [RelayCommand]
+    private async Task ExportSelectedSegmentNowAsync()
+    {
+        if (ActiveSource is null || SelectedSegment is null) return;
+        try
+        {
+            SyncAudioTracksToSource();
+            if (!TryEnsureOutputDirectory(out var outDir))
+                return;
+            var row = SelectedSegment;
+            row.SyncBackToModel();
+            var (fname, _) = NamingEngine.Render(
+                ActiveSource, row.Model, SelectedVideoCodec, SelectedAudioCodec,
+                FilenameTemplate, BroadcastDate, ReleaseTag, EventName, OutputContainer);
+            var outPath = ResolveUniqueOutputPath(outDir, fname);
+            ExportQueue.Add(new ExportQueueItem
+            {
+                SourceId = ActiveSource.Id,
+                SourcePath = ActiveSource.FilePath,
+                SourceFingerprint = ActiveSource.SourceFingerprint,
+                WorkspaceDir = ActiveSource.WorkspaceDir,
+                ClipId = row.Id,
+                Kind = row.Kind,
+                Unit = "segment",
+                DisplayName = row.DisplayTitle,
+                OutputPath = outPath,
+                Codec = SelectedVideoCodec,
+                AudioCodec = SelectedAudioCodec,
+                Container = OutputContainer,
+                AudioStreams = new List<int>(ActiveSource.SelectedAudioStreams),
+                StartFrame = row.StartFrame,
+                EndFrame = row.EndFrame,
+                GenerateCollage = AutoGenerateCollage,
+                CollageGrid = CollageGrid,
+                CollageTheme = CollageTheme,
+                FilenameTemplate = string.IsNullOrWhiteSpace(FilenameTemplate) ? null : FilenameTemplate,
+                ReleaseTag = string.IsNullOrWhiteSpace(ReleaseTag) ? null : ReleaseTag,
+                DateOverride = string.IsNullOrWhiteSpace(BroadcastDate) ? null : BroadcastDate
+            });
+            Project.ExportQueue = ExportQueue.ToList();
+            AutoSaveProjectSafe();
+            IsExportQueueTab = true;
+            CurrentStage = WorkspaceStage.OutputSetup;
+            await StartExportQueueAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            StatusBanner = Loc["Status.Cancelled"];
+        }
+        catch (Exception ex)
+        {
+            RecordError(Loc["Status.AutoCutError"], ex);
+        }
     }
 
     [RelayCommand]
@@ -3183,6 +3347,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(FailedQueueText));
         OnPropertyChanged(nameof(CollageQueueText));
         OnPropertyChanged(nameof(HasQueueItems));
+        OnPropertyChanged(nameof(ShowDockedQueueStrip));
         OnPropertyChanged(nameof(IsQueueRunning));
         OnPropertyChanged(nameof(HasPendingQueueJobs));
         OnPropertyChanged(nameof(HasFailedQueueJobs));
@@ -3190,14 +3355,42 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(QueueTabLabel));
     }
 
-    private void ApplyTimelineEdit(Func<IReadOnlyList<SegmentItem>, List<SegmentItem>> mutator)
+    private void ApplyTimelineEdit(
+        Func<IReadOnlyList<SegmentItem>, List<SegmentItem>> mutator,
+        string? keepSelectedId = null,
+        string? autoSelectKeptId = null)
     {
         if (ActiveSource is null) return;
         CurrentUndoRedo.Record(ActiveSource.Segments);
         ActiveSource.Segments = mutator(ActiveSource.Segments);
-        RebuildSegmentViewModels();
+        _suppressJumpOnSegmentSelect = true;
+        try
+        {
+            RebuildSegmentViewModels();
+            if (!string.IsNullOrEmpty(autoSelectKeptId))
+            {
+                var promoted = AllSegments.FirstOrDefault(s => s.Id == autoSelectKeptId);
+                if (promoted is not null)
+                    promoted.IsSelectedForExport = true;
+            }
+            if (!string.IsNullOrEmpty(keepSelectedId))
+            {
+                var target = AllSegments.FirstOrDefault(s => s.Id == keepSelectedId);
+                if (target is not null)
+                    SelectedSegment = target;
+            }
+        }
+        finally
+        {
+            _suppressJumpOnSegmentSelect = false;
+        }
+        SyncSelectionCounts();
         OnPropertyChanged(nameof(CanUndo));
         OnPropertyChanged(nameof(CanRedo));
+        OnPropertyChanged(nameof(CanMergeWithPrevious));
+        OnPropertyChanged(nameof(CanMergeWithNext));
+        OnPropertyChanged(nameof(IsSelectedKept));
+        OnPropertyChanged(nameof(SelectedSegmentTitleSummary));
         OnPropertyChanged(nameof(TimelineSegments));
         OnPropertyChanged(nameof(SelectedSegmentInTimecode));
         OnPropertyChanged(nameof(SelectedSegmentOutTimecode));
@@ -3793,6 +3986,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         _selectedExportIds = selectedIds;
         var total = selectedIds.Count;
         TotalSelectedExportCount = total;
+        OnPropertyChanged(nameof(IsSelectedKept));
+        OnPropertyChanged(nameof(SelectedSegmentTitleSummary));
         OnPropertyChanged(nameof(SelectedExportIds));
         OnPropertyChanged(nameof(SelectedKeepSummaryText));
         OnPropertyChanged(nameof(AllVisibleSelected));

@@ -33,13 +33,13 @@ public sealed class AppSettings
     public string DefaultAudioCodec { get; set; } = "copy";
 
     [JsonPropertyName("isMetadataDrawerOpen")]
-    public bool IsMetadataDrawerOpen { get; set; }
+    public bool IsMetadataDrawerOpen { get; set; } = true;
 
     [JsonPropertyName("leftRailWidth")]
-    public double LeftRailWidth { get; set; } = 260;
+    public double LeftRailWidth { get; set; } = 272;
 
     [JsonPropertyName("timelineHeight")]
-    public double TimelineHeight { get; set; } = 128;
+    public double TimelineHeight { get; set; } = 148;
 }
 
 [JsonSourceGenerationOptions(

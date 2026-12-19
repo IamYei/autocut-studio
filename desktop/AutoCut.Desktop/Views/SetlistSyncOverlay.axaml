@@ -8,7 +8,7 @@
              x:Class="AutoCut.Desktop.Views.SetlistSyncOverlay"
              x:DataType="vm:MainWindowViewModel">
 
-  <Border Classes="StudioCard" Width="740" MaxHeight="610" Padding="20"
+  <Border Classes="ModalCard" Width="740" MaxHeight="610"
           VerticalAlignment="Center" HorizontalAlignment="Center">
     <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10">
       <!-- Header -->

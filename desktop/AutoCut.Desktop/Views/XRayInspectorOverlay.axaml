@@ -8,7 +8,7 @@
              x:Class="AutoCut.Desktop.Views.XRayInspectorOverlay"
              x:DataType="vm:MainWindowViewModel">
 
-  <Border Classes="StudioCard" Width="760" MaxHeight="620" Padding="20"
+  <Border Classes="ModalCard" Width="760" MaxHeight="620"
           VerticalAlignment="Center" HorizontalAlignment="Center">
     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="12">
       <!-- Header -->

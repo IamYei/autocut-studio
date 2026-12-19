@@ -467,5 +467,16 @@
   "Setlist.SyncFailed": "セットリスト照合に失敗しました",
   "Setlist.AppliedBanner": "セットリストから {0} 件のクリップ情報を更新しました（Ctrl/Cmd+Z で元に戻せます）",
   "Cut.AiDetect": "AI 解析",
-  "Cut.BoundaryCheck": "境界フレーム検証"
+  "Cut.BoundaryCheck": "境界フレーム検証",
+  "Cut.ContextPlay": "この区間を再生",
+  "Cut.ContextExportClip": "この区間を今すぐ書き出し",
+  "Cut.ContextMergePrev": "前の区間と結合 (⇧M)",
+  "Cut.ContextToggleKeep": "書き出し対象を切替 (X)",
+  "Cut.ContextRemove": "除外 / 境界を結合 (Del)",
+  "Cut.ExportOneBtn": "単体書き出し",
+  "Output.ViewQueue": "キューを見る",
+  "Shortcut.ToggleExclude": "除外 / 境界を結合",
+  "Shortcut.InspectorXRay": "詳細パネル / X-Ray",
+  "Status.ExcludedSegment": "「{0}」を書き出し対象から除外しました（もう一度 Delete で隣接区間と結合）",
+  "Status.DissolvedSegment": "「{0}」の境界を結合しました（⌘Z で元に戻す）"
 }

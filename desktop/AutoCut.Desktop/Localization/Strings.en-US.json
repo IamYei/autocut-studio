@@ -467,5 +467,16 @@
   "Setlist.SyncFailed": "Setlist reconciliation failed",
   "Setlist.AppliedBanner": "Updated artist/title on {0} clips from setlist (single Undo supported)",
   "Cut.AiDetect": "AI Detect",
-  "Cut.BoundaryCheck": "Boundary Frame Verification"
+  "Cut.BoundaryCheck": "Boundary Frame Verification",
+  "Cut.ContextPlay": "Play Clip",
+  "Cut.ContextExportClip": "Export This Clip Now",
+  "Cut.ContextMergePrev": "Merge with Previous (⇧M)",
+  "Cut.ContextToggleKeep": "Toggle Keep / Exclude (X)",
+  "Cut.ContextRemove": "Exclude / Dissolve Cut (Del)",
+  "Cut.ExportOneBtn": "Export Clip",
+  "Output.ViewQueue": "View Queue",
+  "Shortcut.ToggleExclude": "Exclude / Dissolve Cut",
+  "Shortcut.InspectorXRay": "Inspector / X-Ray",
+  "Status.ExcludedSegment": "Excluded \"{0}\" from export (press Delete again to dissolve cut)",
+  "Status.DissolvedSegment": "Dissolved cut \"{0}\" into neighbor (⌘Z to undo)"
 }

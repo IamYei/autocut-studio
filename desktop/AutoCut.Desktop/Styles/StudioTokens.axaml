@@ -1,41 +1,41 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ResourceDictionary.ThemeDictionaries>
-    <!-- Obsidian Broadcast Dark: Achromatic neutral graphite surfaces for zero color-grading interference -->
+    <!-- Obsidian Graphite Dark: Apple Pro NLE neutral graphite with crisp specular depth -->
     <ResourceDictionary x:Key="Dark">
-      <Color x:Key="BgCanvasColor">#09090B</Color>
-      <Color x:Key="BgSubtleColor">#101013</Color>
-      <Color x:Key="BgSurfaceColor">#16161A</Color>
-      <Color x:Key="BgElevatedColor">#1E1E24</Color>
-      <Color x:Key="BgTrackColor">#0E0E11</Color>
-      <Color x:Key="BgHoverColor">#27272F</Color>
-      <Color x:Key="BorderSubtleColor">#23232A</Color>
-      <Color x:Key="BorderStrongColor">#34343D</Color>
-      <Color x:Key="BorderSpecularColor">#18FFFFFF</Color>
+      <Color x:Key="BgCanvasColor">#0B0C0F</Color>
+      <Color x:Key="BgSubtleColor">#121318</Color>
+      <Color x:Key="BgSurfaceColor">#181A20</Color>
+      <Color x:Key="BgElevatedColor">#21242D</Color>
+      <Color x:Key="BgTrackColor">#0E1014</Color>
+      <Color x:Key="BgHoverColor">#2A2E39</Color>
+      <Color x:Key="BorderSubtleColor">#232630</Color>
+      <Color x:Key="BorderStrongColor">#343846</Color>
+      <Color x:Key="BorderSpecularColor">#1CFFFFFF</Color>
 
-      <Color x:Key="AccentPrimaryColor">#3B82F6</Color>
-      <Color x:Key="AccentPrimaryHoverColor">#5B9BFF</Color>
-      <Color x:Key="AccentPrimaryMutedColor">#1A2740</Color>
-      <Color x:Key="AccentPrimaryGlowColor">#383B82F6</Color>
-      <Color x:Key="AccentSecondaryColor">#F59E0B</Color>
-      <Color x:Key="AccentCyanColor">#14B8A6</Color>
-      <Color x:Key="AccentEmeraldColor">#22C55E</Color>
-      <Color x:Key="AccentVioletColor">#A855F7</Color>
-      <Color x:Key="AccentDangerColor">#EF4444</Color>
+      <Color x:Key="AccentPrimaryColor">#0A84FF</Color>
+      <Color x:Key="AccentPrimaryHoverColor">#409CFF</Color>
+      <Color x:Key="AccentPrimaryMutedColor">#1E2E48</Color>
+      <Color x:Key="AccentPrimaryGlowColor">#300A84FF</Color>
+      <Color x:Key="AccentSecondaryColor">#FF9F0A</Color>
+      <Color x:Key="AccentCyanColor">#32ADE6</Color>
+      <Color x:Key="AccentEmeraldColor">#30D158</Color>
+      <Color x:Key="AccentVioletColor">#BF5AF2</Color>
+      <Color x:Key="AccentDangerColor">#FF453A</Color>
 
-      <Color x:Key="TextPrimaryColor">#EDEDF0</Color>
-      <Color x:Key="TextSecondaryColor">#A1A1AA</Color>
-      <Color x:Key="TextMutedColor">#6B6B76</Color>
-      <Color x:Key="ViewportBgColor">#000000</Color>
+      <Color x:Key="TextPrimaryColor">#F2F3F7</Color>
+      <Color x:Key="TextSecondaryColor">#9CA3B2</Color>
+      <Color x:Key="TextMutedColor">#656C7B</Color>
+      <Color x:Key="ViewportBgColor">#050608</Color>
 
-      <!-- 6 Semantic Broadcast Segment Categories -->
-      <Color x:Key="CatStageColor">#4F8BFF</Color>
-      <Color x:Key="CatEncoreColor">#22C55E</Color>
-      <Color x:Key="CatMcColor">#14B8A6</Color>
-      <Color x:Key="CatAwardColor">#F59E0B</Color>
-      <Color x:Key="CatVcrColor">#A855F7</Color>
-      <Color x:Key="CatAdColor">#EF4444</Color>
-      <Color x:Key="CatOtherColor">#71717A</Color>
+      <!-- 6 Harmonious Broadcast Category Colors (Apple Pro Luminous Palette) -->
+      <Color x:Key="CatStageColor">#3B82F6</Color>
+      <Color x:Key="CatEncoreColor">#30D158</Color>
+      <Color x:Key="CatMcColor">#32ADE6</Color>
+      <Color x:Key="CatAwardColor">#FF9F0A</Color>
+      <Color x:Key="CatVcrColor">#BF5AF2</Color>
+      <Color x:Key="CatAdColor">#FF453A</Color>
+      <Color x:Key="CatOtherColor">#636875</Color>
 
       <SolidColorBrush x:Key="BgCanvasBrush" Color="{StaticResource BgCanvasColor}" />
       <SolidColorBrush x:Key="BgSubtleBrush" Color="{StaticResource BgSubtleColor}" />
@@ -71,41 +71,41 @@
       <SolidColorBrush x:Key="CatOtherBrush" Color="{StaticResource CatOtherColor}" />
     </ResourceDictionary>
 
-    <!-- Atelier Paper Light: Crisp layered neutral surfaces with distinct Surface vs Elevated contrast -->
+    <!-- Studio Daylight Light: Crisp macOS alabaster surfaces, pure white cards, zero muddy gray -->
     <ResourceDictionary x:Key="Light">
-      <Color x:Key="BgCanvasColor">#EFF1F4</Color>
-      <Color x:Key="BgSubtleColor">#F6F7F9</Color>
+      <Color x:Key="BgCanvasColor">#F3F4F6</Color>
+      <Color x:Key="BgSubtleColor">#FAFAFC</Color>
       <Color x:Key="BgSurfaceColor">#FFFFFF</Color>
-      <Color x:Key="BgElevatedColor">#F2F4F7</Color>
-      <Color x:Key="BgTrackColor">#E9ECF1</Color>
-      <Color x:Key="BgHoverColor">#E6E9EF</Color>
-      <Color x:Key="BorderSubtleColor">#DCE0E7</Color>
-      <Color x:Key="BorderStrongColor">#C5CBD5</Color>
-      <Color x:Key="BorderSpecularColor">#B0FFFFFF</Color>
+      <Color x:Key="BgElevatedColor">#FFFFFF</Color>
+      <Color x:Key="BgTrackColor">#ECEEF2</Color>
+      <Color x:Key="BgHoverColor">#EFEFF4</Color>
+      <Color x:Key="BorderSubtleColor">#E4E6EC</Color>
+      <Color x:Key="BorderStrongColor">#CDD2DC</Color>
+      <Color x:Key="BorderSpecularColor">#16000000</Color>
 
-      <Color x:Key="AccentPrimaryColor">#2563EB</Color>
-      <Color x:Key="AccentPrimaryHoverColor">#1D4ED8</Color>
-      <Color x:Key="AccentPrimaryMutedColor">#E3ECFD</Color>
-      <Color x:Key="AccentPrimaryGlowColor">#242563EB</Color>
-      <Color x:Key="AccentSecondaryColor">#D97706</Color>
-      <Color x:Key="AccentCyanColor">#0F9488</Color>
-      <Color x:Key="AccentEmeraldColor">#16A34A</Color>
-      <Color x:Key="AccentVioletColor">#9333EA</Color>
-      <Color x:Key="AccentDangerColor">#DC2626</Color>
+      <Color x:Key="AccentPrimaryColor">#007AFF</Color>
+      <Color x:Key="AccentPrimaryHoverColor">#0066D6</Color>
+      <Color x:Key="AccentPrimaryMutedColor">#E8F2FF</Color>
+      <Color x:Key="AccentPrimaryGlowColor">#20007AFF</Color>
+      <Color x:Key="AccentSecondaryColor">#E68600</Color>
+      <Color x:Key="AccentCyanColor">#0097B2</Color>
+      <Color x:Key="AccentEmeraldColor">#24B446</Color>
+      <Color x:Key="AccentVioletColor">#9F45D6</Color>
+      <Color x:Key="AccentDangerColor">#E53935</Color>
 
-      <Color x:Key="TextPrimaryColor">#111318</Color>
-      <Color x:Key="TextSecondaryColor">#4B5563</Color>
-      <Color x:Key="TextMutedColor">#8A94A3</Color>
-      <Color x:Key="ViewportBgColor">#0B0B0D</Color>
+      <Color x:Key="TextPrimaryColor">#1D1D1F</Color>
+      <Color x:Key="TextSecondaryColor">#5C606A</Color>
+      <Color x:Key="TextMutedColor">#8E939E</Color>
+      <Color x:Key="ViewportBgColor">#090A0D</Color>
 
-      <!-- Semantic Broadcast Segment Category Colors (12% deeper for crisp AA legibility on light canvas) -->
-      <Color x:Key="CatStageColor">#2F6FE8</Color>
-      <Color x:Key="CatEncoreColor">#16A34A</Color>
-      <Color x:Key="CatMcColor">#0F9488</Color>
-      <Color x:Key="CatAwardColor">#D97706</Color>
-      <Color x:Key="CatVcrColor">#9333EA</Color>
-      <Color x:Key="CatAdColor">#DC2626</Color>
-      <Color x:Key="CatOtherColor">#8A94A3</Color>
+      <!-- Crisp Apple-System Light Category Colors -->
+      <Color x:Key="CatStageColor">#007AFF</Color>
+      <Color x:Key="CatEncoreColor">#24B446</Color>
+      <Color x:Key="CatMcColor">#0097B2</Color>
+      <Color x:Key="CatAwardColor">#E68600</Color>
+      <Color x:Key="CatVcrColor">#9F45D6</Color>
+      <Color x:Key="CatAdColor">#E53935</Color>
+      <Color x:Key="CatOtherColor">#8E939E</Color>
 
       <SolidColorBrush x:Key="BgCanvasBrush" Color="{StaticResource BgCanvasColor}" />
       <SolidColorBrush x:Key="BgSubtleBrush" Color="{StaticResource BgSubtleColor}" />

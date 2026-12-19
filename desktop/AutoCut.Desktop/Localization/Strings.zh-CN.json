@@ -467,5 +467,16 @@
   "Setlist.SyncFailed": "歌单匹配失败",
   "Setlist.AppliedBanner": "已通过歌单批量更新 {0} 个片段标题与艺人（可按 Ctrl/Cmd+Z 一键撤销）",
   "Cut.AiDetect": "AI 识别",
-  "Cut.BoundaryCheck": "边界帧四联检查"
+  "Cut.BoundaryCheck": "边界帧四联检查",
+  "Cut.ContextPlay": "播放此片段",
+  "Cut.ContextExportClip": "立即导出此片段",
+  "Cut.ContextMergePrev": "与前一段合并 (⇧M)",
+  "Cut.ContextToggleKeep": "加入 / 移出导出 (X)",
+  "Cut.ContextRemove": "移出 / 消除切点 (Del)",
+  "Cut.ExportOneBtn": "导出此段",
+  "Output.ViewQueue": "查看队列",
+  "Shortcut.ToggleExclude": "移出导出 / 消除切点",
+  "Shortcut.InspectorXRay": "详情面板 / X-Ray 透视",
+  "Status.ExcludedSegment": "已将「{0}」移出导出（再按 Delete 可与相邻段合并）",
+  "Status.DissolvedSegment": "已合并消除片段「{0}」（⌘Z 可撤销）"
 }

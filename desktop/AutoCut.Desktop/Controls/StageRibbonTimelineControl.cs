@@ -175,6 +175,7 @@ public sealed class StageRibbonTimelineControl : Control
 
     public event Action<int>? ScrubFrameRequested;
     public event Action<string>? SegmentClicked;
+    public event Action<string>? SegmentDoubleClicked;
     /// <summary>Args: (segmentId, isStartEdge, targetFrame, isCommit)</summary>
     public event Action<string, bool, int, bool>? SegmentEdgeTrimRequested;
 
@@ -663,6 +664,15 @@ public sealed class StageRibbonTimelineControl : Control
 
         if (_dragMode == DragMode.Scrub)
             HandlePointerPosition(pt, selectSegment: true);
+
+        // Double-click on a segment ribbon plays that segment directly
+        if (e.ClickCount >= 2 && _dragMode == DragMode.Scrub && Segments is { Count: > 0 })
+        {
+            var f = XToFrame(pt.X, Bounds.Width, totalFrames, viewStartF, viewSpanF);
+            var hit = Segments.FirstOrDefault(s => f >= s.StartFrame && f < s.EndFrame);
+            if (hit is not null)
+                SegmentDoubleClicked?.Invoke(hit.Id);
+        }
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)

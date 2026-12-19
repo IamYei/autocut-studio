@@ -10,22 +10,24 @@
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding Edition.AppDisplayName}"
         Width="1500" Height="940"
-        MinWidth="1120" MinHeight="720"
+        MinWidth="1140" MinHeight="720"
         DragDrop.AllowDrop="True">
 
-  <Grid RowDefinitions="44,*,26">
-    <!-- MINIMAL 44px PRO STUDIO TOP BAR -->
+  <Grid RowDefinitions="46,*,26">
+    <!-- SEAMLESS 46px MACOS-NATIVE PRO STUDIO TOP BAR -->
     <Border Grid.Row="0" Background="{DynamicResource BgSubtleBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
-            Padding="14,0">
+            Padding="14,0" PointerPressed="OnTopBarPointerPressed">
       <Grid ColumnDefinitions="*,Auto,*">
-        <!-- Left: Brand + Multi-Source Switcher Pill -->
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <Border Width="24" Height="24" CornerRadius="6" Background="{DynamicResource AccentPrimaryBrush}">
+        <!-- Left: Brand Emblem (inset on macOS for native traffic lights) + Source Switcher -->
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center"
+                    Margin="{Binding TopBarBrandMargin}">
+          <Border Width="24" Height="24" CornerRadius="7" Background="{DynamicResource AccentPrimaryBrush}">
             <PathIcon Data="{StaticResource IconFilm}" Width="13" Height="13" Foreground="White" />
           </Border>
-          <TextBlock Text="AutoCut" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <Border CornerRadius="4" Padding="5,1" Background="{DynamicResource BgTrackBrush}"
+          <TextBlock Text="AutoCut" FontSize="13.5" FontWeight="SemiBold" LetterSpacing="-0.2" VerticalAlignment="Center" />
+          <Border CornerRadius="5" Padding="6,1.5" Background="{DynamicResource BgTrackBrush}"
+                  BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
                   VerticalAlignment="Center" IsVisible="{Binding Edition.EnableModelTrainingTools}">
             <TextBlock Text="{Binding Edition.BadgeText}" FontSize="9" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -33,7 +35,7 @@
 
           <ComboBox ItemsSource="{Binding Sources}" SelectedItem="{Binding ActiveSource}"
                     IsVisible="{Binding HasMultipleSources}"
-                    MinWidth="160" MaxWidth="260" FontSize="11.5" Padding="8,3" Margin="8,0,0,0">
+                    MinWidth="160" MaxWidth="250" FontSize="11.5" Padding="8,4" Margin="8,0,0,0">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="models:EventSource">
                 <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
@@ -63,8 +65,8 @@
           </StackPanel>
         </Border>
 
-        <!-- Right: 4 Calm High-Frequency Icon Actions -->
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+        <!-- Right: Quiet, Calm Icon Actions -->
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Center">
           <Button Classes="IconBtn Accent" Click="OnOpenVideoClick" ToolTip.Tip="{Binding Loc[TopBar.OpenVideo]}">
             <PathIcon Data="{StaticResource IconFolder}" Width="15" Height="15" />
           </Button>
@@ -74,7 +76,7 @@
           <Button Classes="IconBtn" Click="OnSaveProjectClick" ToolTip.Tip="{Binding Loc[TopBar.SaveProject]}">
             <PathIcon Data="{StaticResource IconSave}" Width="15" Height="15" />
           </Button>
-          <Border Classes="HairlineV" Height="16" Margin="4,0" />
+          <Border Classes="HairlineV" Height="16" Margin="5,0" />
           <Button Classes="IconBtn" Command="{Binding ToggleThemeCommand}" ToolTip.Tip="{Binding Loc[TopBar.Theme]}">
             <Grid>
               <PathIcon Data="{StaticResource IconSun}" Width="15" Height="15" IsVisible="{Binding IsDarkTheme}" />
@@ -92,7 +94,7 @@
     <Grid x:Name="WorkspaceHost" Grid.Row="1">
       <Grid.Transitions>
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+          <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="CubicEaseOut" />
         </Transitions>
       </Grid.Transitions>
       <views:SourceStageView IsVisible="{Binding IsSourceStage}" />
@@ -100,37 +102,37 @@
       <views:OutputSetupStageView IsVisible="{Binding IsExportStage}" />
 
       <!-- MODAL: UNIFIED SETTINGS & ENGINE PREFERENCES -->
-      <Border x:Name="SettingsBackdrop" IsVisible="{Binding ShowSettingsOverlay}" Background="#A0000000" ZIndex="52"
+      <Border x:Name="SettingsBackdrop" IsVisible="{Binding ShowSettingsOverlay}" Background="#7A000000" ZIndex="52"
               PointerPressed="OnOverlayBackdropPointerPressed">
-        <Border Classes="StudioCard" Width="760" MaxHeight="720" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="22">
-          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
+        <Border Classes="ModalCard" Width="760" MaxHeight="720" VerticalAlignment="Center" HorizontalAlignment="Center">
+          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="16">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-              <TextBlock Text="{Binding Loc[Settings.Title]}" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Loc[Settings.Title]}" FontSize="16" FontWeight="SemiBold" LetterSpacing="-0.2" VerticalAlignment="Center" />
               <Button Grid.Column="1" Classes="IconBtn" Command="{Binding ToggleSettingsCommand}" ToolTip.Tip="{Binding Loc[Common.Close]}">
                 <PathIcon Data="{StaticResource IconClose}" Width="15" Height="15" />
               </Button>
             </Grid>
 
             <ScrollViewer Grid.Row="1" Padding="0,0,6,0">
-              <StackPanel Spacing="16">
+              <StackPanel Spacing="18">
                 <!-- Appearance & Language -->
                 <StackPanel Spacing="8">
                   <TextBlock Text="{Binding Loc[Settings.Appearance]}" Classes="SectionLabel" />
-                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <StackPanel Grid.Column="0" Spacing="4">
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                    <StackPanel Grid.Column="0" Spacing="5">
                       <TextBlock Text="{Binding Loc[TopBar.Theme]}" Classes="MutedCaption" />
                       <Border Classes="SegmentedTrack">
                         <UniformGrid Columns="2">
                           <Button Classes="SegmentPill" Classes.Active="{Binding IsDarkTheme}"
-                                  Command="{Binding ToggleThemeCommand}"
+                                  Command="{Binding SetThemeCommand}" CommandParameter="dark"
                                   Content="{Binding Loc[Settings.ThemeDark]}" />
                           <Button Classes="SegmentPill" Classes.Active="{Binding IsNotDarkTheme}"
-                                  Command="{Binding ToggleThemeCommand}"
+                                  Command="{Binding SetThemeCommand}" CommandParameter="light"
                                   Content="{Binding Loc[Settings.ThemeLight]}" />
                         </UniformGrid>
                       </Border>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="4">
+                    <StackPanel Grid.Column="1" Spacing="5">
                       <TextBlock Text="{Binding Loc[Settings.Language]}" Classes="MutedCaption" />
                       <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}" HorizontalAlignment="Stretch">
                         <ComboBox.ItemTemplate>
@@ -148,15 +150,15 @@
                 <!-- Defaults -->
                 <StackPanel Spacing="8">
                   <TextBlock Text="{Binding Loc[Settings.Defaults]}" Classes="SectionLabel" />
-                  <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-                    <StackPanel Grid.Column="0" Spacing="4">
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                    <StackPanel Grid.Column="0" Spacing="5">
                       <TextBlock Text="{Binding Loc[Settings.DefaultOutDir]}" Classes="MutedCaption" />
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                         <TextBox Grid.Column="0" Text="{Binding OutputDirectory}" FontSize="11.5" />
                         <Button Grid.Column="1" Classes="StudioTool" Click="OnPickDefaultOutputFolderClick" Content="{Binding Loc[Common.Browse]}" />
                       </Grid>
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="4">
+                    <StackPanel Grid.Column="1" Spacing="5">
                       <TextBlock Text="{Binding Loc[Settings.ProgramPreset]}" Classes="MutedCaption" />
                       <ComboBox ItemsSource="{Binding ProgramPresets}" SelectedItem="{Binding SelectedProgramPreset}" HorizontalAlignment="Stretch">
                         <ComboBox.ItemTemplate>
@@ -172,7 +174,7 @@
                 <Border Classes="HairlineH" />
 
                 <!-- Python Environment & AI Packages -->
-                <StackPanel Spacing="8">
+                <StackPanel Spacing="9">
                   <TextBlock Text="{Binding Loc[Settings.Environment]}" Classes="SectionLabel" />
                   <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                     <TextBlock Grid.Column="0" Text="{Binding Loc[Env.PythonPath]}" VerticalAlignment="Center" Classes="MutedCaption" />
@@ -195,7 +197,7 @@
                             IsVisible="{Binding IsInstallingDeps}" Content="{Binding Loc[Common.Cancel]}" />
                   </Grid>
 
-                  <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10"
+                  <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="8" Padding="12"
                           IsVisible="{Binding IsInstallingDeps}">
                     <StackPanel Spacing="6">
                       <Grid ColumnDefinitions="*,Auto">
@@ -207,10 +209,10 @@
                     </StackPanel>
                   </Border>
 
-                  <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10">
+                  <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="8" Padding="12">
                     <TextBlock Text="{Binding EnvFullDetails}" Classes="MonoTimecode" FontSize="11" TextWrapping="Wrap" />
                   </Border>
-                  <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10" MaxHeight="140"
+                  <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="8" Padding="12" MaxHeight="140"
                           IsVisible="{Binding HasInstallLog}">
                     <ScrollViewer>
                       <SelectableTextBlock Text="{Binding InstallLogText}" Classes="MonoTimecode" FontSize="11"
@@ -241,62 +243,62 @@
       </Border>
 
       <!-- MODAL: KEYBOARD SHORTCUTS WITH KEYCAPS -->
-      <Border x:Name="ShortcutsBackdrop" IsVisible="{Binding ShowShortcutsOverlay}" Background="#A0000000" ZIndex="60"
+      <Border x:Name="ShortcutsBackdrop" IsVisible="{Binding ShowShortcutsOverlay}" Background="#7A000000" ZIndex="60"
               PointerPressed="OnOverlayBackdropPointerPressed">
-        <Border Classes="StudioCard" Width="620" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="22">
-          <StackPanel Spacing="14">
+        <Border Classes="ModalCard" Width="640" VerticalAlignment="Center" HorizontalAlignment="Center">
+          <StackPanel Spacing="16">
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Text="{Binding Loc[TopBar.Shortcuts]}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Loc[TopBar.Shortcuts]}" FontSize="16" FontWeight="SemiBold" LetterSpacing="-0.2" VerticalAlignment="Center" />
               <Button Grid.Column="1" Classes="IconBtn" Command="{Binding ToggleShortcutsCommand}">
                 <PathIcon Data="{StaticResource IconClose}" Width="15" Height="15" />
               </Button>
             </Grid>
             <UniformGrid Columns="2" HorizontalAlignment="Stretch">
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5,12,5">
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,14,6">
                 <Border Classes="KeyBadge"><TextBlock Text="Space" Classes="MonoTimecode" FontSize="10.5" /></Border>
                 <TextBlock Text="{Binding Loc[Shortcut.PlayPause]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5">
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6">
                 <Border Classes="KeyBadge"><TextBlock Text="J / K / L" Classes="MonoTimecode" FontSize="10.5" /></Border>
                 <TextBlock Text="{Binding Loc[Shortcut.JklShuttle]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5,12,5">
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,14,6">
                 <Border Classes="KeyBadge"><TextBlock Text="← / →" Classes="MonoTimecode" FontSize="10.5" /></Border>
                 <TextBlock Text="{Binding Loc[Shortcut.StepFrame]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5">
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6">
                 <Border Classes="KeyBadge"><TextBlock Text="⇧ + ← / →" Classes="MonoTimecode" FontSize="10.5" /></Border>
                 <TextBlock Text="{Binding Loc[Shortcut.StepSec]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5,12,5">
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,14,6">
                 <Border Classes="KeyBadge"><TextBlock Text="I / O" Classes="MonoTimecode" FontSize="10.5" /></Border>
                 <TextBlock Text="{Binding Loc[Shortcut.InOut]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5">
-                <Border Classes="KeyBadge"><TextBlock Text="S / M" Classes="MonoTimecode" FontSize="10.5" /></Border>
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6">
+                <Border Classes="KeyBadge"><TextBlock Text="S / M / ⇧M" Classes="MonoTimecode" FontSize="10.5" /></Border>
                 <TextBlock Text="{Binding Loc[Shortcut.SplitMerge]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5,12,5">
-                <Border Classes="KeyBadge"><TextBlock Text="E" Classes="MonoTimecode" FontSize="10.5" /></Border>
-                <TextBlock Text="{Binding Loc[Shortcut.XRay]}" FontSize="12" VerticalAlignment="Center" />
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,14,6">
+                <Border Classes="KeyBadge"><TextBlock Text="X / Del" Classes="MonoTimecode" FontSize="10.5" /></Border>
+                <TextBlock Text="{Binding Loc[Shortcut.ToggleExclude]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5">
-                <Border Classes="KeyBadge"><TextBlock Text="Z" Classes="MonoTimecode" FontSize="10.5" /></Border>
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6">
+                <Border Classes="KeyBadge"><TextBlock Text="D / E" Classes="MonoTimecode" FontSize="10.5" /></Border>
+                <TextBlock Text="{Binding Loc[Shortcut.InspectorXRay]}" FontSize="12" VerticalAlignment="Center" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,14,6">
+                <Border Classes="KeyBadge"><TextBlock Text="Z / + / -" Classes="MonoTimecode" FontSize="10.5" /></Border>
                 <TextBlock Text="{Binding Loc[Shortcut.ZoomFit]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5,12,5">
-                <Border Classes="KeyBadge"><TextBlock Text="[ / ]" Classes="MonoTimecode" FontSize="10.5" /></Border>
-                <TextBlock Text="{Binding Loc[Shortcut.ReviewNav]}" FontSize="12" VerticalAlignment="Center" />
-              </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5">
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6">
                 <Border Classes="KeyBadge"><TextBlock Text="⌘Z / ⌘S" Classes="MonoTimecode" FontSize="10.5" /></Border>
                 <TextBlock Text="{Binding Loc[Shortcut.Undo]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5,12,5">
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,14,6">
                 <Border Classes="KeyBadge"><TextBlock Text="1 / 2 / 3" Classes="MonoTimecode" FontSize="10.5" /></Border>
                 <TextBlock Text="{Binding Loc[Shortcut.Stages]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,5">
+              <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6">
                 <Border Classes="KeyBadge"><TextBlock Text="?" Classes="MonoTimecode" FontSize="10.5" /></Border>
                 <TextBlock Text="{Binding Loc[Shortcut.Help]}" FontSize="12" VerticalAlignment="Center" />
               </StackPanel>
@@ -306,18 +308,20 @@
       </Border>
 
       <!-- MODAL: DIAGNOSTICS & LOGS -->
-      <Border x:Name="DiagnosticsBackdrop" IsVisible="{Binding ShowDiagnosticsOverlay}" Background="#A0000000" ZIndex="58"
+      <Border x:Name="DiagnosticsBackdrop" IsVisible="{Binding ShowDiagnosticsOverlay}" Background="#7A000000" ZIndex="58"
               PointerPressed="OnOverlayBackdropPointerPressed">
-        <Border Classes="StudioCard" Width="740" MaxHeight="660" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="20">
-          <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10">
+        <Border Classes="ModalCard" Width="740" MaxHeight="660" VerticalAlignment="Center" HorizontalAlignment="Center">
+          <Grid RowDefinitions="Auto,Auto,*" RowSpacing="12">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-              <TextBlock Text="{Binding Loc[TopBar.Diagnostics]}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Button Grid.Column="1" Classes="StudioTool" Command="{Binding ToggleDiagnosticsCommand}" Content="{Binding Loc[Common.Close]}" />
+              <TextBlock Text="{Binding Loc[TopBar.Diagnostics]}" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="IconBtn" Command="{Binding ToggleDiagnosticsCommand}">
+                <PathIcon Data="{StaticResource IconClose}" Width="15" Height="15" />
+              </Button>
             </Grid>
-            <Border Grid.Row="1" Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10">
+            <Border Grid.Row="1" Background="{DynamicResource BgTrackBrush}" CornerRadius="8" Padding="12">
               <TextBlock Text="{Binding EnvFullDetails}" Classes="MonoTimecode" FontSize="11" TextWrapping="Wrap" />
             </Border>
-            <Border Grid.Row="2" Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10" MinHeight="180">
+            <Border Grid.Row="2" Background="{DynamicResource BgTrackBrush}" CornerRadius="8" Padding="12" MinHeight="180">
               <ScrollViewer>
                 <StackPanel Spacing="8">
                   <SelectableTextBlock IsVisible="{Binding HasInstallLog}" Text="{Binding InstallLogText}"
@@ -332,25 +336,27 @@
       </Border>
 
       <!-- MODAL: LICENSES -->
-      <Border x:Name="LicensesBackdrop" IsVisible="{Binding ShowLicensesOverlay}" Background="#A0000000" ZIndex="62"
+      <Border x:Name="LicensesBackdrop" IsVisible="{Binding ShowLicensesOverlay}" Background="#7A000000" ZIndex="62"
               PointerPressed="OnOverlayBackdropPointerPressed">
-        <Border Classes="StudioCard" Width="640" MaxHeight="580" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="22">
-          <Grid RowDefinitions="Auto,*" RowSpacing="12">
+        <Border Classes="ModalCard" Width="640" MaxHeight="580" VerticalAlignment="Center" HorizontalAlignment="Center">
+          <Grid RowDefinitions="Auto,*" RowSpacing="14">
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-              <TextBlock Text="{Binding Edition.AppDisplayName}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <Button Grid.Column="1" Classes="StudioTool" Command="{Binding ToggleLicensesCommand}" Content="{Binding Loc[Common.Close]}" />
+              <TextBlock Text="{Binding Edition.AppDisplayName}" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <Button Grid.Column="1" Classes="IconBtn" Command="{Binding ToggleLicensesCommand}">
+                <PathIcon Data="{StaticResource IconClose}" Width="15" Height="15" />
+              </Button>
             </Grid>
             <ScrollViewer Grid.Row="1">
               <ItemsControl ItemsSource="{Binding Licenses}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="services:LicenseEntry">
-                    <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="6" Padding="10" Margin="0,0,0,6">
+                    <Border Background="{DynamicResource BgTrackBrush}" CornerRadius="8" Padding="12" Margin="0,0,0,8">
                       <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Component}" FontWeight="SemiBold" />
-                        <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="4" Padding="6,2">
+                        <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource BgSurfaceBrush}" CornerRadius="5" Padding="7,2">
                           <TextBlock Text="{Binding License}" FontSize="10.5" Foreground="{DynamicResource AccentCyanBrush}" Classes="MonoTimecode" />
                         </Border>
-                        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Notes}" Classes="MutedCaption" TextWrapping="Wrap" Margin="0,4,0,0" />
+                        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Notes}" Classes="MutedCaption" TextWrapping="Wrap" Margin="0,5,0,0" />
                       </Grid>
                     </Border>
                   </DataTemplate>
@@ -362,19 +368,19 @@
       </Border>
 
       <!-- MODAL: X-RAY INSPECTOR -->
-      <Border x:Name="XRayBackdrop" IsVisible="{Binding ShowXRayOverlay}" Background="#A0000000" ZIndex="64"
+      <Border x:Name="XRayBackdrop" IsVisible="{Binding ShowXRayOverlay}" Background="#7A000000" ZIndex="64"
               PointerPressed="OnOverlayBackdropPointerPressed">
         <views:XRayInspectorOverlay />
       </Border>
 
       <!-- MODAL: FACE LIBRARY STUDIO -->
-      <Border x:Name="FaceLibraryBackdrop" IsVisible="{Binding ShowFaceLibraryOverlay}" Background="#A0000000" ZIndex="65"
+      <Border x:Name="FaceLibraryBackdrop" IsVisible="{Binding ShowFaceLibraryOverlay}" Background="#7A000000" ZIndex="65"
               PointerPressed="OnOverlayBackdropPointerPressed">
         <views:FaceLibraryOverlay />
       </Border>
 
       <!-- MODAL: SETLIST RECONCILIATION -->
-      <Border x:Name="SetlistBackdrop" IsVisible="{Binding ShowSetlistOverlay}" Background="#A0000000" ZIndex="66"
+      <Border x:Name="SetlistBackdrop" IsVisible="{Binding ShowSetlistOverlay}" Background="#7A000000" ZIndex="66"
               PointerPressed="OnOverlayBackdropPointerPressed">
         <views:SetlistSyncOverlay />
       </Border>
@@ -383,8 +389,8 @@
     <!-- SLIM 26px PRO STUDIO STATUS FOOTER -->
     <Border Grid.Row="2" Background="{DynamicResource BgSubtleBrush}"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
-            Padding="12,0">
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="12">
+            Padding="14,0">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="14">
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource AccentEmeraldBrush}" IsVisible="{Binding !IsBusy}" />
           <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="44" Height="3" />

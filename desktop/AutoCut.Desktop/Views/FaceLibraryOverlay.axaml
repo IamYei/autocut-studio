@@ -9,7 +9,7 @@
              x:Class="AutoCut.Desktop.Views.FaceLibraryOverlay"
              x:DataType="vm:MainWindowViewModel">
 
-  <Border Classes="StudioCard" Width="760" MaxHeight="600" Padding="20"
+  <Border Classes="ModalCard" Width="760" MaxHeight="600"
           VerticalAlignment="Center" HorizontalAlignment="Center">
     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="12">
       <!-- Header -->

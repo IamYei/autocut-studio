@@ -16,13 +16,25 @@ public partial class CutStageView : UserControl
 
         RibbonTimeline.ScrubFrameRequested += frame =>
         {
+            TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
             if (DataContext is MainWindowViewModel vm)
                 vm.JumpToFrame(frame);
         };
         RibbonTimeline.SegmentClicked += segId =>
         {
+            TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
             if (DataContext is MainWindowViewModel vm)
                 vm.SelectSegmentById(segId, jumpToStart: false);
+        };
+        RibbonTimeline.SegmentDoubleClicked += segId =>
+        {
+            TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
+            if (DataContext is MainWindowViewModel vm)
+            {
+                var row = vm.AllSegments.FirstOrDefault(s => s.Id == segId);
+                if (row is not null)
+                    vm.PlaySegment(row);
+            }
         };
         RibbonTimeline.SegmentEdgeTrimRequested += (segId, isStart, frame, commit) =>
         {
@@ -31,6 +43,7 @@ public partial class CutStageView : UserControl
         };
         VideoSurface.SurfaceClicked += () =>
         {
+            TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
             if (DataContext is MainWindowViewModel vm)
                 vm.TogglePlayPauseCommand.Execute(null);
         };
@@ -53,6 +66,15 @@ public partial class CutStageView : UserControl
     private void OnSegmentCardDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (sender is Control { DataContext: SegmentRowViewModel row } && Vm is not null)
+        {
+            Vm.PlaySegment(row);
+            e.Handled = true;
+        }
+    }
+
+    private void OnQuickPlaySegmentClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: SegmentRowViewModel row } && Vm is not null)
         {
             Vm.PlaySegment(row);
             e.Handled = true;

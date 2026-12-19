@@ -467,5 +467,16 @@
   "Setlist.SyncFailed": "셋리스트 매칭 실패",
   "Setlist.AppliedBanner": "셋리스트 기준으로 {0}개 구간의 아티스트/곡명을 업데이트했습니다",
   "Cut.AiDetect": "AI 분석",
-  "Cut.BoundaryCheck": "경계 프레임 정밀 확인"
+  "Cut.BoundaryCheck": "경계 프레임 정밀 확인",
+  "Cut.ContextPlay": "이 구간 재생",
+  "Cut.ContextExportClip": "이 구간 바로 내보내기",
+  "Cut.ContextMergePrev": "이전 구간과 병합 (⇧M)",
+  "Cut.ContextToggleKeep": "내보내기 포함 / 제외 (X)",
+  "Cut.ContextRemove": "제외 / 컷 병합 (Del)",
+  "Cut.ExportOneBtn": "이 구간 내보내기",
+  "Output.ViewQueue": "대기열 보기",
+  "Shortcut.ToggleExclude": "내보내기 제외 / 컷 병합",
+  "Shortcut.InspectorXRay": "상세 패널 / X-Ray",
+  "Status.ExcludedSegment": "\"{0}\" 구간을 내보내기에서 제외했습니다 (Delete를 한 번 더 누르면 병합)",
+  "Status.DissolvedSegment": "\"{0}\" 컷을 인접 구간과 병합했습니다 (⌘Z로 실행 취소)"
 }

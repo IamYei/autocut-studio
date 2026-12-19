@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AutoCut.Desktop.ViewModels;
 
 namespace AutoCut.Desktop.Views;
@@ -13,6 +14,12 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        if (OperatingSystem.IsMacOS())
+        {
+            ExtendClientAreaToDecorationsHint = true;
+            ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.PreferSystemChrome;
+            ExtendClientAreaTitleBarHeightHint = 46;
+        }
         AddHandler(DragDrop.DragOverEvent, OnWindowDragOver);
         AddHandler(DragDrop.DragLeaveEvent, OnWindowDragLeave);
         AddHandler(DragDrop.DropEvent, OnWindowDrop);
@@ -82,6 +89,13 @@ public partial class MainWindow : Window
         if (Vm is null) return;
         if (e.Key == Key.Escape)
         {
+            // If typing in a TextBox, release focus first so playback shortcuts work immediately
+            if (FocusManager?.GetFocusedElement() is TextBox)
+            {
+                FocusManager.ClearFocus();
+                e.Handled = true;
+                return;
+            }
             Vm.ShowShortcutsOverlay = false;
             Vm.ShowLicensesOverlay = false;
             Vm.ShowDiagnosticsOverlay = false;
@@ -93,9 +107,19 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Suppress shortcuts while typing or navigating dropdowns/lists
+        // Suppress shortcuts while typing or navigating dropdowns/lists,
+        // but allow Enter in single-line TextBox to commit & release focus back to timeline!
         var focused = FocusManager?.GetFocusedElement();
-        if (focused is TextBox or ComboBox or ComboBoxItem)
+        if (focused is TextBox tb)
+        {
+            if (e.Key == Key.Enter && !tb.AcceptsReturn)
+            {
+                FocusManager?.ClearFocus();
+                e.Handled = true;
+            }
+            return;
+        }
+        if (focused is ComboBox or ComboBoxItem)
             return;
 
         var ctrlOrCmd = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
@@ -250,8 +274,20 @@ public partial class MainWindow : Window
                 Vm.AddSegmentAtPlayheadCommand.Execute(null);
                 e.Handled = true;
                 break;
+            case Key.M when shift && !ctrlOrCmd:
+                Vm.MergeWithPreviousCommand.Execute(null);
+                e.Handled = true;
+                break;
             case Key.M when !ctrlOrCmd:
                 Vm.MergeWithNextCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.X when !ctrlOrCmd:
+                Vm.ToggleKeepSelectedCommand.Execute(null);
+                e.Handled = true;
+                break;
+            case Key.D when !ctrlOrCmd:
+                Vm.ToggleMetadataDrawerCommand.Execute(null);
                 e.Handled = true;
                 break;
             case Key.C when !ctrlOrCmd:
@@ -279,8 +315,23 @@ public partial class MainWindow : Window
         if (e.Key is Key.Space or Key.Left or Key.Right or Key.Up or Key.Down
             or Key.Home or Key.End or Key.J or Key.K or Key.L or Key.Z or Key.E
             or Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract
-            or Key.I or Key.O or Key.S or Key.N or Key.M or Key.C)
+            or Key.I or Key.O or Key.S or Key.N or Key.M or Key.C or Key.X or Key.D)
             e.Handled = true;
+    }
+
+    private void OnTopBarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        if (e.Source is Control ctrl &&
+            (ctrl is Button or ComboBox || ctrl.FindAncestorOfType<Button>() is not null || ctrl.FindAncestorOfType<ComboBox>() is not null))
+            return;
+        if (e.ClickCount == 2)
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        else
+            BeginMoveDrag(e);
     }
 
     private void OnOverlayBackdropPointerPressed(object? sender, PointerPressedEventArgs e)

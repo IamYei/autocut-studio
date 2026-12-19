@@ -100,4 +100,49 @@ public sealed class TimelineOperationsTests
         Assert.True(TimelineOperations.ValidateContinuous(atTail, totalFrames).IsValid);
         Assert.Contains(atTail, s => s.Id == idTail && s.Kind == "encore" && s.StartFrame == 1100 && s.EndFrame == totalFrames);
     }
+
+    [Fact]
+    public void SetInOutWorksOnFirstLastAndSingleSegmentAndDissolvePreservesCoverage()
+    {
+        const int totalFrames = 1000;
+        const double duration = 40.0;
+        var single = TimelineOperations.CreateManualTimeline(totalFrames, duration);
+        var mainId = single[0].Id;
+
+        // Setting In on the first/single segment carves an unclassified lead-in
+        var afterIn = TimelineOperations.SetSegmentInPoint(single, mainId, 120, totalFrames, duration);
+        Assert.Equal(2, afterIn.Count);
+        Assert.Equal("unclassified", afterIn[0].Kind);
+        Assert.Equal(0, afterIn[0].StartFrame);
+        Assert.Equal(120, afterIn[0].EndFrame);
+        Assert.Equal(mainId, afterIn[1].Id);
+        Assert.Equal(120, afterIn[1].StartFrame);
+        Assert.True(TimelineOperations.ValidateContinuous(afterIn, totalFrames).IsValid);
+
+        // Setting Out on the last segment carves an unclassified tail
+        var afterOut = TimelineOperations.SetSegmentOutPoint(afterIn, mainId, 820, totalFrames, duration);
+        Assert.Equal(3, afterOut.Count);
+        Assert.Equal(120, afterOut[1].StartFrame);
+        Assert.Equal(820, afterOut[1].EndFrame);
+        Assert.Equal(820, afterOut[2].StartFrame);
+        Assert.Equal(totalFrames, afterOut[2].EndFrame);
+        Assert.True(TimelineOperations.ValidateContinuous(afterOut, totalFrames).IsValid);
+
+        // MergeWithPrevious keeps real segment metadata over unclassified head
+        afterOut[1].Kind = "stage";
+        afterOut[1].Artist = "aespa";
+        var mergedPrev = TimelineOperations.MergeWithPrevious(afterOut, mainId);
+        Assert.Equal(2, mergedPrev.Count);
+        Assert.Equal("stage", mergedPrev[0].Kind);
+        Assert.Equal("aespa", mergedPrev[0].Artist);
+        Assert.Equal(0, mergedPrev[0].StartFrame);
+        Assert.True(TimelineOperations.ValidateContinuous(mergedPrev, totalFrames).IsValid);
+
+        // Dissolve removes tail cleanly
+        var (dissolved, remainingId) = TimelineOperations.DissolveSegment(mergedPrev, mergedPrev[1].Id);
+        Assert.Single(dissolved);
+        Assert.Equal(mainId, remainingId);
+        Assert.Equal(totalFrames, dissolved[0].EndFrame);
+        Assert.True(TimelineOperations.ValidateContinuous(dissolved, totalFrames).IsValid);
+    }
 }
