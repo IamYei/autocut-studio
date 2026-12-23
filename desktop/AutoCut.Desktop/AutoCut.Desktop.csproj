@@ -27,4 +27,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Localization\Strings.*.json" WithCulture="false" />
   </ItemGroup>
+
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'osx-arm64' Or '$(RuntimeIdentifier)' == 'osx-x64'">
+    <LinkerArg Include="-mmacosx-version-min=13.0" />
+  </ItemGroup>
 </Project>

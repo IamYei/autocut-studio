@@ -64,6 +64,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev xvfb libx11-6 libice6 libsm6 libfontconfig1
 
       - name: Publish NativeAOT App (${{ matrix.edition }} / ${{ matrix.target.rid }})
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
         run: >
           dotnet publish desktop/AutoCut.Desktop/AutoCut.Desktop.csproj
           -c Release
@@ -78,6 +80,7 @@ jobs:
         run: |
           EXEC_NAME=$([ "${{ matrix.edition }}" = "Internal" ] && echo "AutoCutStudio.Internal" || echo "AutoCutStudio")
           chmod +x "dist/publish/$EXEC_NAME"
+          otool -l "dist/publish/$EXEC_NAME" | grep -A4 LC_BUILD_VERSION
           "dist/publish/$EXEC_NAME" --smoke-test
 
       - name: Runtime Launch Smoke Test (Windows)
@@ -113,7 +116,12 @@ jobs:
           fi
           APP_DIR="dist/pkg/${APP_NAME}.app"
           mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-          cp -R dist/publish/* "$APP_DIR/Contents/MacOS/"
+          cp "dist/publish/$EXEC_NAME" "$APP_DIR/Contents/MacOS/"
+          for dylib in dist/publish/*.dylib; do
+            if [ -f "$dylib" ]; then
+              cp "$dylib" "$APP_DIR/Contents/MacOS/"
+            fi
+          done
           chmod +x "$APP_DIR/Contents/MacOS/$EXEC_NAME"
           cp -R autocut programs requirements.txt LICENSE THIRD_PARTY_LICENSES.md "$APP_DIR/Contents/Resources/"
           printf '%s\n' \
@@ -124,15 +132,20 @@ jobs:
             "  <key>CFBundleName</key><string>${APP_NAME}</string>" \
             "  <key>CFBundleDisplayName</key><string>${APP_NAME}</string>" \
             "  <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>" \
-            '  <key>CFBundleVersion</key><string>1.2.0</string>' \
-            '  <key>CFBundleShortVersionString</key><string>1.2.0</string>' \
+            '  <key>CFBundleVersion</key><string>2.0.0</string>' \
+            '  <key>CFBundleShortVersionString</key><string>2.0.0</string>' \
             "  <key>CFBundleExecutable</key><string>${EXEC_NAME}</string>" \
             '  <key>CFBundlePackageType</key><string>APPL</string>' \
             '  <key>LSMinimumSystemVersion</key><string>13.0</string>' \
             '  <key>NSHighResolutionCapable</key><true/>' \
             '</dict>' \
             '</plist>' > "$APP_DIR/Contents/Info.plist"
-          codesign --force --deep --sign - "$APP_DIR"
+          for dylib in "$APP_DIR/Contents/MacOS/"*.dylib; do
+            if [ -f "$dylib" ]; then
+              codesign --force --sign - "$dylib"
+            fi
+          done
+          codesign --force --sign - "$APP_DIR"
           mkdir -p dist/artifacts
           (cd dist/pkg && zip -r -y "../artifacts/AutoCutStudio-${{ matrix.target.platform }}-${{ matrix.edition }}.zip" "${APP_NAME}.app")
           shasum -a 256 "dist/artifacts/AutoCutStudio-${{ matrix.target.platform }}-${{ matrix.edition }}.zip" > "dist/artifacts/AutoCutStudio-${{ matrix.target.platform }}-${{ matrix.edition }}.zip.sha256"

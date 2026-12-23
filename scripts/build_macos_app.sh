@@ -29,7 +29,7 @@ dotnet test "$ROOT_DIR/desktop/AutoCut.sln" -c Release -p:AutoCutEdition="$EDITI
 
 echo "==> [2/4] Publishing NativeAOT binary ($EDITION / $RID)..."
 rm -rf "$PUBLISH_DIR"
-dotnet publish "$ROOT_DIR/desktop/AutoCut.Desktop/AutoCut.Desktop.csproj" \
+MACOSX_DEPLOYMENT_TARGET="13.0" dotnet publish "$ROOT_DIR/desktop/AutoCut.Desktop/AutoCut.Desktop.csproj" \
   -c Release \
   -r "$RID" \
   -p:PublishAot=true \
@@ -43,7 +43,12 @@ chmod +x "$PUBLISH_DIR/$EXEC_NAME"
 echo "==> [4/4] Packaging $APP_DIR..."
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-cp -R "$PUBLISH_DIR/"* "$APP_DIR/Contents/MacOS/"
+cp "$PUBLISH_DIR/$EXEC_NAME" "$APP_DIR/Contents/MacOS/"
+for dylib in "$PUBLISH_DIR/"*.dylib; do
+  if [ -f "$dylib" ]; then
+    cp "$dylib" "$APP_DIR/Contents/MacOS/"
+  fi
+done
 chmod +x "$APP_DIR/Contents/MacOS/$EXEC_NAME"
 rsync -a --exclude '__pycache__' --exclude '*.pyc' "$ROOT_DIR/autocut" "$APP_DIR/Contents/Resources/"
 rsync -a --exclude '__pycache__' --exclude '*.pyc' "$ROOT_DIR/programs" "$APP_DIR/Contents/Resources/"
@@ -71,6 +76,18 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --deep --sign - "$APP_DIR"
+if csrutil status 2>/dev/null | grep -qi "disabled"; then
+  echo "==> SIP is disabled: skipping ad-hoc code signing to avoid dotnet/runtime#96247 exit-255 crash."
+  rm -rf "$APP_DIR/Contents/_CodeSignature"
+  codesign --remove-signature "$APP_DIR/Contents/MacOS/$EXEC_NAME" 2>/dev/null || true
+  xattr -cr "$APP_DIR"
+else
+  for dylib in "$APP_DIR/Contents/MacOS/"*.dylib; do
+    if [ -f "$dylib" ]; then
+      codesign --force --sign - "$dylib"
+    fi
+  done
+  codesign --force --sign - "$APP_DIR"
+fi
 rm -rf "$PUBLISH_DIR"
 echo "Done! Launch with: open \"$APP_DIR\""
