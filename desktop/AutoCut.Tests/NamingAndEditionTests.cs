@@ -16,10 +16,12 @@ public sealed class NamingAndEditionTests
 
         Assert.False(external.IsInternal);
         Assert.False(external.EnableModelTrainingTools);
+        Assert.False(external.EnableRecordXBridge);
         Assert.Equal("", external.DefaultReleaseTag);
 
         Assert.True(internalEd.IsInternal);
         Assert.True(internalEd.EnableModelTrainingTools);
+        Assert.True(internalEd.EnableRecordXBridge);
         Assert.Equal("buguibgi", internalEd.DefaultReleaseTag);
 
         var extPresets = NamingEngine.GetPresets(external);

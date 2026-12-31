@@ -160,6 +160,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _lastCollagePath = "";
     [ObservableProperty] private string _autoSaveStatusText = "";
 
+    // Record X Live-Cut Bridge (Internal Edition Only)
+    [ObservableProperty] private string _recordXServerUrl = "http://127.0.0.1:8765";
+    [ObservableProperty] private RecordXLiveJobItem? _selectedRecordXJob;
+    [ObservableProperty] private bool _isRecordXSyncing;
+    [ObservableProperty] private string _recordXStatusText = "";
+    public ObservableCollection<RecordXLiveJobItem> RecordXLiveJobs { get; } = new();
+    public bool HasRecordXJobs => RecordXLiveJobs.Count > 0;
+    public bool HasSelectedRecordXJob => SelectedRecordXJob is not null;
+    public bool CanSyncActiveLiveSource => Edition.EnableRecordXBridge && ActiveSource?.IsLiveRecordingSource == true;
+
     // Phase 4: Pro Studio X-Ray Inspector, Face Studio & Setlist Sync
     [ObservableProperty] private IReadOnlyList<XRaySamplePoint>? _xRaySamples;
     [ObservableProperty] private double _xRayDurationSeconds = 1.0;
@@ -503,6 +513,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 _leftRailWidth = settings.LeftRailWidth;
             if (settings.TimelineHeight is >= 80 and <= 360)
                 _timelineHeight = settings.TimelineHeight;
+            if (!string.IsNullOrWhiteSpace(settings.RecordXServerUrl))
+                _recordXServerUrl = settings.RecordXServerUrl.Trim();
         }
         finally
         {
@@ -585,7 +597,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 DefaultAudioCodec = SelectedAudioCodec,
                 IsMetadataDrawerOpen = IsMetadataDrawerOpen,
                 LeftRailWidth = LeftRailWidth,
-                TimelineHeight = TimelineHeight
+                TimelineHeight = TimelineHeight,
+                RecordXServerUrl = string.IsNullOrWhiteSpace(RecordXServerUrl) ? "http://127.0.0.1:8765" : RecordXServerUrl.Trim()
             });
         }
         catch { }
@@ -924,6 +937,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(HasFilmstripItems));
         OnPropertyChanged(nameof(ResolvedContainerExt));
         OnPropertyChanged(nameof(ResolvedContainerHint));
+        OnPropertyChanged(nameof(CanSyncActiveLiveSource));
         RefreshFilenamePreviews();
     }
 
@@ -1475,6 +1489,22 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
             StatusBanner = Loc.F("Status.AnalysisComplete",
                 EventName, BroadcastDate, segments.Count(s => s.Kind == "stage"),
                 segments.Count(s => s.Kind == "mc"), unresolved.Count);
+            if (det.RootElement.TryGetProperty("bml", out var bmlEl) &&
+                bmlEl.ValueKind == JsonValueKind.Object &&
+                bmlEl.TryGetProperty("is_isdb_ts", out var isdbEl) &&
+                isdbEl.ValueKind == JsonValueKind.True)
+            {
+                var cueCount = bmlEl.TryGetProperty("cut_cue_count", out var ccEl) ? ccEl.GetInt32() : 0;
+                var modCount = bmlEl.TryGetProperty("bml_module_count", out var mcEl) ? mcEl.GetInt32() : 0;
+                var refined = bmlEl.TryGetProperty("refined_boundaries", out var rbEl) ? rbEl.GetInt32() : 0;
+                var progTitle = bmlEl.TryGetProperty("program_title", out var ptEl) && ptEl.ValueKind == JsonValueKind.String
+                    ? ptEl.GetString()
+                    : null;
+                var bmlNote = !string.IsNullOrWhiteSpace(progTitle)
+                    ? $" · BML/EIT: {progTitle} ({modCount} mod, {cueCount} cue, {refined} snap)"
+                    : $" · BML/EIT: {modCount} mod, {cueCount} cue, {refined} snap";
+                StatusBanner += bmlNote;
+            }
         }
         catch (OperationCanceledException)
         {
@@ -4674,6 +4704,254 @@ public sealed partial class MainWindowViewModel : ViewModelBase, IDisposable
                 Process.Start("xdg-open", [path]);
         }
         catch { }
+    }
+
+    partial void OnRecordXServerUrlChanged(string value) => SaveAppSettingsSafe();
+
+    partial void OnSelectedRecordXJobChanged(RecordXLiveJobItem? value) =>
+        OnPropertyChanged(nameof(HasSelectedRecordXJob));
+
+    [RelayCommand]
+    private async Task RefreshRecordXJobsAsync()
+    {
+        if (!Edition.EnableRecordXBridge || IsRecordXSyncing)
+            return;
+        IsRecordXSyncing = true;
+        try
+        {
+            var server = string.IsNullOrWhiteSpace(RecordXServerUrl)
+                ? "http://127.0.0.1:8765"
+                : RecordXServerUrl.Trim();
+            using var doc = await _sidecar.ListRecordXJobsAsync(server);
+            var root = doc.RootElement;
+            RecordXLiveJobs.Clear();
+            var nodes = new List<string>();
+            if (root.TryGetProperty("nodes", out var nodesEl) && nodesEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var n in nodesEl.EnumerateArray())
+                {
+                    var s = n.GetString();
+                    if (!string.IsNullOrWhiteSpace(s)) nodes.Add(s);
+                }
+            }
+            if (root.TryGetProperty("jobs", out var jobsEl) && jobsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in jobsEl.EnumerateArray())
+                {
+                    var id = item.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? "" : "";
+                    if (string.IsNullOrWhiteSpace(id)) continue;
+                    var node = item.TryGetProperty("node", out var nEl) ? nEl.GetString() ?? "local" : "local";
+                    var title = item.TryGetProperty("title", out var tEl) ? tEl.GetString() ?? id : id;
+                    var ch = item.TryGetProperty("channelName", out var cEl) ? cEl.GetString() ?? "" : "";
+                    var state = item.TryGetProperty("state", out var sEl) ? sEl.GetString() ?? "" : "";
+                    var isActive = item.TryGetProperty("isActive", out var aEl) && aEl.GetBoolean();
+                    var broadcast = item.TryGetProperty("broadcast", out var bEl) && bEl.ValueKind == JsonValueKind.True;
+                    var ext = item.TryGetProperty("ext", out var eEl) ? eEl.GetString() ?? (broadcast ? "ts" : "mkv") : (broadcast ? "ts" : "mkv");
+                    var size = item.TryGetProperty("size", out var szEl) && szEl.ValueKind == JsonValueKind.Number ? szEl.GetInt64() : 0L;
+                    var cap = item.TryGetProperty("captured", out var capEl) && capEl.ValueKind == JsonValueKind.Number ? capEl.GetDouble() : 0.0;
+                    var hasFile = item.TryGetProperty("hasFile", out var hfEl) && hfEl.ValueKind == JsonValueKind.True;
+                    RecordXLiveJobs.Add(new RecordXLiveJobItem(id, node, title, ch, state, isActive, broadcast, ext, size, cap, hasFile));
+                }
+            }
+            OnPropertyChanged(nameof(HasRecordXJobs));
+            SelectedRecordXJob = RecordXLiveJobs.FirstOrDefault(j => j.IsActive) ?? RecordXLiveJobs.FirstOrDefault();
+            var nodeLabel = nodes.Count > 0 ? "Mac, " + string.Join(", ", nodes) : "Mac";
+            RecordXStatusText = RecordXLiveJobs.Count > 0
+                ? Loc.F("RecordX.StatusFound", RecordXLiveJobs.Count, nodeLabel)
+                : Loc["RecordX.Empty"];
+            StatusBanner = RecordXStatusText;
+        }
+        catch (Exception ex)
+        {
+            RecordXStatusText = ex.Message;
+            RecordError(Loc["RecordX.Title"], ex);
+        }
+        finally
+        {
+            IsRecordXSyncing = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task LoadRecordXJobAsync()
+    {
+        if (!Edition.EnableRecordXBridge || SelectedRecordXJob is null || IsRecordXSyncing)
+            return;
+        var job = SelectedRecordXJob;
+        var server = string.IsNullOrWhiteSpace(RecordXServerUrl)
+            ? "http://127.0.0.1:8765"
+            : RecordXServerUrl.Trim();
+        var existing = Sources.FirstOrDefault(s =>
+            string.Equals(s.RecordXJobId, job.Id, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(string.IsNullOrWhiteSpace(s.RecordXNode) ? "local" : s.RecordXNode, job.Node, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            ActiveSource = existing;
+            CurrentStage = WorkspaceStage.Cut;
+            await SyncActiveLiveSourceAsync();
+            return;
+        }
+
+        IsRecordXSyncing = true;
+        try
+        {
+            var liveDir = Path.Combine(_sidecar.Options.RepositoryRoot, ".autocut-work", "live");
+            Directory.CreateDirectory(liveDir);
+            var safeNode = SanitizeId(job.Node);
+            var ext = string.IsNullOrWhiteSpace(job.Ext) ? (job.Broadcast ? "ts" : "mkv") : job.Ext.TrimStart('.');
+            var destPath = Path.Combine(liveDir, $"{safeNode}_{job.Id}.{ext}");
+            using var syncDoc = await _sidecar.SyncRecordXSnapshotAsync(server, job.Id, destPath, job.Node);
+            var root = syncDoc.RootElement;
+            var added = root.TryGetProperty("added_bytes", out var aEl) ? aEl.GetInt64() : 0L;
+            var total = root.TryGetProperty("total_bytes", out var tEl) ? tEl.GetInt64() : 0L;
+            var state = root.TryGetProperty("state", out var stEl) ? stEl.GetString() ?? job.State : job.State;
+            var syncedPath = root.TryGetProperty("file_path", out var fpEl) ? fpEl.GetString() ?? destPath : destPath;
+
+            IsRecordXSyncing = false;
+            await ImportMediaFileAsync(syncedPath);
+            if (ActiveSource is not null && string.Equals(ActiveSource.FilePath, syncedPath, StringComparison.Ordinal))
+            {
+                ActiveSource.DisplayName = $"[LIVE] {job.Title}";
+                ActiveSource.RecordXServerUrl = server;
+                ActiveSource.RecordXNode = job.Node;
+                ActiveSource.RecordXJobId = job.Id;
+                ActiveSource.RecordXState = state;
+                ActiveSource.IsLiveRecordingSource = true;
+                if (job.Broadcast || string.Equals(ext, "ts", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Default to lossless 188-byte TS packet copy so EIT, BML, ARIB captions, and audio stay intact.
+                    SelectedVideoCodec = "stream-copy";
+                    OutputContainer = "auto";
+                    SelectedAudioCodec = "copy";
+                }
+                OnPropertyChanged(nameof(CanSyncActiveLiveSource));
+                AutoSaveProjectSafe();
+            }
+            var mbAdded = added / (1024.0 * 1024.0);
+            var mbTotal = total / (1024.0 * 1024.0);
+            RecordXStatusText = added > 0
+                ? Loc.F("RecordX.StatusSynced", mbAdded, mbTotal, state)
+                : Loc.F("RecordX.StatusNoNew", mbTotal, state);
+            StatusBanner = RecordXStatusText;
+        }
+        catch (Exception ex)
+        {
+            RecordXStatusText = ex.Message;
+            RecordError(Loc["RecordX.Title"], ex);
+        }
+        finally
+        {
+            IsRecordXSyncing = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task SyncActiveLiveSourceAsync()
+    {
+        if (!Edition.EnableRecordXBridge || ActiveSource is null || !ActiveSource.IsLiveRecordingSource || IsRecordXSyncing)
+            return;
+        var src = ActiveSource;
+        var server = string.IsNullOrWhiteSpace(src.RecordXServerUrl)
+            ? (string.IsNullOrWhiteSpace(RecordXServerUrl) ? "http://127.0.0.1:8765" : RecordXServerUrl.Trim())
+            : src.RecordXServerUrl.Trim();
+        IsRecordXSyncing = true;
+        try
+        {
+            using var syncDoc = await _sidecar.SyncRecordXSnapshotAsync(server, src.RecordXJobId, src.FilePath, src.RecordXNode);
+            var root = syncDoc.RootElement;
+            var added = root.TryGetProperty("added_bytes", out var aEl) ? aEl.GetInt64() : 0L;
+            var total = root.TryGetProperty("total_bytes", out var tEl) ? tEl.GetInt64() : 0L;
+            var state = root.TryGetProperty("state", out var stEl) ? stEl.GetString() ?? src.RecordXState : src.RecordXState;
+            src.RecordXState = state;
+            var mbAdded = added / (1024.0 * 1024.0);
+            var mbTotal = total / (1024.0 * 1024.0);
+
+            if (added <= 0)
+            {
+                RecordXStatusText = Loc.F("RecordX.StatusNoNew", mbTotal, state);
+                StatusBanner = RecordXStatusText;
+                return;
+            }
+
+            // Invalidate cached frame index so InspectAsync reflects the newly appended bytes
+            var indexPath = Path.Combine(src.WorkspaceDir, "index.json");
+            if (File.Exists(indexPath))
+                File.Delete(indexPath);
+
+            var savedFrame = CurrentFrame;
+            var savedSeconds = CurrentSeconds;
+            var oldFrameCount = src.FrameCount;
+
+            using var inspectDoc = await _sidecar.InspectAsync(src.FilePath, src.WorkspaceDir, src.VideoStreamIndex);
+            var iRoot = inspectDoc.RootElement;
+            var newFrameCount = iRoot.GetProperty("frame_count").GetInt32();
+            var newDuration = iRoot.GetProperty("duration").GetDouble();
+            src.SourceSize = new FileInfo(src.FilePath).Length;
+            src.SourceFingerprint = iRoot.GetProperty("source_fingerprint").GetString() ?? src.SourceFingerprint;
+            src.EndPts = iRoot.GetProperty("end_pts").GetInt64();
+            src.FrameCount = newFrameCount;
+            src.DurationSeconds = newDuration;
+
+            // Preserve all existing user-edited segments and chapters; extend tail only.
+            if (newFrameCount > oldFrameCount)
+            {
+                if (src.Segments.Count > 0)
+                {
+                    var last = src.Segments[^1];
+                    if (string.Equals(last.Kind, "unclassified", StringComparison.OrdinalIgnoreCase))
+                    {
+                        last.EndFrame = newFrameCount;
+                        last.EndSeconds = newDuration;
+                    }
+                    else
+                    {
+                        var startSec = TimelineOperations.FrameToSeconds(last.EndFrame, newFrameCount, newDuration);
+                        src.Segments.Add(new SegmentItem
+                        {
+                            Id = $"live-{Guid.NewGuid().ToString("N")[..6]}",
+                            Kind = "unclassified",
+                            Title = "",
+                            StartFrame = last.EndFrame,
+                            EndFrame = newFrameCount,
+                            StartSeconds = startSec,
+                            EndSeconds = newDuration,
+                            State = "needs_review"
+                        });
+                    }
+                }
+                else
+                {
+                    src.Segments = TimelineOperations.CreateManualTimeline(newFrameCount, newDuration);
+                }
+            }
+
+            RebuildSegmentViewModels();
+            CurrentFrame = Math.Clamp(savedFrame, 0, Math.Max(0, newFrameCount - 1));
+            CurrentSeconds = Math.Clamp(savedSeconds, 0, Math.Max(0, newDuration));
+            if (HasLocalVideoFile)
+            {
+                _player.LoadFile(src.FilePath, CurrentSeconds);
+                _ = LoadSourceVisualsAsync(src);
+            }
+            OnPropertyChanged(nameof(TimelineSegments));
+            OnPropertyChanged(nameof(ActiveFrameCount));
+            OnPropertyChanged(nameof(ActiveDurationSeconds));
+            OnPropertyChanged(nameof(ActiveSourceTotalDuration));
+            OnPropertyChanged(nameof(CurrentFrameSummary));
+            AutoSaveProjectSafe();
+
+            RecordXStatusText = Loc.F("RecordX.StatusSynced", mbAdded, mbTotal, state);
+            StatusBanner = RecordXStatusText;
+        }
+        catch (Exception ex)
+        {
+            RecordXStatusText = ex.Message;
+            RecordError(Loc["RecordX.SyncNew"], ex);
+        }
+        finally
+        {
+            IsRecordXSyncing = false;
+        }
     }
 
     private static void SafeCancel(CancellationTokenSource? cts)

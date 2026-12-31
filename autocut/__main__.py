@@ -24,6 +24,26 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--video-stream", type=int, help="Global stream index from FFprobe")
     actions = command.add_subparsers(dest="action", required=True)
     actions.add_parser("presets", help="List supported program presets, codecs, and collage themes")
+    rx_list = actions.add_parser("recordx-list", help="List Record X recordings safe for live cutting")
+    rx_list.add_argument("--server", default="http://127.0.0.1:8765")
+    rx_list.add_argument("--token")
+    rx_sync = actions.add_parser("recordx-sync", help="Incrementally mirror a Record X recording locally")
+    rx_sync.add_argument("job_id")
+    rx_sync.add_argument("destination", type=Path)
+    rx_sync.add_argument("--server", default="http://127.0.0.1:8765")
+    rx_sync.add_argument("--node")
+    rx_sync.add_argument("--token")
+    rx_watch = actions.add_parser("recordx-watch", help="Continuously mirror a live Record X recording")
+    rx_watch.add_argument("job_id")
+    rx_watch.add_argument("destination", type=Path)
+    rx_watch.add_argument("--server", default="http://127.0.0.1:8765")
+    rx_watch.add_argument("--node")
+    rx_watch.add_argument("--interval", type=float, default=20.0)
+    rx_watch.add_argument("--token")
+    rx_watch.add_argument("--max-cycles", type=int, default=0)
+    bml_cmd = actions.add_parser("bml-inspect", help="Inspect ISDB-T BML, EIT, Stream Event, and caption cues")
+    bml_cmd.add_argument("source", type=Path)
+    bml_cmd.add_argument("--max-bytes", type=int, default=0)
     for name in (
         "inspect", "analyze", "draft", "preview", "review", "cut", "plan", "export", "merge-export", "auto", "reference",
         "waveform", "filmstrip", "frame-at", "collage", "export-metadata", "reconcile-setlist", "export-dataset",
@@ -130,6 +150,25 @@ def report_progress(segment: dict) -> None:
 
 
 def run(args: argparse.Namespace, events: Progress | None = None) -> dict:
+    if args.action == "recordx-list":
+        from .recordx_bridge import list_live_jobs
+
+        return list_live_jobs(args.server, token=args.token)
+    if args.action == "recordx-sync":
+        from .recordx_bridge import sync_live_snapshot
+
+        return sync_live_snapshot(args.server, args.job_id, args.destination, node=args.node, token=args.token)
+    if args.action == "recordx-watch":
+        from .recordx_bridge import watch_live_snapshot
+
+        return watch_live_snapshot(
+            args.server, args.job_id, args.destination,
+            node=args.node, token=args.token, interval=args.interval, max_cycles=args.max_cycles,
+        )
+    if args.action == "bml-inspect":
+        from .bml import inspect_ts_bml
+
+        return inspect_ts_bml(args.source, max_bytes=args.max_bytes)
     if args.action == "presets":
         return {
             "schema": "autocut.presets.v1",

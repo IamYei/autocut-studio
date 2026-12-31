@@ -501,5 +501,14 @@
   "Face.ApplyAllBatch": "すべて適用",
   "Face.ApplyOne": "適用",
   "Face.BatchScanDoneBanner": "一括スキャン完了: {0} 件の区間に一致",
-  "Face.BatchAppliedBanner": "顔認識結果を {0} 件の区間に一括適用しました（⌘Z で元に戻せます）"
+  "Face.BatchAppliedBanner": "顔認識結果を {0} 件の区間に一括適用しました（⌘Z で元に戻せます）",
+  "RecordX.Title": "Record X 録画同時カット",
+  "RecordX.ServerHint": "http://127.0.0.1:8765",
+  "RecordX.Refresh": "更新",
+  "RecordX.LoadAndCut": "同期してカット",
+  "RecordX.SyncNew": "最新分を同期",
+  "RecordX.Empty": "同期可能な録画がありません",
+  "RecordX.StatusFound": "{0} 件の録画を検出（ノード: {1}）",
+  "RecordX.StatusSynced": "+{0:F1} MB 同期完了（合計 {1:F1} MB · {2}）",
+  "RecordX.StatusNoNew": "新規データなし（合計 {0:F1} MB · {1}）"
 }

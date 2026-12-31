@@ -831,14 +831,14 @@ def load_index(
             return FrameIndex(**stored["index"])
     info = ffprobe("-show_streams", "-show_format", str(source))
     video = next(
-        (s for s in info["streams"] if s["codec_type"] == "video"
+        (s for s in info["streams"] if s.get("codec_type") == "video"
          and not s.get("disposition", {}).get("attached_pic")
          and (video_stream is None or s["index"] == video_stream)),
         None,
     )
     if video is None:
         raise MediaError("No matching video stream.")
-    audio = [s for s in info["streams"] if s["codec_type"] == "audio"]
+    audio = [s for s in info["streams"] if s.get("codec_type") == "audio"]
     video["source_origin"] = info.get("format", {}).get("start_time", video.get("start_time", "0"))
     if not video.get("duration") and info.get("format", {}).get("duration"):
         video["duration"] = info["format"]["duration"]
@@ -1098,7 +1098,7 @@ def validate_export(
             "-show_entries", "stream:format:frame=media_type,best_effort_timestamp,interlaced_frame,top_field_first",
             str(path),
         )
-    video = next((s for s in output["streams"] if s["codec_type"] == "video"), {})
+    video = next((s for s in output["streams"] if s.get("codec_type") == "video"), {})
     frames = [frame for frame in output.get("frames", []) if frame.get("media_type") == "video"]
     actual = len(frames)
     if actual != end - start:
@@ -1128,7 +1128,7 @@ def validate_export(
             for frame in frames
         ):
             raise MediaError(f"Output did not preserve source field order ({field_order}).")
-    audio = [s for s in output["streams"] if s["codec_type"] == "audio"]
+    audio = [s for s in output["streams"] if s.get("codec_type") == "audio"]
     if len(audio) != tracks or any(
         (audio_codec != "copy" and s["codec_name"] != audio_codec) or int(s.get("nb_read_frames", 0)) == 0
         for s in audio
@@ -1354,6 +1354,201 @@ def preview_stream_copy_range(index: FrameIndex, start: int, end: int) -> dict:
     }
 
 
+def _find_ts_pts_packet(
+    fp,
+    sync_offset: int,
+    total_packets: int,
+    video_pid: int,
+    target_pts: int,
+    first_pts: int,
+    *,
+    exact_match: bool = True,
+) -> int | None:
+    """Locate the 188-byte packet index for a video PES PTS using binary search + linear refine."""
+    from .bml import TS_PACKET_SIZE, TS_SYNC_BYTE, _parse_pes_pts, _pid, PTS_WRAP
+
+    def rel(pts: int) -> int:
+        d = (pts - first_pts) % PTS_WRAP
+        return d - PTS_WRAP if d > PTS_WRAP // 2 else d
+
+    target_rel = rel(target_pts)
+
+    def probe_after(pkt_idx: int, limit_pkts: int = 16000) -> tuple[int, int] | None:
+        fp.seek(sync_offset + pkt_idx * TS_PACKET_SIZE)
+        scanned = 0
+        while scanned < limit_pkts:
+            chunk = fp.read(TS_PACKET_SIZE * 256)
+            if not chunk:
+                break
+            usable = len(chunk) - (len(chunk) % TS_PACKET_SIZE)
+            if usable <= 0:
+                break
+            for i in range(0, usable, TS_PACKET_SIZE):
+                pkt = chunk[i : i + TS_PACKET_SIZE]
+                if pkt[0] == TS_SYNC_BYTE and _pid(pkt) == video_pid and (pkt[1] & 0x40):
+                    afc = (pkt[3] >> 4) & 3
+                    if afc & 1:
+                        pos = 4 + (1 + pkt[4] if (afc & 2) else 0)
+                        if pos < TS_PACKET_SIZE:
+                            pts = _parse_pes_pts(pkt[pos:])
+                            if pts is not None:
+                                return pkt_idx + scanned + (i // TS_PACKET_SIZE), pts
+            scanned += usable // TS_PACKET_SIZE
+        return None
+
+    lo, hi = 0, max(0, total_packets - 1)
+    while hi - lo > 4000:
+        mid = (lo + hi) // 2
+        hit = probe_after(mid, limit_pkts=4000)
+        if hit is None:
+            hi = mid
+            continue
+        _, pts = hit
+        if rel(pts) < target_rel:
+            lo = hit[0]
+        else:
+            hi = mid
+
+    scan_from = max(0, lo - 1024)
+    fp.seek(sync_offset + scan_from * TS_PACKET_SIZE)
+    best_idx: int | None = None
+    best_dist = 10**18
+    idx = scan_from
+    max_scan = min(total_packets, hi + 16000)
+    while idx < max_scan:
+        chunk = fp.read(TS_PACKET_SIZE * 512)
+        if not chunk:
+            break
+        usable = len(chunk) - (len(chunk) % TS_PACKET_SIZE)
+        if usable <= 0:
+            break
+        for i in range(0, usable, TS_PACKET_SIZE):
+            pkt = chunk[i : i + TS_PACKET_SIZE]
+            if pkt[0] == TS_SYNC_BYTE and _pid(pkt) == video_pid and (pkt[1] & 0x40):
+                afc = (pkt[3] >> 4) & 3
+                if afc & 1:
+                    pos = 4 + (1 + pkt[4] if (afc & 2) else 0)
+                    if pos < TS_PACKET_SIZE:
+                        pts = _parse_pes_pts(pkt[pos:])
+                        if pts is not None:
+                            cur_rel = rel(pts)
+                            cur_idx = idx + (i // TS_PACKET_SIZE)
+                            if exact_match and cur_rel == target_rel:
+                                return cur_idx
+                            dist = abs(cur_rel - target_rel)
+                            if not exact_match and cur_rel >= target_rel:
+                                return cur_idx
+                            if dist < best_dist:
+                                best_dist = dist
+                                best_idx = cur_idx
+                            if cur_rel > target_rel + 90000:
+                                return best_idx if (exact_match and best_dist <= 9000) else None
+        idx += usable // TS_PACKET_SIZE
+    return best_idx if (exact_match and best_dist <= 9000) else None
+
+
+def export_ts_packet_slice(
+    source: Path, index: FrameIndex, actual_start: int, actual_end: int, destination: Path,
+) -> dict | None:
+    """Lossless 188-byte packet-level MPEG-TS slice preserving video, audio, ARIB captions, BML, EIT, and PSI/SI."""
+    from .bml import TS_PACKET_SIZE, TS_SYNC_BYTE, _pid, parse_ts_pat_pmt
+
+    pmt = parse_ts_pat_pmt(source)
+    if not pmt["is_ts"] or pmt["video_pid"] is None:
+        return None
+    sync = int(pmt["sync_offset"])
+    video_pid = int(pmt["video_pid"])
+    pmt_pid = pmt.get("pmt_pid")
+    file_size = source.stat().st_size
+    total_packets = max(0, (file_size - sync) // TS_PACKET_SIZE)
+    if total_packets <= 0:
+        return None
+
+    first_pts = index.timestamp(0)
+    start_pts = index.timestamp(actual_start)
+    with source.open("rb") as fp:
+        start_pkt = (
+            0
+            if actual_start <= 0
+            else _find_ts_pts_packet(fp, sync, total_packets, video_pid, start_pts, first_pts, exact_match=True)
+        )
+        if start_pkt is None:
+            return None
+        if actual_end >= len(index.pts):
+            end_pkt = total_packets
+        else:
+            end_pts = index.timestamp(actual_end)
+            found_end = _find_ts_pts_packet(
+                fp, sync, total_packets, video_pid, end_pts, first_pts, exact_match=False
+            )
+            end_pkt = total_packets if found_end is None else min(total_packets, found_end)
+        if end_pkt <= start_pkt:
+            return None
+
+        # Gather the latest PSI/SI preamble packets shortly before start_pkt so the slice starts cleanly.
+        preamble_pids = {0x00, 0x10, 0x11, 0x12, 0x14, 0x24}
+        if pmt_pid is not None:
+            preamble_pids.add(int(pmt_pid))
+        lookback_pkts = min(start_pkt, (4 * 1024 * 1024) // TS_PACKET_SIZE)
+        preamble_by_pid: dict[int, list[bytes]] = {}
+        if lookback_pkts > 0:
+            fp.seek(sync + (start_pkt - lookback_pkts) * TS_PACKET_SIZE)
+            raw_pre = fp.read(lookback_pkts * TS_PACKET_SIZE)
+            # Keep only the latest packet for PAT/PMT/NIT/SDT/TOT/BIT and last few EIT packets.
+            eit_ring: list[bytes] = []
+            for i in range(0, len(raw_pre) - (len(raw_pre) % TS_PACKET_SIZE), TS_PACKET_SIZE):
+                pkt = raw_pre[i : i + TS_PACKET_SIZE]
+                if pkt[0] != TS_SYNC_BYTE:
+                    continue
+                p = _pid(pkt)
+                if p == 0x12:
+                    eit_ring.append(pkt)
+                    if len(eit_ring) > 32:
+                        eit_ring.pop(0)
+                elif p in preamble_pids:
+                    preamble_by_pid[p] = [pkt]
+            if eit_ring:
+                preamble_by_pid[0x12] = eit_ring
+
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".autocut-ts-", dir=destination.parent) as directory:
+            temporary = Path(directory) / "slice.ts"
+            with temporary.open("wb") as out:
+                for p in sorted(preamble_by_pid):
+                    for pkt in preamble_by_pid[p]:
+                        out.write(pkt)
+                fp.seek(sync + start_pkt * TS_PACKET_SIZE)
+                remaining = (end_pkt - start_pkt) * TS_PACKET_SIZE
+                while remaining > 0:
+                    chunk = fp.read(min(262144, remaining))
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    remaining -= len(chunk)
+
+            probed = ffprobe("-show_streams", "-show_format", str(temporary))
+            video = next((s for s in probed.get("streams", []) if s.get("codec_type") == "video"), None)
+            if video is None:
+                return None
+            if source_identity(source) != index.media:
+                raise MediaError("Source changed during export.")
+            publish_file(temporary, destination)
+
+    return {
+        "output": str(destination.resolve()),
+        "mode": "stream-copy-ts-raw",
+        "video_codec": video.get("codec_name"),
+        "audio_codecs": [
+            s.get("codec_name") for s in probed.get("streams", []) if s.get("codec_type") == "audio"
+        ],
+        "preserved_streams": len(probed.get("streams", [])),
+        "metadata_preserved": True,
+        "decoded_frames": actual_end - actual_start,
+        "audio_source_streams": [t["index"] for t in index.audio],
+        "ts_packets": end_pkt - start_pkt,
+    }
+
+
 def export_stream_copy(
     source: Path, index: FrameIndex, start: int, end: int, destination: Path,
     *, audio_streams: list[int] | None = None, metadata: dict | None = None,
@@ -1369,19 +1564,32 @@ def export_stream_copy(
     actual_end = aligned["actual_end_frame"]
     audio_ids = [track["index"] for track in select_audio_tracks(index, audio_streams)]
 
+    ext = destination.suffix.lower()
+    all_audio_selected = (
+        audio_streams is None
+        or len(audio_ids) >= len(index.audio)
+    )
+    if source.suffix.lower() in {".ts", ".m2ts"} and ext == ".ts" and all_audio_selected:
+        raw_res = export_ts_packet_slice(source, index, actual_start, actual_end, destination)
+        if raw_res is not None:
+            return {**aligned, **raw_res}
+
     start_sec = index.seconds(actual_start)
     duration_sec = max(0.01, index.seconds(actual_end) - start_sec)
     maps = ["-map", f"0:{index.video['index']}"]
     for stream_id in audio_ids:
         maps.extend(("-map", f"0:{stream_id}"))
+    if ext == ".ts":
+        maps.extend(("-map", "0:s?", "-map", "0:d?", "-copy_unknown"))
+    elif ext == ".mkv":
+        maps.extend(("-map", "0:s?"))
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    ext = destination.suffix.lower()
     mux_flags = ["-movflags", "+faststart"] if ext in {".mp4", ".mov"} else []
     with tempfile.TemporaryDirectory(prefix=".autocut-copy-", dir=destination.parent) as directory:
         temporary = Path(directory) / f"copy{ext}"
         meta_inputs: list[str] = []
-        meta_maps: list[str] = ["-map_metadata", "-1"]
+        meta_maps: list[str] = ["-map_metadata", "0"]
         if metadata or chapters:
             from .metadata_export import build_ffmetadata
 
@@ -1389,7 +1597,7 @@ def export_stream_copy(
             seg_stub = {**(metadata or {}), **aligned}
             meta_path.write_text(build_ffmetadata(seg_stub, chapters=chapters), encoding="utf-8")
             meta_inputs = ["-i", str(meta_path)]
-            meta_maps = ["-map_metadata", "1", "-map_chapters", "1"]
+            meta_maps = ["-map_metadata", "0", "-map_metadata", "1", "-map_chapters", "1"]
         ffmpeg(
             "-ss", f"{start_sec:.6f}", "-i", str(source), *meta_inputs,
             "-t", f"{duration_sec:.6f}", *maps, "-c", "copy", *meta_maps, *mux_flags,
@@ -1411,6 +1619,8 @@ def export_stream_copy(
         "audio_codecs": [
             s.get("codec_name") for s in probed.get("streams", []) if s.get("codec_type") == "audio"
         ],
+        "preserved_streams": len(probed.get("streams", [])),
+        "metadata_preserved": True,
         "decoded_frames": actual_end - actual_start,
         "audio_source_streams": audio_ids,
     }

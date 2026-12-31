@@ -40,6 +40,9 @@ public sealed class AppSettings
 
     [JsonPropertyName("timelineHeight")]
     public double TimelineHeight { get; set; } = 148;
+
+    [JsonPropertyName("recordXServerUrl")]
+    public string RecordXServerUrl { get; set; } = "http://127.0.0.1:8765";
 }
 
 [JsonSourceGenerationOptions(

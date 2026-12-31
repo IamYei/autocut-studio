@@ -25,6 +25,7 @@
 
     <!-- A. SERENE APPLE-GRADE DROPZONE WHEN NO SOURCES ARE LOADED -->
     <Grid Grid.Row="1" IsVisible="{Binding !HasSources}" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="620">
+      <StackPanel Spacing="16">
       <Border Classes="DropzoneCard" Classes.DragOver="{Binding IsDragOver}" Padding="56,48">
         <StackPanel Spacing="22" HorizontalAlignment="Center">
           <Border Width="64" Height="64" CornerRadius="18" Background="{DynamicResource AccentPrimaryMutedBrush}"
@@ -60,6 +61,41 @@
           </StackPanel>
         </StackPanel>
       </Border>
+
+      <!-- INTERNAL ONLY: RECORD X LIVE-CUT BRIDGE -->
+      <Border Classes="StudioCard" Padding="16" IsVisible="{Binding Edition.EnableRecordXBridge}">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Text="{Binding Loc[RecordX.Title]}" Classes="SectionLabel" VerticalAlignment="Center" />
+            <Border Grid.Column="1" Classes="SpecPill">
+              <TextBlock Text="INTERNAL" Classes="MonoTimecode" FontSize="9.5" Foreground="{DynamicResource AccentPrimaryBrush}" />
+            </Border>
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBox Grid.Column="0" Text="{Binding RecordXServerUrl}" Watermark="{Binding Loc[RecordX.ServerHint]}" Classes="MonoTimecode" FontSize="11.5" />
+            <Button Grid.Column="1" Classes="StudioTool" Padding="12,6" FontSize="11.5"
+                    Command="{Binding RefreshRecordXJobsCommand}" IsEnabled="{Binding !IsRecordXSyncing}"
+                    Content="{Binding Loc[RecordX.Refresh]}" />
+            <Button Grid.Column="2" Classes="PrimaryCta" Padding="12,6" FontSize="11.5"
+                    Command="{Binding LoadRecordXJobCommand}" IsEnabled="{Binding HasSelectedRecordXJob}"
+                    Content="{Binding Loc[RecordX.LoadAndCut]}" />
+          </Grid>
+          <ListBox ItemsSource="{Binding RecordXLiveJobs}" SelectedItem="{Binding SelectedRecordXJob}"
+                   IsVisible="{Binding HasRecordXJobs}" MaxHeight="160" Background="Transparent" BorderThickness="0">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="models:RecordXLiveJobItem">
+                <StackPanel Spacing="2" Margin="2,3">
+                  <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding DisplaySubtitle}" Classes="MonoTimecode" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Text="{Binding RecordXStatusText}" Classes="MutedCaption" FontSize="11"
+                     IsVisible="{Binding RecordXStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Border>
+      </StackPanel>
     </Grid>
 
     <!-- B. SPACIOUS TWO-COLUMN MEDIA WORKSPACE -->
@@ -104,6 +140,34 @@
               <TextBox Text="{Binding ActiveSourceBroadcastPrefix}" />
             </StackPanel>
           </Grid>
+
+          <!-- INTERNAL ONLY: RECORD X LIVE-CUT BRIDGE -->
+          <StackPanel Spacing="8" IsVisible="{Binding Edition.EnableRecordXBridge}">
+            <Border Classes="HairlineH" />
+            <TextBlock Text="{Binding Loc[RecordX.Title]}" Classes="SectionLabel" />
+            <TextBox Text="{Binding RecordXServerUrl}" Watermark="{Binding Loc[RecordX.ServerHint]}" Classes="MonoTimecode" FontSize="11" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+              <Button Grid.Column="0" Classes="StudioTool" Padding="8,6" FontSize="11.5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      Command="{Binding RefreshRecordXJobsCommand}" IsEnabled="{Binding !IsRecordXSyncing}"
+                      Content="{Binding Loc[RecordX.Refresh]}" />
+              <Button Grid.Column="1" Classes="PrimaryCta" Padding="8,6" FontSize="11.5" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      Command="{Binding LoadRecordXJobCommand}" IsEnabled="{Binding HasSelectedRecordXJob}"
+                      Content="{Binding Loc[RecordX.LoadAndCut]}" />
+            </Grid>
+            <ListBox ItemsSource="{Binding RecordXLiveJobs}" SelectedItem="{Binding SelectedRecordXJob}"
+                     IsVisible="{Binding HasRecordXJobs}" MaxHeight="140" Background="Transparent" BorderThickness="0">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="models:RecordXLiveJobItem">
+                  <StackPanel Spacing="2" Margin="2,2">
+                    <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding DisplaySubtitle}" Classes="MonoTimecode" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Text="{Binding RecordXStatusText}" Classes="MutedCaption" FontSize="10.5" TextWrapping="Wrap"
+                       IsVisible="{Binding RecordXStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
         </StackPanel>
       </Border>
 

@@ -15,7 +15,8 @@ public sealed record EditionProfile(
     bool EnableRawDiagnostics,
     bool EnableExperimentalDetectors,
     bool EnableInternalNamingPresets,
-    bool EnforceStrictPublicLicenseHints)
+    bool EnforceStrictPublicLicenseHints,
+    bool EnableRecordXBridge = false)
 {
     public static EditionProfile Current { get; } = Create(
 #if AUTOCUT_INTERNAL
@@ -38,7 +39,8 @@ public sealed record EditionProfile(
             EnableRawDiagnostics: true,
             EnableExperimentalDetectors: true,
             EnableInternalNamingPresets: true,
-            EnforceStrictPublicLicenseHints: false),
+            EnforceStrictPublicLicenseHints: false,
+            EnableRecordXBridge: true),
         _ => new EditionProfile(
             Edition: AppEdition.External,
             AppDisplayName: "AutoCut Studio",
@@ -48,6 +50,7 @@ public sealed record EditionProfile(
             EnableRawDiagnostics: false,
             EnableExperimentalDetectors: false,
             EnableInternalNamingPresets: false,
-            EnforceStrictPublicLicenseHints: true),
+            EnforceStrictPublicLicenseHints: true,
+            EnableRecordXBridge: false),
     };
 }

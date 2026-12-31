@@ -33,6 +33,13 @@
       <Border Grid.Column="0" Classes="Pane" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,1,0">
         <Grid RowDefinitions="Auto,*,Auto" Margin="10,10" RowSpacing="9">
           <StackPanel Grid.Row="0" Spacing="8">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding CanSyncActiveLiveSource}">
+              <TextBlock Text="{Binding RecordXStatusText}" Classes="MutedCaption" FontSize="10.5"
+                         VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+              <Button Grid.Column="1" Classes="PrimaryCta" Padding="10,4" FontSize="10.5"
+                      Command="{Binding SyncActiveLiveSourceCommand}" IsEnabled="{Binding !IsRecordXSyncing}"
+                      Content="{Binding Loc[RecordX.SyncNew]}" />
+            </Grid>
             <TextBox Text="{Binding SegmentSearchQuery}" Watermark="{Binding Loc[Cut.SearchHint]}" FontSize="11.5" Padding="9,5" />
 
             <!-- Single-Row Color-Graded Category Filter (Zero Multi-Row Label Clutter) -->

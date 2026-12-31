@@ -171,7 +171,47 @@ public sealed class EventSource
     [JsonPropertyName("viewState")]
     public SourceViewState ViewState { get; set; } = new();
 
+    [JsonPropertyName("recordXServerUrl")]
+    public string RecordXServerUrl { get; set; } = "";
+
+    [JsonPropertyName("recordXNode")]
+    public string RecordXNode { get; set; } = "";
+
+    [JsonPropertyName("recordXJobId")]
+    public string RecordXJobId { get; set; } = "";
+
+    [JsonPropertyName("recordXState")]
+    public string RecordXState { get; set; } = "";
+
+    [JsonPropertyName("isLiveRecordingSource")]
+    public bool IsLiveRecordingSource { get; set; }
+
     public bool IsInterlaced => FieldOrder is "tt" or "bb" or "tb" or "bt";
+}
+
+public sealed record RecordXLiveJobItem(
+    string Id,
+    string Node,
+    string Title,
+    string ChannelName,
+    string State,
+    bool IsActive,
+    bool Broadcast,
+    string Ext,
+    long SizeBytes,
+    double CapturedSeconds,
+    bool HasFile)
+{
+    public string DisplayNodeLabel => string.Equals(Node, "local", StringComparison.OrdinalIgnoreCase) ? "Mac" : Node;
+    public string DisplaySubtitle
+    {
+        get
+        {
+            var mb = SizeBytes / (1024.0 * 1024.0);
+            var tag = IsActive ? "LIVE" : State.ToUpperInvariant();
+            return $"{DisplayNodeLabel} · {ChannelName} · {tag} · {mb:F1} MB";
+        }
+    }
 }
 
 public sealed class SourceViewState

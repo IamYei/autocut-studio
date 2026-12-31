@@ -501,5 +501,14 @@
   "Face.ApplyAllBatch": "一键应用全部",
   "Face.ApplyOne": "应用",
   "Face.BatchScanDoneBanner": "全片人脸扫描完成，共匹配 {0} 个片段",
-  "Face.BatchAppliedBanner": "已将人脸识别结果批量应用到 {0} 个片段（可按 ⌘Z 撤销）"
+  "Face.BatchAppliedBanner": "已将人脸识别结果批量应用到 {0} 个片段（可按 ⌘Z 撤销）",
+  "RecordX.Title": "Record X 边录边切",
+  "RecordX.ServerHint": "http://127.0.0.1:8765",
+  "RecordX.Refresh": "刷新任务",
+  "RecordX.LoadAndCut": "同步并边录边切",
+  "RecordX.SyncNew": "同步新录制",
+  "RecordX.Empty": "暂无可同步的录制任务",
+  "RecordX.StatusFound": "已发现 {0} 个任务（节点：{1}）",
+  "RecordX.StatusSynced": "已同步 +{0:F1} MB（共 {1:F1} MB · {2}）",
+  "RecordX.StatusNoNew": "暂无新写入数据（共 {0:F1} MB · {1}）"
 }

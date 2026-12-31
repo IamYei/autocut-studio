@@ -501,5 +501,14 @@
   "Face.ApplyAllBatch": "모두 적용",
   "Face.ApplyOne": "적용",
   "Face.BatchScanDoneBanner": "전체 일괄 스캔 완료: {0}개 구간 일치",
-  "Face.BatchAppliedBanner": "얼굴 인식 결과를 {0}개 구간에 일괄 적용했습니다 (⌘Z로 취소 가능)"
+  "Face.BatchAppliedBanner": "얼굴 인식 결과를 {0}개 구간에 일괄 적용했습니다 (⌘Z로 취소 가능)",
+  "RecordX.Title": "Record X 실시간 컷",
+  "RecordX.ServerHint": "http://127.0.0.1:8765",
+  "RecordX.Refresh": "새로고침",
+  "RecordX.LoadAndCut": "동기화 후 컷",
+  "RecordX.SyncNew": "새 데이터 동기화",
+  "RecordX.Empty": "동기화할 녹화가 없습니다",
+  "RecordX.StatusFound": "녹화 {0}개 발견 (노드: {1})",
+  "RecordX.StatusSynced": "+{0:F1} MB 동기화 완료 (총 {1:F1} MB · {2})",
+  "RecordX.StatusNoNew": "새 데이터 없음 (총 {0:F1} MB · {1})"
 }

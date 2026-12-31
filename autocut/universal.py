@@ -3402,6 +3402,19 @@ def analyze_universal(
         reconciled.append(cand)
     candidates = reconciled
 
+    # ISDB-T BML / EIT cue fusion for precise broadcast cutting
+    bml_summary: dict[str, Any] | None = None
+    if source.suffix.lower() in {".ts", ".m2ts"}:
+        try:
+            from .bml import inspect_ts_bml, refine_candidates_with_bml
+
+            bml_info = inspect_ts_bml(source)
+            write_json(workspace / "bml.json", bml_info)
+            candidates, bml_summary = refine_candidates_with_bml(index, candidates, bml_info)
+            emit(progress, "bml", "finished", **bml_summary)
+        except Exception as exc:
+            warnings.append(f"BML inspection skipped: {exc}")
+
     # Post-gap Encore promotion: if the final stage immediately follows an Award announcement, promote it to Encore!
     if preset != "generic" and len(candidates) >= 2 and not any(c.get("kind") == "encore" for c in candidates):
         last_c = candidates[-1]
@@ -3492,6 +3505,7 @@ def analyze_universal(
         "supported_kinds": list(cfg["supported_kinds"]),
         "audio_backend": resolved_audio,
         "scene_model": scene_model.info if scene_model else None,
+        "bml": bml_summary,
         "candidates": candidates,
         "warnings": warnings,
     }

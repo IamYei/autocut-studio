@@ -415,6 +415,27 @@ public sealed class SidecarClient
         return ParseJsonOrThrow(res);
     }
 
+    public async Task<JsonDocument> ListRecordXJobsAsync(string serverUrl, CancellationToken ct = default)
+    {
+        var args = new List<string> { "recordx-list", "--server", serverUrl };
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
+    public async Task<JsonDocument> SyncRecordXSnapshotAsync(
+        string serverUrl,
+        string jobId,
+        string destPath,
+        string? node = null,
+        CancellationToken ct = default)
+    {
+        var args = new List<string> { "recordx-sync", jobId, destPath, "--server", serverUrl };
+        if (!string.IsNullOrWhiteSpace(node) && !string.Equals(node, "local", StringComparison.OrdinalIgnoreCase))
+            args.AddRange(["--node", node]);
+        var res = await RunAutocutAsync(args, null, null, ct);
+        return ParseJsonOrThrow(res);
+    }
+
     public async Task<JsonDocument> AnalyzeAsync(
         string sourcePath,
         string workDir,
